@@ -28,6 +28,9 @@ export interface Stufenwerte {
   kiTempo: [number, number];
   /** Faktor für die Zahl der Soldaten der Gegner */
   kiTruppen: number;
+  /** Söldner der Gegner (Soldaten ohne Burg, nur Computergegner, KI2b): „krieg“ = nur im Krieg und nach einer
+   *  Vorwarnung, „eroberin“ = dazu hält die Eroberin schon im Frieden einige */
+  kiSoeldner: 'krieg' | 'eroberin';
   /** Spielsekunden, bevor frühestens Piraten auftauchen (mindestens die Schonzeit des Kampfteils) */
   piratenAb: number;
 }
@@ -35,15 +38,15 @@ export interface Stufenwerte {
 export const SCHWIERIGKEIT: Readonly<Record<Schwierigkeit, Stufenwerte>> = Object.freeze({
   leicht: {
     name: 'Leicht', text: 'Mehr Geld. Gegner nur bis Bürger, wenig Soldaten. Piraten erst nach einer Stunde.',
-    startgeld: 20000, kiKasse: 0.75, belohnung: 1, kiStufe: 2, kiInseln: [1, 2], kiAngriff: 'spaet', kiTempo: [1.1, 100], kiTruppen: 0.6, piratenAb: 3600,
+    startgeld: 20000, kiKasse: 0.75, belohnung: 1, kiStufe: 2, kiInseln: [1, 2], kiAngriff: 'spaet', kiTempo: [1.1, 100], kiTruppen: 0.6, kiSoeldner: 'krieg', piratenAb: 3600,
   },
   normal: {
     name: 'Normal', text: 'Gegner wachsen bis zu Kaufleuten, besiedeln 2–3 Inseln, warnen vor Angriffen.',
-    startgeld: 15000, kiKasse: 1, belohnung: 1, kiStufe: 3, kiInseln: [2, 3], kiAngriff: 'vorwarnung', kiTempo: [1.3, 150], kiTruppen: 1, piratenAb: 1800,
+    startgeld: 15000, kiKasse: 1, belohnung: 1, kiStufe: 3, kiInseln: [2, 3], kiAngriff: 'vorwarnung', kiTempo: [1.3, 150], kiTruppen: 1, kiSoeldner: 'eroberin', piratenAb: 1800,
   },
   schwer: {
     name: 'Schwer', text: 'Wenig Geld, halbe Belohnung. Gegner bis Aristokraten, bis 4 Inseln, mehr Soldaten.',
-    startgeld: 10000, kiKasse: 1.5, belohnung: 0.5, kiStufe: 4, kiInseln: [3, 4], kiAngriff: 'vorwarnung', kiTempo: [1.6, 250], kiTruppen: 1.4, piratenAb: 1800,
+    startgeld: 10000, kiKasse: 1.5, belohnung: 0.5, kiStufe: 4, kiInseln: [3, 4], kiAngriff: 'vorwarnung', kiTempo: [1.6, 250], kiTruppen: 1.4, kiSoeldner: 'eroberin', piratenAb: 1800,
   },
 });
 
@@ -55,7 +58,7 @@ export function stufe(s: Schwierigkeit | string | undefined): Stufenwerte {
 }
 
 /** Grenzen der Computergegner in diesem Spiel (Paket KI2) */
-export function kiGrenzen(g: Game): { stufe: number; inseln: [number, number]; angriff: Stufenwerte['kiAngriff']; tempo: [number, number]; truppen: number } {
+export function kiGrenzen(g: Game): { stufe: number; inseln: [number, number]; angriff: Stufenwerte['kiAngriff']; tempo: [number, number]; truppen: number; soeldner: Stufenwerte['kiSoeldner'] } {
   const w = stufe(g.opts.schwierigkeit);
-  return { stufe: w.kiStufe, inseln: w.kiInseln, angriff: w.kiAngriff, tempo: w.kiTempo, truppen: w.kiTruppen };
+  return { stufe: w.kiStufe, inseln: w.kiInseln, angriff: w.kiAngriff, tempo: w.kiTempo, truppen: w.kiTruppen, soeldner: w.kiSoeldner };
 }

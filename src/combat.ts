@@ -12,7 +12,8 @@ import { T, rng } from './world';
 import { hasKontorCargo, persoenlichkeit, reizung, sollTruppen } from './ai';
 import type { Brain } from './ai';
 import { kiGrenzen } from './schwierigkeit';
-import { dockAt, route, sofort } from './trade';
+import { dockAt, route, setRoute, sofort } from './trade';
+import { book } from './stats';
 
 type Target = { kind: 'unit'; u: Unit; owner: number } | { kind: 'ship'; s: Ship; owner: number } | { kind: 'bau'; b: Building; owner: number };
 
@@ -1190,6 +1191,9 @@ function tickPirates(g: Game, dt: number) {
 // kommen aus der eigenen Werft (bis zu 3) und laden Kanonen am Kontor. Krieg nur bei positiver Bilanz:
 // aus eigenem Antrieb je nach Charakter (Zeitpunkt gestreut), sonst bei Reizung (Kontor auf seiner Insel,
 // Soldaten auf seinem Land, Kriegsschiff vor seinem Kontor) – immer erst mit Vorwarnung.
+// KI2b: Ohne Burg (vor 200 Siedlern) wirbt die KI Söldner an (mercenary), im Krieg jeder Gegner, im Frieden die
+// Eroberin; nichts davon, solange viele Häuser hungern. Überfälle starten schon mit einem Drittel der Soll-Truppen und
+// dürfen im Krieg das Schiff der Handelsroute nehmen; Kriegsschiffe greifen alle 4 Minuten auch allein an (seaAttack).
 
 /** Kasse, die beim Ausbilden und Schiffbau mindestens bleibt (die Gegner haben meist 1 000 bis 3 000 Taler –
  *  mit einer höheren Grenze bildete kaum einer je einen Soldaten aus) */
@@ -1202,7 +1206,8 @@ export function tickAIMilitary(g: Game) {
   for (const p of g.players) {
     if (!p.ai || p.defeated || !p.brain) continue;
     const b = p.brain as Brain;
-    const k = g.kontor(p.id, b.island) ?? g.kontor(p.id);
+    // Heimatpunkt: das Kontor – ohne Kontor (KI2b) ein Marktplatz, solange der Gegner neu gründet
+    const k = g.kontor(p.id, b.island) ?? g.kontor(p.id) ?? g.buildings.find((o) => o.owner === p.id && o.type === 'markt');
     if (!k) { if (p.warnAt !== undefined) g.ev.message(`🕊️ ${p.name} rüstet wieder ab`, 'good'); p.warnAt = undefined; continue; }
     const kAt = atB(g, k);
     const S = st(g);
@@ -1260,16 +1265,63 @@ export function tickAIMilitary(g: Game) {
     }
     // Angriff: Truppen per Schiff zur nächsten Insel des Spielers bringen, Kriegsschiffe geben Geleit
     raid(g, p.id, mine, sollTruppen(g, p));
+    seaAttack(g, p);
   }
+}
+
+/** Abstand zwischen zwei Angriffen der Kriegsschiffe (Sekunden) */
+const SEE_ANGRIFF = 240;
+
+/** (KI2b) Angriff nur mit Kriegsschiffen (nur im Krieg, also immer nach der Vorwarnung): Bewaffnete Kriegsschiffe,
+ *  die gerade nichts tun, fahren alle 4 Minuten zum nächsten Kontor oder Marktplatz des Spielers und greifen dort
+ *  Schiffe und Küstenbauten an. Vorher jagten sie nur Schiffe in der Nähe der eigenen Insel – ohne Soldaten kam nie
+ *  ein Angriff. */
+function seaAttack(g: Game, p: Player) {
+  const b = p.brain as Brain;
+  if (g.time < (b.seeT ?? 0) || st(g).raids.has(p.id)) return;
+  const armed = g.ships.filter((s) => s.owner === p.id && (s.type ?? '').startsWith('krieg') && (s.guns ?? 0) >= 4 && s.target === undefined && !s.path.length && !s.troops?.length);
+  if (!armed.length) return;
+  const [ax, ay] = [armed[0].x, armed[0].y];
+  let goal: Building | undefined, gd = Infinity;
+  for (const o of g.buildings) {
+    if (o.owner !== HUMAN || (o.type !== 'kontor' && o.type !== 'markt')) continue;
+    const d = Math.hypot(o.x - ax, o.y - ay);
+    if (d < gd) { gd = d; goal = o; }
+  }
+  if (!goal) return;
+  b.seeT = g.time + SEE_ANGRIFF;
+  const dest = g.center(goal);
+  let any = false;
+  for (const s of armed.slice(0, 3)) {
+    const t = acquire(g, p.id, dest[0], dest[1], 12, { ships: true, buildings: true, units: false });
+    if (t && t.kind !== 'unit') { shipAttack(g, s, t.kind === 'ship' ? t.s.id : t.b.id); any = true; }
+    else if (g.moveShip(s, dest[0], dest[1])) any = true;
+  }
+  if (any) { b.wellen = (b.wellen ?? 0) + 1; b.seeW = (b.seeW ?? 0) + 1; }
+}
+
+/** (KI2b) Hungern viele Häuser des Gegners (mindestens 10 %), kauft er keine Waffen und keine Söldner – erst die Nahrung */
+function hungert(g: Game, owner: number): boolean {
+  let n = 0, h = 0;
+  for (const o of g.buildings) if (o.owner === owner && o.type === 'haus') { n++; if (o.short.nahrung) h++; }
+  return n > 0 && h >= n * 0.1;
+}
+
+/** Preis eines Söldners: drei Schwerter zum Sofort-Preis und 100 Taler Handgeld */
+function soeldnerPreis(): number {
+  return Math.round(3 * (PRICES.schwerter?.kaufen ?? 122) * 1.4 + 100);
 }
 
 /** Ausbildung in der Burg: bis zur Soll-Zahl, nur mit Waffen im Lager, Reserve in der Kasse und bezahlbarem Sold.
  *  Etwa jeder vierte wird Kanonier (ab 400 Bürgern), Musketiere ab 400 Kaufleuten, sonst Schwertkämpfer und Reiter. */
 function recruit(g: Game, p: Player, mine: Unit[], plus: number) {
   const soll = sollTruppen(g, p);
-  if (!soll || p.money < MIL_RESERVE) return;
+  if (!soll || hungert(g, p.id)) return;
   const burgs = g.buildings.filter((b) => b.owner === p.id && BUILDINGS[b.type].trains);
-  if (!burgs.length) return;
+  if (!burgs.length || !g.reached(UNITS.infanterie.unlock, p.id)) { mercenary(g, p, mine.length, soll, plus); return; }
+  // (KI2b) im Krieg und nach einer Vorwarnung genügt ein halb so großes Polster
+  const floor = atWar(g, p.id, HUMAN) || p.warnAt !== undefined ? MIL_RESERVE * 0.5 : MIL_RESERVE;
+  if (p.money < floor) return;
   const training = burgs.reduce((n, b) => n + (b.train?.length ?? 0), 0);
   if (mine.length + training >= soll) return;
   const guns = mine.filter((u) => u.type === 'kanonier').length + burgs.reduce((n, b) => n + (b.train?.filter((j) => j.type === 'kanonier').length ?? 0), 0);
@@ -1284,13 +1336,40 @@ function recruit(g: Game, p: Player, mine: Unit[], plus: number) {
   const b = burgs[0], l = g.lagerOf(p.id, b.island);
   const need = (UNITS.infanterie.cost.schwerter ?? 3) - Math.floor(l?.schwerter ?? 0);
   // (R2-Fix2) Polster 100 statt 500 Taler – sonst kam die Burg fast nie zum Ausbilden
-  if (l && need > 0 && plus > UNITS.infanterie.upkeep && p.money > MIL_RESERVE + need * (PRICES.schwerter?.kaufen ?? 122) * 1.4 + 100) sofort(g, p.id, b.island, 'schwerter', need);
+  if (l && need > 0 && plus > UNITS.infanterie.upkeep && p.money > floor + need * (PRICES.schwerter?.kaufen ?? 122) * 1.4 + 100) sofort(g, p.id, b.island, 'schwerter', need);
+}
+
+/**
+ * (KI2b) Söldner – nur Computergegner, als Abwandlung vom Vorbild (siehe docs/ABGLEICH-1602.md): Ohne Burg
+ * (die gibt es wie beim Spieler erst ab 200 Siedlern) wirbt der Gegner am Kontor Schwertkämpfer an – höchstens
+ * einen je Minute, für etwa 610 Taler, nur mit Geld in der Kasse, bezahlbarem Sold und ohne Hunger in der Stadt.
+ * Im Frieden nur die Eroberin (nicht bei „leicht“); während sie für eine weitere Insel spart, nur den ersten.
+ */
+function mercenary(g: Game, p: Player, have: number, soll: number, plus: number) {
+  const b = p.brain as Brain;
+  if (have >= soll || g.time < (b.soeldT ?? 0)) return;
+  const war = atWar(g, p.id, HUMAN) || p.warnAt !== undefined;
+  // der erste kommt auch, während sie spart, und schon mit kleinem Polster (die Eroberin hält immer einige)
+  if (!war && b.sparen && have > 0) return;
+  const cost = soeldnerPreis();
+  if (p.money < (have ? MIL_RESERVE * 0.5 : 100) + cost || plus < UNITS.infanterie.upkeep) return;
+  const k = g.kontor(p.id, b.island) ?? g.kontor(p.id) ?? g.buildings.find((o) => o.owner === p.id && o.type === 'markt');
+  if (!k) return;
+  const [cx, cy] = g.center(k);
+  const spot = freeSpot(g, cx, cy, 2);
+  if (!spot) return;
+  p.money -= cost;
+  book(g, p.id, 'militaer', -cost);
+  b.soeldT = g.time + 60;
+  spawnUnit(g, 'infanterie', p.id, spot[0], spot[1]);
 }
 
 /** Kriegsschiffe: bis zu 3 aus der eigenen Werft (im Frieden die Eroberin eines, bei Krieg oder Vorwarnung mehr);
  *  am Kontor Kanonen laden */
 function warships(g: Game, p: Player, k: Building, war: boolean) {
   const navy = g.ships.filter((s) => s.owner === p.id && (s.type ?? '').startsWith('krieg'));
+  // (KI2b) hungern viele Häuser, gehen Nahrung und Versorgung vor (keine Kanonen, keine neuen Schiffe)
+  if (hungert(g, p.id)) return;
   for (const s of navy) {
     const max = SHIPS[s.type ?? 'krieg_klein'].kanonen;
     if (s.path.length || s.target !== undefined || (s.guns ?? 0) >= max) continue;
@@ -1347,11 +1426,19 @@ function raid(g: Game, owner: number, mine: Unit[], soll: number) {
   const islandAt = (x: number, y: number) => g.islandOf[g.idx(Math.floor(x), Math.floor(y))];
   const idle = mine.filter((u) => u.ship === undefined && u.target === undefined && !u.path.length && u.board === undefined);
   if (!r) {
-    if (idle.length < Math.max(4, Math.round(soll * 0.5)) || g.rng() > 0.15) return;
+    // (KI2b) schon ab einem guten Drittel der Soll-Truppen (mindestens 3) und öfter (vorher erst ab der Hälfte,
+    // mindestens 4, und nur mit 15 % Chance je 5 s – es kam praktisch nie zu einer Welle)
+    if (idle.length < Math.max(3, Math.round(soll * 0.35)) || g.rng() > 0.3) return;
     // nicht das Schiff einer laufenden Erweiterung (es wartet am Kontor mit Material für ein neues Kontor) und kein
     // Schiff mit Kontor-Material an Bord – das ginge sonst mit unter, wenn der Angriff scheitert
     const erw = (g.players[owner]?.brain as Brain | undefined)?.erw?.ship;
-    const free = g.ships.filter((s) => s.owner === owner && !s.path.length && !route(g, s) && s.id !== erw && !hasKontorCargo(g, s));
+    let free = g.ships.filter((s) => s.owner === owner && !s.path.length && !route(g, s) && s.id !== erw && !hasKontorCargo(g, s));
+    // (KI2b) kein freies Schiff: im Krieg fährt das Schiff der Handelsroute die Truppen (die Route legt die KI danach neu an)
+    let routed: Ship | undefined;
+    if (!free.length) {
+      routed = g.ships.find((s) => s.owner === owner && route(g, s) && s.id !== erw && !hasKontorCargo(g, s) && !s.troops?.length);
+      if (routed) free = [routed];
+    }
     const ship = free.find((s) => (s.type ?? '').startsWith('krieg')) ?? free.find((s) => (s.type ?? 'handel_klein').startsWith('handel'));
     if (!ship) return;
     const goal = g.buildings.filter((b) => b.owner === HUMAN && (b.type === 'kontor' || b.type === 'markt'))
@@ -1359,7 +1446,9 @@ function raid(g: Game, owner: number, mine: Unit[], soll: number) {
     if (!goal) return;
     // Schiff erst an die Küste bei den Soldaten bringen (dort, wo sie es auch erreichen)
     const cx = idle.reduce((a, u) => a + u.x, 0) / idle.length, cy = idle.reduce((a, u) => a + u.y, 0) / idle.length;
-    if (!g.moveShip(ship, cx, cy)) return;
+    const old = ship === routed ? route(g, ship) : null;
+    if (old) setRoute(g, ship, null);
+    if (!g.moveShip(ship, cx, cy)) { if (old) setRoute(g, ship, old); return; }
     // Kanoniere zuerst an Bord (gegen Türme), dann die anderen
     const crew = [...idle].sort((a, b) => (b.type === 'kanonier' ? 1 : 0) - (a.type === 'kanonier' ? 1 : 0)).slice(0, SHIPS[ship.type ?? 'handel_klein'].troops);
     r = { phase: 'anfahrt', ship: ship.id, t: 0, dest: g.center(goal), crew: crew.map((u) => u.id) };
@@ -1391,6 +1480,9 @@ function raid(g: Game, owner: number, mine: Unit[], soll: number) {
         return;
       }
       r.phase = 'land';
+      // (KI2b) Zähler der Angriffswellen (Messung in scripts/ki-sim.ts)
+      const bw = g.players[owner]?.brain as Brain | undefined;
+      if (bw) bw.wellen = (bw.wellen ?? 0) + 1;
       for (const u of g.units) if (u.owner === owner && u.ship === undefined && Math.hypot(u.x - ship.x, u.y - ship.y) < 6) {
         const t = acquire(g, owner, u.x, u.y, 30, { buildings: true, island: islandAt(u.x, u.y) });
         if (t) { u.target = t.kind === 'unit' ? t.u.id : t.kind === 'ship' ? t.s.id : t.b.id; u.ordered = true; }

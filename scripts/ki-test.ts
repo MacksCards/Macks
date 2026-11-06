@@ -2,6 +2,11 @@
 // Grenzen der Schwierigkeit, Bedarfs-Planer und Warenketten, Feuerwehr/Arzt über die Freigabe, Aufträge beim
 // Händler, Kontor verloren (neu gründen oder Piraten), Niederlage ohne brauchbare Schiffe, Reizung → Vorwarnung,
 // Soll-Truppen, Ausbildung mit Waffen aus dem Lager und alte Spielstände ohne die neuen Felder.
+// Dazu (KI2b): Freischaltungen bleiben nach einem Abstieg, keine Alkohol-Sperre, Steuern wie ein Spieler, Söldner
+// (Eroberin im Krieg ohne Burg ja, Händler im Frieden und „leicht“ im Frieden nein), Rüsten lässt Häuser nicht
+// verhungern, Überfall mit dem Schiff der Handelsroute, Angriff der Kriegsschiffe, Werft erst nach der Kolonie und
+// zweites Schiff, Neugründung nach Kontor-Verlust (mit Schiff) bzw. Aufgeben (ohne), keine doppelte Werkstatt,
+// keine Schweinezucht auf der Weide der Schafe.
 // Ausführen im Projektordner:
 //   npx esbuild scripts/ki-test.ts --bundle --platform=node --outfile=/tmp/ki-test.cjs && node /tmp/ki-test.cjs
 // Beendet sich mit Fehlercode 1, wenn eine Prüfung fehlschlägt.
@@ -9,13 +14,14 @@ const g0 = globalThis as unknown as Record<string, unknown>;
 g0.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
 import {
   PERSOENLICHKEITEN, aiPop, canMake, charakter, denkzeit, hausGrenze, persoenlichkeit, popGrenze, reizung, sollTruppen, thinkAI, waffenBedarf,
+  weideFrei, werkstattUnnoetig,
 } from '../src/ai';
 import type { Brain } from '../src/ai';
 import { atWar, checkDefeat, declareWar, ensurePirates, pirates, setWhiteFlag, spawnUnit, tickAIMilitary, whiteFlag } from '../src/combat';
 import { BUILDINGS, TIERS } from '../src/data';
-import { Game, HUMAN, Player, Ship } from '../src/game';
+import { Building, Game, HUMAN, Player, Ship } from '../src/game';
 import { kiGrenzen } from '../src/schwierigkeit';
-import { orders } from '../src/trade';
+import { orders, route, setRoute } from '../src/trade';
 import { T } from '../src/world';
 
 declare const process: { exit(code: number): never };
@@ -275,6 +281,209 @@ const run = (g: Game, sec: number, dt = 0.25) => { for (let i = 0; i < sec / dt;
   let ok = true;
   try { run(h, 120); } catch (e) { ok = false; console.log(e); }
   check('alter Stand ohne KI2-Felder lädt und läuft weiter', ok && h.players.filter((p) => p.ai).every((p) => brain(p).phase === 'aufbau' || brain(p).phase === 'suchen'));
+}
+
+// ---------- KI2b: Hilfen ----------
+/** Spiel mit Gegner i nach 9 Minuten (Kontor steht) */
+const aufbau = (seed: number, i: number, opts?: { schwierigkeit: 'leicht' | 'normal' | 'schwer' }) => {
+  const g = Game.create(seed, 3, opts);
+  quiet(g);
+  run(g, 9 * 60);
+  const p = ai(g, i);
+  return { g, p, k: g.kontor(p.id)! };
+};
+/** n Wohnhäuser einer Stufe mit Bewohnern auf der Insel des Kontors setzen (Testaufbau) */
+const wohnhaeuser = (g: Game, p: Player, k: Building, n: number, tier: number, residents: number): Building[] => {
+  const out: Building[] = [];
+  for (let y = k.y - 18; y < k.y + 18 && out.length < n; y += 2) for (let x = k.x - 18; x < k.x + 18 && out.length < n; x += 2) {
+    if (!g.inMap(x, y) || g.islandOf[g.idx(x, y)] !== k.island) continue;
+    const h = g.placeNeutral('haus', x, y, p.id);
+    if (h) { h.tier = tier; h.residents = residents; h.happy = 1; out.push(h); }
+  }
+  (g as unknown as { popCache: Map<number, number> }).popCache.clear();
+  g.recompute();
+  g.checkUnlocks(true);
+  return out;
+};
+/** eine Bau-Entscheidung des Gegners (Denkzeit erreicht) */
+const decide1 = (g: Game, p: Player) => { brain(p).t = 99; thinkAI(g, p, 0); };
+/** Platz für ein Gebäude in der Nähe suchen (Testaufbau) */
+const near = (g: Game, type: Parameters<Game['placeNeutral']>[0], cx: number, cy: number, owner: number, island: number): Building | null => {
+  for (let r = 2; r < 20; r++) for (let y = Math.floor(cy) - r; y <= cy + r; y++) for (let x = Math.floor(cx) - r; x <= cx + r; x++) {
+    if (!g.inMap(x, y) || g.islandOf[g.idx(x, y)] !== island) continue;
+    const b = g.placeNeutral(type, x, y, owner);
+    if (b) return b;
+  }
+  return null;
+};
+
+// ---------- 12. KI2b: Freischaltungen bleiben, keine Alkohol-Sperre, Steuern wie ein Spieler ----------
+{
+  const { g, p, k } = aufbau(5, 2);
+  const hs = wohnhaeuser(g, p, k, 30, 1, 7);
+  check('Testaufbau: Gegner erreicht 200 Siedler', g.maxPop(1, p.id) >= 200, `${g.maxPop(1, p.id)}`);
+  for (const h of hs) { h.tier = 0; h.residents = 3; }
+  (g as unknown as { popCache: Map<number, number> }).popCache.clear();
+  g.checkUnlocks(true);
+  const why = g.canPlace('burg', k.x, k.y, p.id).reason ?? '';
+  check('nach dem Abstieg aller Siedler bleiben Burg und Werft freigeschaltet (wie beim Spieler)', g.maxPop(1, p.id) < 200 && g.reached({ tier: 1, n: 200 }, p.id) && !why.startsWith('Erst ab'), `heute ${g.maxPop(1, p.id)} Siedler, Grund „${why}“`);
+}
+{
+  const { g, p, k } = aufbau(5, 2);
+  g.popByTier = () => [3000, 0, 0, 0, 0];
+  const hs = wohnhaeuser(g, p, k, 12, 1, 7);
+  wohnhaeuser(g, p, k, 6, 0, 3);
+  const l = g.lagerOf(p.id, k.island)!;
+  // Stoffe und Nahrung reichlich (volles Lager), nur Alkohol fehlt
+  l.stoff = g.capOf(p.id, k.island); l.nahrung = g.capOf(p.id, k.island); l.alkohol = 0;
+  for (const h of hs) h.need = { nahrung: 1, stoff: 1, alkohol: 0 };
+  brain(p).wait = { ...(brain(p).wait ?? {}), steuer: 0 };
+  decide1(g, p);
+  check('84 Siedler ohne Alkohol: das Baumaterial für Aufstiege bleibt frei (keine Alkohol-Sperre unter 120 Siedlern)', !k.matLock);
+  check('Steuer der Siedler ohne Alkohol unter 34 % (wie ein Spieler sie senkt)', g.taxRate(1, p.id) < 34, `${g.taxRate(1, p.id)} %`);
+  for (const h of hs) h.need = { nahrung: 1, stoff: 1, alkohol: 1 };
+  brain(p).wait!.steuer = 0;
+  decide1(g, p);
+  check('… voll versorgt etwas über dem Standardsatz von 34 %, aber unter dem Höchstsatz (45 %)', g.taxRate(1, p.id) > 34 && g.taxRate(1, p.id) < 45, `${g.taxRate(1, p.id)} %`);
+  // ab 120 Siedlern (je erreicht) werden nur so viele Siedler, wie Alkohol bekommen – sonst bliebe für die ersten Bürger nichts
+  wohnhaeuser(g, p, k, 7, 1, 7);
+  for (const b of g.buildings) if (b.owner === p.id && ['weingut', 'rumbrennerei', 'brauerei'].includes(b.type)) g.forceRemove(b);
+  l.alkohol = 0; l.stoff = g.capOf(p.id, k.island); l.nahrung = g.capOf(p.id, k.island);
+  brain(p).erw = undefined; brain(p).erwT = 1e9; // diesmal keine weitere Insel planen (der Denkschritt baut dann die Heimat)
+  decide1(g, p);
+  check('ab 120 Siedlern ohne Alkohol: Aufstieg der Pioniere gesperrt (der Alkohol bleibt für die ersten Bürger)', g.reached({ tier: 1, n: 120 }, p.id) && !!k.matLock, `${g.maxPop(1, p.id)} Siedler`);
+}
+
+// ---------- 13. KI2b: Söldner, Rüsten ohne Hunger ----------
+{
+  const { g, p, k } = aufbau(5, 2);
+  check('Testaufbau: Eroberin', persoenlichkeit(p).id === 'eroberin');
+  wohnhaeuser(g, p, k, 15, 1, 7);
+  check('ohne Krieg und vor Minute 45 keine Söldner (Soll 0)', sollTruppen(g, p) === 0);
+  declareWar(g, HUMAN, p.id);
+  check('im Krieg ohne Burg: Soll-Truppen (Söldner)', sollTruppen(g, p) > 0, `${sollTruppen(g, p)}`);
+  p.money = 20000;
+  const m0 = p.money;
+  for (let i = 0; i < 24; i++) { g.time += 5; tickAIMilitary(g); }
+  const n = g.units.filter((u) => u.owner === p.id).length;
+  check('Eroberin rüstet im Krieg ohne 200 Siedler: höchstens ein Söldner je Minute, gegen Geld', n >= 1 && n <= 3 && p.money < m0, `${n} Soldaten in 2 min, ${Math.round(m0 - p.money)} Taler`);
+  // Rüsten lässt Häuser nicht verhungern: hungern viele Häuser, gibt es keine Söldner (erst Nahrung)
+  for (const h of g.buildings.filter((o) => o.owner === p.id && o.type === 'haus')) h.short.nahrung = true;
+  const m1 = p.money, n1 = g.units.filter((u) => u.owner === p.id).length;
+  for (let i = 0; i < 24; i++) { g.time += 5; tickAIMilitary(g); }
+  check('… hungern die Häuser, kauft sie keine Söldner und keine Waffen', g.units.filter((u) => u.owner === p.id).length === n1 && p.money >= m1 - 1, `${n1} → ${g.units.filter((u) => u.owner === p.id).length}, ${Math.round(m1 - p.money)} Taler`);
+  const h = ai(g, 1);
+  check('der Händler im Frieden wirbt keine Söldner an', sollTruppen(g, h) === 0 && !g.units.some((u) => u.owner === h.id));
+  // die Eroberin hält ab Minute 45 auch im Frieden Söldner – aber nicht bei „leicht“
+  const gn = Game.create(5, 3), gl = Game.create(5, 3, { schwierigkeit: 'leicht' });
+  gn.time = gl.time = 3600;
+  check('Eroberin im Frieden ab Minute 45: Söldner bei „normal“, nicht bei „leicht“', sollTruppen(gn, ai(gn, 2)) > 0 && sollTruppen(gl, ai(gl, 2)) === 0, `${sollTruppen(gn, ai(gn, 2))} / ${sollTruppen(gl, ai(gl, 2))}`);
+  const gs = Game.create(5, 3, { schwierigkeit: 'schwer' });
+  declareWar(gs, HUMAN, 2); declareWar(gl, HUMAN, 2); declareWar(gn, HUMAN, 2);
+  check('im Krieg: leicht < normal < schwer', sollTruppen(gl, ai(gl, 2)) < sollTruppen(gn, ai(gn, 2)) && sollTruppen(gn, ai(gn, 2)) < sollTruppen(gs, ai(gs, 2)), `${sollTruppen(gl, ai(gl, 2))} / ${sollTruppen(gn, ai(gn, 2))} / ${sollTruppen(gs, ai(gs, 2))}`);
+}
+
+// ---------- 14. KI2b: Angriffswellen – Überfall mit dem Routenschiff, Angriff der Kriegsschiffe ----------
+{
+  const { g, p, k } = aufbau(5, 2);
+  const home = g.islands.find((i) => i.heimat)!;
+  const hk = near(g, 'kontor', home.cx, home.cy, HUMAN, home.id);
+  check('Testaufbau: Kontor des Spielers als Ziel', !!hk);
+  const [kx, ky] = g.center(k);
+  for (let i = 0; i < 5; i++) spawnUnit(g, 'infanterie', p.id, Math.floor(kx) + 2 + (i % 3), Math.floor(ky) + 2 + Math.floor(i / 3));
+  const ship = g.ships.find((s) => s.owner === p.id)!;
+  ship.slots = ship.slots.map(() => ({ g: null, n: 0 }));
+  setRoute(g, ship, { stops: [{ kontor: k.id, laden: { holz: 10 }, entladen: {} }, { kontor: hk!.id, laden: {}, entladen: { holz: 10 } }], on: true, next: 0 });
+  declareWar(g, HUMAN, p.id);
+  p.money = 20000;
+  for (let i = 0; i < 40 && route(g, ship); i++) { g.time += 5; tickAIMilitary(g); }
+  run(g, 20);
+  const boarding = (ship.troops?.length ?? 0) + g.units.filter((u) => u.owner === p.id && u.board === ship.id).length;
+  check('im Krieg fährt das Schiff der Handelsroute die Truppen (Route ruht, Soldaten steigen ein)', !route(g, ship) && boarding > 0, `Route ${route(g, ship) ? 'läuft' : 'ruht'}, an Bord/beim Einsteigen ${boarding}`);
+  // Kriegsschiff ohne Soldaten greift das Kontor des Spielers an
+  const g2 = aufbau(5, 2);
+  const home2 = g2.g.islands.find((i) => i.heimat)!;
+  near(g2.g, 'kontor', home2.cx, home2.cy, HUMAN, home2.id);
+  const w = g2.g.ships.find((s) => s.owner === g2.p.id)!;
+  w.type = 'krieg_klein'; w.guns = 8; w.slots = w.slots.map(() => ({ g: null, n: 0 })); w.path = [];
+  declareWar(g2.g, HUMAN, g2.p.id);
+  g2.p.money = 0; // keine Söldner (sonst nähmen sie das Schiff für einen Überfall)
+  g2.g.time += 5; tickAIMilitary(g2.g);
+  const b2 = brain(g2.p);
+  check('Kriegsschiffe greifen im Krieg auch ohne Soldaten ein Kontor des Spielers an (Welle gezählt)', (b2.wellen ?? 0) >= 1 && (b2.seeW ?? 0) >= 1 && (w.path.length > 0 || w.target !== undefined), `Wellen ${b2.wellen ?? 0}`);
+  const g3 = aufbau(5, 2);
+  const home3 = g3.g.islands.find((i) => i.heimat)!;
+  near(g3.g, 'kontor', home3.cx, home3.cy, HUMAN, home3.id);
+  const w3 = g3.g.ships.find((s) => s.owner === g3.p.id)!;
+  w3.type = 'krieg_klein'; w3.guns = 8;
+  for (let i = 0; i < 10; i++) { g3.g.time += 5; tickAIMilitary(g3.g); }
+  check('… im Frieden nie (Angriffe nur im Krieg, also nach der Vorwarnung)', !(brain(g3.p).wellen ?? 0));
+}
+
+// ---------- 15. KI2b: Werft erst nach der Kolonie, dann ein zweites Schiff ----------
+{
+  const { g, p, k } = aufbau(5, 2);
+  g.popByTier = () => [3000, 0, 0, 0, 0];
+  wohnhaeuser(g, p, k, 19, 1, 7);
+  const l = g.lagerOf(p.id, k.island)!;
+  const fill = () => { const cap = g.capOf(p.id, k.island); for (const gd of ['holz', 'werkzeug', 'stein', 'stoff', 'nahrung', 'alkohol'] as const) l[gd] = Math.min(30, cap); };
+  const b = brain(p);
+  b.erwT = 1e9; // keine weitere Insel planen (sonst spart sie dafür)
+  const werft = () => g.buildings.find((o) => o.owner === p.id && o.type === 'werft');
+  for (let i = 0; i < 30 && !werft(); i++) { p.money = 1700; fill(); g.time += 3; decide1(g, p); }
+  check('ohne Kolonie baut die KI mit 1 700 Talern keine Werft (erst die zweite Insel)', !werft());
+  const other = g.islands.find((i) => i.id !== k.island && !i.heimat && i.land > 300 && !g.buildings.some((o) => o.island === i.id))!;
+  const kol = near(g, 'kontor', other.cx, other.cy, p.id, other.id);
+  check('Testaufbau: Kolonie', !!kol);
+  for (let i = 0; i < 40 && !werft(); i++) { p.money = 1700; fill(); g.time += 3; decide1(g, p); }
+  check('nach der Kolonie gehört die Werft zum Nötigen', !!werft(), `nach ${g.buildings.filter((o) => o.owner === p.id).length} Gebäuden`);
+  const w = werft();
+  for (let i = 0; i < 20 && w && !w.job; i++) { p.money = 1000; fill(); g.time += 3; decide1(g, p); }
+  check('… und dort bestellt sie mit 1 000 Talern ein zweites Handelsschiff', w?.job?.ship === 'handel_klein', `${w?.job?.ship ?? 'kein Auftrag'}`);
+}
+
+// ---------- 16. KI2b: Kontor verloren, Marktplatz steht: neu gründen (mit Schiff) oder aufgeben (ohne) ----------
+{
+  const mk = () => {
+    const g = Game.create(5, 1);
+    const msgs = quiet(g);
+    ensurePirates(g);
+    run(g, 9 * 60);
+    const q = ai(g, 1), kk = g.kontor(q.id)!;
+    if (!g.buildings.some((o) => o.owner === q.id && o.type === 'markt')) near(g, 'markt', kk.x + 6, kk.y + 6, q.id, kk.island);
+    return { g, q, kk, msgs };
+  };
+  const a = mk();
+  check('Testaufbau: Marktplatz steht', a.g.buildings.some((o) => o.owner === a.q.id && o.type === 'markt'));
+  a.g.forceRemove(a.kk);
+  run(a.g, 300);
+  check('mit Handelsschiff: nach dem Verlust des Kontors gründet der Gegner auf der Insel ein neues (≤ 5 min)', !!a.g.kontor(a.q.id) && !a.q.defeated, a.msgs.filter((t) => t.includes(a.q.name)).join(' | '));
+  const b = mk();
+  for (const s of b.g.ships.filter((x) => x.owner === b.q.id)) b.g.ships.splice(b.g.ships.indexOf(s), 1);
+  b.g.forceRemove(b.kk);
+  run(b.g, 120);
+  check('ohne Schiff: nach 2 min noch im Spiel (der Marktplatz hält das Land)', !b.q.defeated);
+  run(b.g, 520);
+  check('… nach 10 min gibt er auf: ausgeschieden, seine Gebäude verfallen', !!b.q.defeated && !b.g.buildings.some((o) => o.owner === b.q.id), `${b.g.buildings.filter((o) => o.owner === b.q.id).length} Gebäude`);
+}
+
+// ---------- 17. KI2b: keine doppelte Werkstatt, keine Schweinezucht auf der Weide der Schafe ----------
+{
+  const { g, p, k } = aufbau(5, 2);
+  const [kx, ky] = g.center(k);
+  const bk = near(g, 'baeckerei', kx + 4, ky + 4, p.id, k.island)!;
+  bk.status = 'rohstoff';
+  check('keine zweite Bäckerei neben einer, der das Mehl fehlt', werkstattUnnoetig(g, p, k.island, 'baeckerei'));
+  bk.status = 'ok';
+  check('… arbeitet sie, darf eine zweite kommen', !werkstattUnnoetig(g, p, k.island, 'baeckerei'));
+  const sf = near(g, 'schaffarm', kx - 6, ky - 6, p.id, k.island)!;
+  const l = g.lagerOf(p.id, k.island)!;
+  l.stoff = 0;
+  const [sx, sy] = g.center(sf);
+  check('Stoffe knapp: keine Schweinezucht auf der Weide einer Schaffarm', !weideFrei(g, p, k.island, Math.floor(sx) + 2, Math.floor(sy)));
+  check('… weiter weg schon', weideFrei(g, p, k.island, Math.floor(sx) + 14, Math.floor(sy)));
+  l.stoff = Math.min(30, g.capOf(p.id, k.island)); brain(p).mangel = {};
+  check('… und genug Stoffe da: auch daneben', weideFrei(g, p, k.island, Math.floor(sx) + 2, Math.floor(sy)));
 }
 
 // ---------- 11. Rechenzeit ----------

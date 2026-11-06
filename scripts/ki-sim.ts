@@ -8,12 +8,26 @@
 // Zu festen Zeitpunkten (20, 60, 90, 120 min) wird gezählt: Kasse, Einwohner, Häuser je Stufe, Kontore,
 // Soldaten, Kriegsschiffe, Betriebe am Wegenetz, Hunger. Dazu die erste Vorwarnung jedes Gegners (Charakter).
 //
+// Ab Minute 40 (wenn sich der Spieler nach der Kurve wehren kann) setzt die Simulation ihm ein Kontor, einen
+// Marktplatz und einige Häuser auf seine Heimatinsel – erst damit haben Angriffe der Gegner ein Ziel (KI2b).
+//
 // Ziele (Schwierigkeit „normal“, Spieler nach der Kurve):
 //  - nach 60 min im Mittel mindestens 300 Einwohner, Kasse über 0 (höchstens 10 % im Minus),
 //  - nach 90 min die ersten Bürger (mindestens 80 % der Gegner),
 //  - nach 120 min mindestens eine zweite Insel (mindestens 80 % der Gegner),
 //  - die Eroberin warnt im Mittel früher vor einem Krieg als der Händler,
 //  - Rechenzeit: eine Bau-Entscheidung im Mittel unter 0,5 ms; der Anfangsstoß unter 5 ms.
+// Dazu die Ziele Z1–Z6 aus dem Paket KI2b (am Ende als ✓/✗):
+//  Z1 (--krieg) nach 30 min Krieg ≥ 2/3 der Gegner mit Soldaten, jede Eroberin; nach 60 min Krieg in ≥ 2/3 der Welten
+//     mindestens eine Angriffswelle; im Mittel ≥ 1 Kriegsschiff je Welt; höchstens 10 % hungernde Häuser.
+//  Z2 (Frieden) die Eroberin hat ab Minute 60 Soldaten und, sobald sie eine Werft hat, ein Kriegsschiff; kein Angriff
+//     ohne Vorwarnung.
+//  Z3 Ø ≥ 300 Einwohner nach 60 min, Bürger nach 90 min bei ≥ 2/3, Kaufleute nach 120 min bei ≥ 1/4, keine
+//     festgefahrenen Städte, höchstens 10 % hungernde Häuser, keine Pleite.
+//  Z4 Schiffe Ø ≥ 1,8 nach 120 min.   Z5 (--passiv) Ø 135–165 Einwohner.   Z6 KI je Spielschritt Ø ≤ 0,2 ms, höchstens 20 ms.
+// „Festgefahren“: (a) die Häuser ab Siedlern liegen 30 Minuten lang mehr als 30 % unter ihrem Höchststand, (b) über
+// 8 000 Taler in der Kasse und 20 Minuten lang nichts gebaut, oder (c) eine Ware liegt (fast) voll im Lager, während
+// mindestens 5 Häusern der heutigen Stufe genau diese Ware fehlt.
 // Rechenzeit je Spielschritt: gemessen wird der ganze Schritt (Spiel + KI) und die KI allein (Bau-Entscheidung
 // und Militär). Die Spitzen werden genannt.
 //
@@ -32,7 +46,7 @@ import { Game, HUMAN, Player } from '../src/game';
 import { denkzeit, persoenlichkeit, popGrenze, thinkAI } from '../src/ai';
 import type { Brain } from '../src/ai';
 import { declareWar, tickAIMilitary } from '../src/combat';
-import { rng } from '../src/world';
+import { T, rng } from '../src/world';
 import type { Schwierigkeit } from '../src/game';
 
 declare const process: { argv: string[]; exitCode?: number; cpuUsage(prev?: { user: number; system: number }): { user: number; system: number } };
@@ -145,7 +159,7 @@ function step(w: World, onDecision: (p: Player, phase: string, ms: number, recMs
 
 interface Row {
   welt: number; name: string; art: string; geld: number; einw: number; grenze: number; haeuser: number; stufen: number[];
-  kontore: number; soldaten: number; kriegsschiffe: number; schiffe: number;
+  kontore: number; soldaten: number; kriegsschiffe: number; schiffe: number; werft: boolean;
   betriebe: number; angeschl: number; arbeiten: number; hunger: number; arten: number;
 }
 function snapshot(g: Game, w: number, p: Player): Row {
@@ -159,6 +173,7 @@ function snapshot(g: Game, w: number, p: Player): Row {
     haeuser: houses.length, stufen,
     kontore: bs.filter((b) => b.type === 'kontor').length,
     soldaten: g.units.filter((u) => u.owner === p.id).length,
+    werft: bs.some((b) => b.type === 'werft' || b.type === 'grosswerft'),
     kriegsschiffe: g.ships.filter((s) => s.owner === p.id && (s.type ?? '').startsWith('krieg')).length,
     schiffe: g.ships.filter((s) => s.owner === p.id).length,
     betriebe: prod.length,
@@ -170,6 +185,44 @@ function snapshot(g: Game, w: number, p: Player): Row {
 }
 
 const real0 = performance.now();
+
+/** Spieler-Kontor, Marktplatz und einige Häuser auf seiner Heimatinsel (Ziel für Angriffe). true = Kontor steht */
+function humanTown(g: Game): boolean {
+  const home = g.islands.find((i) => i.heimat), ship = g.ships.find((s) => s.owner === HUMAN);
+  if (!home || !ship) return false;
+  // Baumaterial an Bord (Piraten können das Startschiff inzwischen ausgeraubt haben)
+  ship.slots = [{ g: 'holz', n: 50 }, { g: 'werkzeug', n: 40 }, { g: null, n: 0 }, { g: null, n: 0 }];
+  // Heimatinsel aufdecken (sonst „Noch unentdeckt“)
+  for (let y = home.y0; y <= home.y1; y++) for (let x = home.x0; x <= home.x1; x++) if (g.islandOf[g.idx(x, y)] === home.id) g.seen[g.idx(x, y)] = 1;
+  let done = false;
+  for (let y = home.y0; y <= home.y1 && !done; y++) for (let x = home.x0; x <= home.x1 && !done; x++) {
+    if (!g.canPlace('kontor', x, y, HUMAN, true).ok) continue;
+    for (const [rx, ry] of g.ring({ type: 'kontor', x, y })) if (g.inMap(rx, ry) && g.tiles[g.idx(rx, ry)] === T.Wasser) { ship.x = rx + 0.5; ship.y = ry + 0.5; ship.path = []; break; }
+    if (g.place('kontor', x, y, HUMAN).ok) done = true;
+  }
+  const k = g.kontor(HUMAN);
+  if (!k) return false;
+  g.unloadAll(ship);
+  let markt = false;
+  for (let r = 3; r < 10 && !markt; r++) for (let dy = -r; dy <= r && !markt; dy++) for (let dx = -r; dx <= r && !markt; dx++) markt = g.place('markt', k.x + dx, k.y + dy, HUMAN).ok;
+  let n = 0;
+  for (let dy = -8; dy <= 8 && n < 12; dy += 2) for (let dx = -8; dx <= 8 && n < 12; dx += 2) if (g.place('haus', k.x + dx, k.y + dy, HUMAN).ok) n++;
+  return true;
+}
+
+/** Einwohner eines Gegners (alle Inseln) */
+function aiPopOf(g: Game, owner: number): number {
+  let n = 0;
+  for (const b of g.buildings) if (b.owner === owner && b.type === 'haus') n += b.residents;
+  return n;
+}
+
+/** Häuser, denen eine Ware ihrer heutigen Stufe wirklich fehlt (Bedarf, nicht alte Merker) */
+function lacking(g: Game, owner: number, island: number, good: string): number {
+  let n = 0;
+  for (const h of g.buildings) if (h.owner === owner && h.island === island && h.type === 'haus' && (TIERS[h.tier].consumes as Record<string, number>)[good] && ((h.need as Record<string, number>)[good] ?? 1) < 0.6) n++;
+  return n;
+}
 
 // ---------- 1. Anfangsstoß: Start jeder Welt mehrmals, je Denkschritt die kürzeste Zeit ----------
 const startMax: number[] = [];
@@ -209,19 +262,63 @@ const milMs: number[] = []; // Militär der KI (alle 5 Spielsekunden)
 const warn = new Map<string, number[]>(); // Charakter → Minute der ersten Vorwarnung (Infinity = keine)
 const slow: { ms: number; kind: string; min: number; welt: number }[] = []; // langsamste Entscheidungen
 let maxOver = 0; // größte Überschreitung der Einwohnergrenze (Anteil)
+let humanKontor = 0; // Welten, in denen das Spieler-Kontor als Angriffsziel steht
+const wellenWelt: number[] = [], seeWelt: number[] = []; // Angriffswellen je Welt (davon nur Kriegsschiffe)
+const ohneWarnung = new Set<string>(); // Gegner mit Angriffswelle, die vorher nie gewarnt haben (darf nicht vorkommen)
+let decisions = 0, locked = 0; // Bau-Entscheidungen und davon mit gesperrtem Baumaterial am Kontor
+const stuck = new Map<string, string>(); // festgefahrene Städte: „Welt Charakter“ → Grund
+const SAMPLE = 600; // alle 10 Spielminuten eine Probe für „festgefahren“
 for (let w = 0; w < WORLDS; w++) {
   const world = newWorld(seedOf(w));
   const first = new Map<number, number>();
-  let mark = 0, war = false;
+  let mark = 0, war = false, town = false, sampleT = SAMPLE;
+  const hist = new Map<number, { up: number[]; built: number[]; money: number[] }>();
   while (mark < MARKS.length) {
-    const t = step(world, (_p, phase, d, recMs, kind) => {
-      if (phase === 'aufbau') { plan.push(Math.max(0, d - recMs)); full.push(d); }
+    const t = step(world, (p, phase, d, recMs, kind) => {
+      if (phase === 'aufbau') {
+        plan.push(Math.max(0, d - recMs)); full.push(d);
+        decisions++;
+        if (world.g.kontor(p.id, (p.brain as Brain).island)?.matLock) locked++;
+      }
       if (d - recMs > 4) { slow.push({ ms: d - recMs, kind, min: world.g.time / 60, welt: w }); slow.sort((a, b) => b.ms - a.ms); slow.length = Math.min(slow.length, 8); }
     });
     allMs.push(t.all); aiMs.push(t.ai);
-    if (KRIEG && !war && world.g.time >= 3600) { war = true; for (const p of world.ais) declareWar(world.g, HUMAN, p.id); }
+    const g = world.g;
+    if (!PASSIV && !town && g.time >= 2400) { town = true; if (humanTown(g)) humanKontor++; }
+    if (KRIEG && !war && g.time >= 3600) { war = true; for (const p of world.ais) declareWar(g, HUMAN, p.id); }
     if (t.mil) milMs.push(t.mil);
-    for (const p of world.ais) if (!first.has(p.id) && (p.warnAt !== undefined || (p.war ?? []).includes(HUMAN))) first.set(p.id, world.g.time / 60);
+    for (const p of world.ais) if (!first.has(p.id) && (p.warnAt !== undefined || (p.war ?? []).includes(HUMAN))) first.set(p.id, g.time / 60);
+    for (const p of world.ais) if (((p.brain as Brain).wellen ?? 0) > 0 && !first.has(p.id)) ohneWarnung.add(`${w}:${p.id}`);
+    // Proben für „festgefahren“
+    if (g.time >= sampleT) {
+      sampleT += SAMPLE;
+      for (const p of world.ais) {
+        const bs = g.buildings.filter((b) => b.owner === p.id);
+        const h = hist.get(p.id) ?? { up: [], built: [], money: [] };
+        hist.set(p.id, h);
+        h.up.push(bs.filter((b) => b.type === 'haus' && b.tier >= 1).length);
+        h.built.push(bs.length);
+        h.money.push(p.money);
+        const key = `Welt ${w} ${persoenlichkeit(p).titel}`, n = h.up.length;
+        if (stuck.has(key)) continue;
+        // (a) 30 min lang mehr als 30 % unter dem Höchststand davor (erst ab 10 Häusern ab Siedlern)
+        if (n >= 4) {
+          const peak = Math.max(...h.up.slice(0, n - 3));
+          if (peak >= 10 && h.up.slice(n - 4).every((v) => v < peak * 0.7)) { stuck.set(key, `Häuser ab Siedlern ${peak} → ${h.up[n - 1]} (Minute ${Math.round(g.time / 60)})`); continue; }
+        }
+        // (b) über 8 000 Taler und 20 Minuten nichts gebaut – außer an der Einwohnergrenze (dort soll er nicht weiter wachsen)
+        if (n >= 3 && h.money[n - 1] > 8000 && h.built[n - 1] <= h.built[n - 3] && aiPopOf(g, p.id) < popGrenze(g) * 0.9) { stuck.set(key, `${Math.round(p.money)} Taler, 20 min nichts gebaut (Minute ${Math.round(g.time / 60)})`); continue; }
+        // (c) Ware fast voll im Lager, aber mindestens 5 Häusern der heutigen Stufe fehlt genau sie
+        for (const k of bs.filter((b) => b.type === 'kontor')) {
+          const l = g.lagerOf(p.id, k.island) as Record<string, number> | null, cap = g.capOf(p.id, k.island);
+          if (!l) continue;
+          for (const gd of ['nahrung', 'stoff', 'alkohol', 'tabakwaren', 'gewuerze', 'kakao', 'kleidung']) {
+            const miss = l[gd] >= cap - 5 ? lacking(g, p.id, k.island, gd) : 0;
+            if (miss >= 5 && !stuck.has(key)) stuck.set(key, `${gd} ${Math.round(l[gd])} t im Lager, ${miss} Häusern fehlt es (Minute ${Math.round(g.time / 60)})`);
+          }
+        }
+      }
+    }
     if (world.g.time >= MARKS[mark] * 60 - 1e-6) {
       for (const p of world.ais) {
         const r = snapshot(world.g, w, p);
@@ -231,13 +328,15 @@ for (let w = 0; w < WORLDS; w++) {
       mark++;
     }
   }
+  wellenWelt.push(world.ais.reduce((a, p) => a + ((p.brain as Brain).wellen ?? 0), 0));
+  seeWelt.push(world.ais.reduce((a, p) => a + ((p.brain as Brain).seeW ?? 0), 0));
   for (const p of world.ais) {
     const k = persoenlichkeit(p).titel;
     if (!warn.has(k)) warn.set(k, []);
     warn.get(k)!.push(first.get(p.id) ?? Infinity);
   }
   if (LIST) for (const m of MARKS) for (const r of rows.get(m)!.filter((y) => y.welt === w)) {
-    console.log(`  Welt ${r.welt} nach ${m} min ${r.name.padEnd(18)} ${r.art.padEnd(10)} Geld ${Math.round(r.geld).toString().padStart(6)} · Einw ${r.einw}/${Math.round(r.grenze)} · Häuser ${r.haeuser} [${r.stufen.join('/')}] · Kontore ${r.kontore} · Soldaten ${r.soldaten} · Kriegsschiffe ${r.kriegsschiffe} · Betriebe ${r.betriebe}/${r.angeschl}/${r.arbeiten} · Hunger ${r.hunger}`);
+    console.log(`  Welt ${r.welt} nach ${m} min ${r.name.padEnd(18)} ${r.art.padEnd(10)} Geld ${Math.round(r.geld).toString().padStart(6)} · Einw ${r.einw}/${Math.round(r.grenze)} · Häuser ${r.haeuser} [${r.stufen.join('/')}] · Kontore ${r.kontore} · Soldaten ${r.soldaten} · Kriegsschiffe ${r.kriegsschiffe} · Schiffe ${r.schiffe} · Betriebe ${r.betriebe}/${r.angeschl}/${r.arbeiten} · Hunger ${r.hunger}`);
   }
 }
 
@@ -246,6 +345,8 @@ const de = (v: number, d = 0) => (Number.isFinite(v) ? v.toLocaleString('de-DE',
 const avg = (a: number[]) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);
 const q = (a: number[], p: number) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.min(s.length - 1, Math.floor(p * s.length))] : 0; };
 const goals: [string, boolean][] = [];
+/** Messwerte für die Ziele Z1–Z6 (KI2b) */
+const Z = { einw60: 0, buerger90: 0, kauf: 0, sold90: 0, ero90: false, eroFrieden: 1, eroNavy: false, hunger: 0, minus: 0, schiffe: 0, navy: 0, einwEnd: 0 };
 
 console.log(`\nComputergegner-Simulation: ${WORLDS} Welten × 3 Gegner, ${MINUTES} Spielminuten, Schwierigkeit „${STUFE}“, Spieler ${PASSIV ? 'passiv (0 Einwohner)' : 'nach der Kurve'}${KRIEG ? ', Krieg ab Minute 60' : ''}`);
 for (const m of MARKS) {
@@ -262,6 +363,21 @@ for (const m of MARKS) {
   console.log(`  mit Soldaten ${r.filter((x) => x.soldaten > 0).length}/${r.length} · mit Kriegsschiff ${r.filter((x) => x.kriegsschiffe > 0).length}/${r.length} · mit Kaufleuten ${r.filter((x) => x.stufen.slice(3).some((n) => n > 0)).length}/${r.length}`);
   console.log(`  mit Bürgern ${buerger}/${r.length} · mit zweiter Insel ${two}/${r.length} · Kontore Ø ${de(avg(r.map((x) => x.kontore)), 1)} · Soldaten Ø ${de(avg(r.map((x) => x.soldaten)), 1)} · Kriegsschiffe Ø ${de(avg(r.map((x) => x.kriegsschiffe)), 1)} · Schiffe Ø ${de(avg(r.map((x) => x.schiffe)), 1)}`);
   console.log(`  Betriebe Ø ${de(avg(r.map((x) => x.betriebe)), 1)}, am Wegenetz ${de(avg(r.map((x) => x.angeschl)), 1)}, arbeiten ${de(avg(r.map((x) => x.arbeiten)), 1)} · Häuser mit Hunger ${de(hungry * 100)} % · Gebäudearten Ø ${de(avg(r.map((x) => x.arten)), 1)}`);
+  const ero = r.filter((x) => x.art === 'Eroberin');
+  const kauf = r.filter((x) => x.stufen.slice(3).some((n) => n > 0)).length;
+  console.log(`  Gegner mit Soldaten ${r.filter((x) => x.soldaten > 0).length}/${r.length} · Eroberin mit Soldaten ${ero.filter((x) => x.soldaten > 0).length}/${ero.length}, mit Werft ${ero.filter((x) => x.werft).length}, davon mit Kriegsschiff ${ero.filter((x) => x.werft && x.kriegsschiffe > 0).length} · Kriegsschiffe je Welt ${de(r.reduce((a, x) => a + x.kriegsschiffe, 0) / WORLDS, 1)}`);
+  if (m === 60) Z.einw60 = avg(pop);
+  if (m === 90) { Z.buerger90 = buerger / r.length; if (KRIEG) { Z.sold90 = r.filter((x) => x.soldaten > 0).length / r.length; Z.ero90 = ero.every((x) => x.soldaten > 0); } }
+  if (m >= 60 && !KRIEG) Z.eroFrieden = Math.min(Z.eroFrieden, ero.length ? ero.filter((x) => x.soldaten > 0).length / ero.length : 1);
+  if (m >= 60) Z.hunger = Math.max(Z.hunger, hungry);
+  if (m >= 60) Z.minus = Math.max(Z.minus, minus);
+  if (m === MINUTES) {
+    Z.kauf = kauf / r.length;
+    Z.schiffe = avg(r.map((x) => x.schiffe));
+    Z.navy = r.reduce((a, x) => a + x.kriegsschiffe, 0) / WORLDS;
+    Z.eroNavy = ero.every((x) => !x.werft || x.kriegsschiffe > 0);
+    Z.einwEnd = avg(pop);
+  }
   if (m === 60 && !PASSIV && STUFE === 'normal') {
     goals.push([`nach 60 min im Mittel mindestens 300 Einwohner (${de(avg(pop))})`, avg(pop) >= 300]);
     goals.push([`nach 60 min Kasse über 0 (im Minus: ${minus}/${r.length}, höchstens 10 %)`, minus <= r.length * 0.1]);
@@ -308,6 +424,38 @@ if (slow.length) console.log(`  langsamste Entscheidungen (ohne Neuberechnung): 
 goals.push([`KI-Entscheidung im Mittel unter 0,5 ms (${de(avg(plan), 3)})`, avg(plan) < 0.5]);
 if (REPS >= 3) goals.push([`Anfangsstoß der KI unter 5 ms (${de(startWorst, 2)})`, startWorst < 5]);
 else console.log('  (Der Anfangsstoß wird nur mit mindestens 3 Wiederholungen bewertet – ein einzelner Lauf streut durch fremde Last zu stark.)');
+const lockShare = decisions ? locked / decisions : 0;
+console.log(`\nBaumaterial am Kontor gesperrt in ${de(lockShare * 100)} % der Bau-Entscheidungen`);
+console.log(`Spieler-Kontor als Angriffsziel ab Minute 40: ${humanKontor}/${WORLDS} Welten · Angriffswellen je Welt: ${wellenWelt.join(', ')} (davon nur Kriegsschiffe: ${seeWelt.join(', ')}) · Welten mit mindestens einer Welle ${wellenWelt.filter((v) => v > 0).length}/${WORLDS}`);
+console.log(`Angriffe ohne vorherige Vorwarnung: ${ohneWarnung.size}`);
+console.log(`Festgefahrene Städte: ${stuck.size}${stuck.size ? ' – ' + [...stuck].map(([k, v]) => `${k}: ${v}`).join(' · ') : ''}`);
+const zielZ: [string, boolean][] = [];
+const aiAvg = avg(aiMs), aiMax = q(aiMs, 1);
+if (STUFE === 'normal' && !PASSIV) {
+  if (KRIEG) {
+    zielZ.push([`Z1 nach 30 min Krieg Gegner mit Soldaten ≥ 2/3 (${de(Z.sold90 * 100)} %), jede Eroberin (${Z.ero90 ? 'ja' : 'nein'})`, Z.sold90 >= 2 / 3 && Z.ero90]);
+    if (MINUTES >= 120) zielZ.push([`Z1 Welten mit Angriffswelle ≥ 2/3 (${wellenWelt.filter((v) => v > 0).length}/${WORLDS})`, wellenWelt.filter((v) => v > 0).length >= WORLDS * 2 / 3]);
+    zielZ.push([`Z1 Kriegsschiffe je Welt ≥ 1 (${de(Z.navy, 1)})`, Z.navy >= 1]);
+    zielZ.push([`Z1 hungernde Häuser ≤ 10 % (höchstens ${de(Z.hunger * 100)} %)`, Z.hunger <= 0.1]);
+  } else {
+    zielZ.push([`Z2 Eroberin ab Minute 60 mit Soldaten (kleinster Anteil ${de(Z.eroFrieden * 100)} %)`, Z.eroFrieden >= 1]);
+    zielZ.push([`Z2 Eroberin mit Werft hat ein Kriegsschiff (nach ${MINUTES} min: ${Z.eroNavy ? 'ja' : 'nein'})`, Z.eroNavy]);
+  }
+  zielZ.push([`Z2 kein Angriff ohne Vorwarnung (${ohneWarnung.size})`, ohneWarnung.size === 0]);
+  zielZ.push([`Z3 Ø ≥ 300 Einwohner nach 60 min (${de(Z.einw60)})`, Z.einw60 >= 300]);
+  if (MINUTES >= 90) zielZ.push([`Z3 Bürger nach 90 min bei ≥ 2/3 (${de(Z.buerger90 * 100)} %)`, Z.buerger90 >= 2 / 3]);
+  if (MINUTES >= 120) zielZ.push([`Z3 Kaufleute nach 120 min bei ≥ 1/4 (${de(Z.kauf * 100)} %)`, Z.kauf >= 0.25]);
+  zielZ.push([`Z3 keine festgefahrene Stadt (${stuck.size})`, stuck.size === 0]);
+  zielZ.push([`Z3 hungernde Häuser ab Minute 60 ≤ 10 % (höchstens ${de(Z.hunger * 100)} %)`, Z.hunger <= 0.1]);
+  zielZ.push([`Z3 keine Pleite (im Minus ab Minute 60 höchstens ${Z.minus})`, Z.minus === 0]);
+  if (MINUTES >= 120) zielZ.push([`Z4 Schiffe Ø ≥ 1,8 nach 120 min (${de(Z.schiffe, 2)})`, Z.schiffe >= 1.8]);
+}
+if (PASSIV) zielZ.push([`Z5 Spieler passiv: Ø 135–165 Einwohner am Ende (${de(Z.einwEnd)})`, Z.einwEnd >= 135 && Z.einwEnd <= 165]);
+zielZ.push([`Z6 KI je Spielschritt Ø ≤ 0,2 ms (${de(aiAvg, 3)})`, aiAvg <= 0.2]);
+zielZ.push([`Z6 KI je Spielschritt höchstens 20 ms (${de(aiMax, 1)})`, aiMax <= 20]);
+console.log(`Zusammenfassung „${STUFE}“: Einwohner Ø nach ${MINUTES} min ${de(Z.einwEnd)} · Soldaten Ø ${de(avg(rows.get(MINUTES)!.map((x) => x.soldaten)), 1)} · Kriegsschiffe je Welt ${de(Z.navy, 1)} · Schiffe Ø ${de(Z.schiffe, 2)}`);
+console.log('\nZiele KI2b:');
+for (const [t, ok] of zielZ) console.log(`  ${ok ? '✓' : '✗'} ${t}`);
 console.log('\nZiele:');
 for (const [t, ok] of goals) console.log(`  ${ok ? '✓' : '✗'} ${t}`);
 console.log(`\n(Laufzeit ${de((performance.now() - real0) / 1000, 1)} s)`);

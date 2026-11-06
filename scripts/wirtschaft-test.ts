@@ -117,9 +117,12 @@ const setHouse = (g: Game, h: Building, tier: number, residents = TIERS[tier].ma
   g.setTaxRate(1, TIERS[1].taxStd);
   g.setTaxRate(2, 30);
   check('nur die eingestellte Stufe ändert sich', g.taxRate(2) === 30 && g.taxRate(0) === TIERS[0].taxStd && g.taxRate(3) === TIERS[3].taxStd);
-  const ai = { id: 1, name: 'KI', color: 0, ai: true, money: 0, tax: [5, 5, 5, 5, 5] };
+  // (KI2b) Computergegner stellen ihren Satz wie ein Spieler selbst ein (src/ai.ts, taxes); ohne eigenen Satz gilt der Standardsatz
+  const ai: { id: number; name: string; color: number; ai: boolean; money: number; tax?: number[] } = { id: 1, name: 'KI', color: 0, ai: true, money: 0 };
   g.players.push(ai);
-  check('Computergegner zahlen immer den Standardsatz', g.taxRate(0, 1) === TIERS[0].taxStd);
+  const std = g.taxRate(0, 1);
+  ai.tax = [5, 5, 5, 5, 5];
+  check('Computergegner: ohne eigenen Satz der Standardsatz, sonst ihr eigener (wie beim Spieler)', std === TIERS[0].taxStd && g.taxRate(0, 1) === 5, `${std} / ${g.taxRate(0, 1)}`);
   g.players.pop();
 }
 
