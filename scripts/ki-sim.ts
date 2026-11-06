@@ -149,7 +149,7 @@ function step(w: World, onDecision: (p: Player, phase: string, ms: number, recMs
     rec.ms = 0;
     const d = timed(() => thinkAI(g, p, DT));
     ai += d;
-    if (before + DT >= denkzeit(p) - 1e-9 && p.brain!.t < before + DT - 1e-9) onDecision(p, phase, d, rec.ms, kind);
+    if (before + DT >= denkzeit(p, g) - 1e-9 && p.brain!.t < before + DT - 1e-9) onDecision(p, phase, d, rec.ms, kind);
   }
   let mil = 0;
   w.milT += DT;
@@ -265,13 +265,14 @@ let maxOver = 0; // größte Überschreitung der Einwohnergrenze (Anteil)
 let humanKontor = 0; // Welten, in denen das Spieler-Kontor als Angriffsziel steht
 const wellenWelt: number[] = [], seeWelt: number[] = []; // Angriffswellen je Welt (davon nur Kriegsschiffe)
 const ohneWarnung = new Set<string>(); // Gegner mit Angriffswelle, die vorher nie gewarnt haben (darf nicht vorkommen)
+let rebuilt = 0; // so oft hat der Spieler seine zerstörte Stadt wieder aufgebaut
 let decisions = 0, locked = 0; // Bau-Entscheidungen und davon mit gesperrtem Baumaterial am Kontor
 const stuck = new Map<string, string>(); // festgefahrene Städte: „Welt Charakter“ → Grund
 const SAMPLE = 600; // alle 10 Spielminuten eine Probe für „festgefahren“
 for (let w = 0; w < WORLDS; w++) {
   const world = newWorld(seedOf(w));
   const first = new Map<number, number>();
-  let mark = 0, war = false, town = false, sampleT = SAMPLE;
+  let mark = 0, war = false, town = false, sampleT = SAMPLE, lostT: number | undefined;
   const hist = new Map<number, { up: number[]; built: number[]; money: number[] }>();
   while (mark < MARKS.length) {
     const t = step(world, (p, phase, d, recMs, kind) => {
@@ -285,6 +286,9 @@ for (let w = 0; w < WORLDS; w++) {
     allMs.push(t.all); aiMs.push(t.ai);
     const g = world.g;
     if (!PASSIV && !town && g.time >= 2400) { town = true; if (humanTown(g)) humanKontor++; }
+    // (KI2c) zerstört eine Welle die Stadt des Spielers, baut er sie nach 5 Minuten wieder auf (wie ein Spieler, der
+    // weiterspielt) – sonst gäbe es nach der ersten Welle kein Ziel mehr, und weitere Wellen wären nicht messbar
+    if (town && !g.kontor(HUMAN)) { lostT ??= g.time; if (g.time - lostT >= 300) { lostT = undefined; if (humanTown(g)) rebuilt++; } } else lostT = undefined;
     if (KRIEG && !war && g.time >= 3600) { war = true; for (const p of world.ais) declareWar(g, HUMAN, p.id); }
     if (t.mil) milMs.push(t.mil);
     for (const p of world.ais) if (!first.has(p.id) && (p.warnAt !== undefined || (p.war ?? []).includes(HUMAN))) first.set(p.id, g.time / 60);
@@ -426,7 +430,7 @@ if (REPS >= 3) goals.push([`Anfangsstoß der KI unter 5 ms (${de(startWorst, 2)}
 else console.log('  (Der Anfangsstoß wird nur mit mindestens 3 Wiederholungen bewertet – ein einzelner Lauf streut durch fremde Last zu stark.)');
 const lockShare = decisions ? locked / decisions : 0;
 console.log(`\nBaumaterial am Kontor gesperrt in ${de(lockShare * 100)} % der Bau-Entscheidungen`);
-console.log(`Spieler-Kontor als Angriffsziel ab Minute 40: ${humanKontor}/${WORLDS} Welten · Angriffswellen je Welt: ${wellenWelt.join(', ')} (davon nur Kriegsschiffe: ${seeWelt.join(', ')}) · Welten mit mindestens einer Welle ${wellenWelt.filter((v) => v > 0).length}/${WORLDS}`);
+console.log(`Spieler-Kontor als Angriffsziel ab Minute 40: ${humanKontor}/${WORLDS} Welten · Angriffswellen je Welt: ${wellenWelt.join(', ')} (davon nur Kriegsschiffe: ${seeWelt.join(', ')}) · Welten mit mindestens einer Welle ${wellenWelt.filter((v) => v > 0).length}/${WORLDS} · Spieler-Stadt wieder aufgebaut: ${rebuilt}-mal`);
 console.log(`Angriffe ohne vorherige Vorwarnung: ${ohneWarnung.size}`);
 console.log(`Festgefahrene Städte: ${stuck.size}${stuck.size ? ' – ' + [...stuck].map(([k, v]) => `${k}: ${v}`).join(' · ') : ''}`);
 const zielZ: [string, boolean][] = [];

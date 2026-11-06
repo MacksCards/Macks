@@ -7,21 +7,25 @@
 // verhungern, Überfall mit dem Schiff der Handelsroute, Angriff der Kriegsschiffe, Werft erst nach der Kolonie und
 // zweites Schiff, Neugründung nach Kontor-Verlust (mit Schiff) bzw. Aufgeben (ohne), keine doppelte Werkstatt,
 // keine Schweinezucht auf der Weide der Schafe.
+// Dazu (KI2c): Kriegsschiffe laden im Krieg schon mit wenig Geld Kanonen (erst bewaffnen, dann ein weiteres Schiff),
+// Söldner im Krieg mit kleiner Kasse, Kriegskasse (das Wachsen ruht, solange Soldaten fehlen), Stau der Marktkarren,
+// Vorrat ersetzt keine Erzeugung (Aufstiege gesperrt, bevor der Stoffvorrat leer ist), Nahrung als Mangelware für eine
+// Kolonie, keine Steuersenkung wegen hungernder Häuser, Soldaten entlassen tief im Minus, Betriebe ruhen bei Nahrungsstau.
 // Ausführen im Projektordner:
 //   npx esbuild scripts/ki-test.ts --bundle --platform=node --outfile=/tmp/ki-test.cjs && node /tmp/ki-test.cjs
 // Beendet sich mit Fehlercode 1, wenn eine Prüfung fehlschlägt.
 const g0 = globalThis as unknown as Record<string, unknown>;
 g0.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
 import {
-  PERSOENLICHKEITEN, aiPop, canMake, charakter, denkzeit, hausGrenze, persoenlichkeit, popGrenze, reizung, sollTruppen, thinkAI, waffenBedarf,
-  weideFrei, werkstattUnnoetig,
+  PERSOENLICHKEITEN, aiPop, canMake, charakter, denkzeit, flotteFehlt, hausGrenze, kriegskasse, persoenlichkeit, popGrenze, reizung, sollTruppen,
+  stauBetriebe, thinkAI, waffenBedarf, weideFrei, werkstattUnnoetig,
 } from '../src/ai';
 import type { Brain } from '../src/ai';
 import { atWar, checkDefeat, declareWar, ensurePirates, pirates, setWhiteFlag, spawnUnit, tickAIMilitary, whiteFlag } from '../src/combat';
 import { BUILDINGS, TIERS } from '../src/data';
 import { Building, Game, HUMAN, Player, Ship } from '../src/game';
 import { kiGrenzen } from '../src/schwierigkeit';
-import { orders, route, setRoute } from '../src/trade';
+import { dockAt, orders, route, setRoute } from '../src/trade';
 import { T } from '../src/world';
 
 declare const process: { exit(code: number): never };
@@ -366,7 +370,7 @@ const near = (g: Game, type: Parameters<Game['placeNeutral']>[0], cx: number, cy
   const m0 = p.money;
   for (let i = 0; i < 24; i++) { g.time += 5; tickAIMilitary(g); }
   const n = g.units.filter((u) => u.owner === p.id).length;
-  check('Eroberin rüstet im Krieg ohne 200 Siedler: höchstens ein Söldner je Minute, gegen Geld', n >= 1 && n <= 3 && p.money < m0, `${n} Soldaten in 2 min, ${Math.round(m0 - p.money)} Taler`);
+  check('Eroberin rüstet im Krieg ohne 200 Siedler: höchstens ein Söldner je 40 Sekunden, gegen Geld', n >= 1 && n <= 3 && p.money < m0, `${n} Soldaten in 2 min, ${Math.round(m0 - p.money)} Taler`);
   // Rüsten lässt Häuser nicht verhungern: hungern viele Häuser, gibt es keine Söldner (erst Nahrung)
   for (const h of g.buildings.filter((o) => o.owner === p.id && o.type === 'haus')) h.short.nahrung = true;
   const m1 = p.money, n1 = g.units.filter((u) => u.owner === p.id).length;
@@ -484,6 +488,114 @@ const near = (g: Game, type: Parameters<Game['placeNeutral']>[0], cx: number, cy
   check('… weiter weg schon', weideFrei(g, p, k.island, Math.floor(sx) + 14, Math.floor(sy)));
   l.stoff = Math.min(30, g.capOf(p.id, k.island)); brain(p).mangel = {};
   check('… und genug Stoffe da: auch daneben', weideFrei(g, p, k.island, Math.floor(sx) + 2, Math.floor(sy)));
+}
+
+// ---------- 18. KI2c: Kriegsschiffe bewaffnen, Söldner mit kleiner Kasse, Kriegskasse, Stau der Karren, Vorrat ----------
+{
+  // Kriegsschiff am Kontor: im Krieg lädt es schon mit 1 500 Talern mehrere Kanonen (vorher erst über 800 Talern Polster)
+  const { g, p, k } = aufbau(5, 2);
+  const w = g.ships.find((s) => s.owner === p.id)!;
+  const at = dockAt(g, k)!;
+  w.type = 'krieg_klein'; w.guns = 0; w.slots = w.slots.map(() => ({ g: null, n: 0 })); w.x = at[0]; w.y = at[1]; w.path = [];
+  declareWar(g, HUMAN, p.id);
+  wohnhaeuser(g, p, k, 8, 0, 3);
+  // genug Söldner da (sonst kämen zuerst sie dran)
+  const [kx, ky] = g.center(k);
+  for (let i = 0; i < 10; i++) spawnUnit(g, 'infanterie', p.id, Math.floor(kx) + 2 + (i % 3), Math.floor(ky) + 2 + Math.floor(i / 3));
+  p.money = 1500;
+  g.time += 5; tickAIMilitary(g);
+  check('im Krieg lädt ein Kriegsschiff schon mit 1 500 Talern mindestens 2 Kanonen', (w.guns ?? 0) >= 2, `${w.guns ?? 0} Kanonen, Kasse ${Math.round(p.money)}`);
+  const wf = near(g, 'werft', kx, ky, p.id, k.island);
+  check('Testaufbau: Werft', !!wf);
+  w.guns = 2;
+  check('… mit Werft und einem Kriegsschiff unter 4 Kanonen fehlt die Flotte noch (erst bewaffnen, dann ein weiteres Schiff)', flotteFehlt(g, p, true));
+  w.guns = 8;
+  check('… mit 8 Kanonen nicht mehr', !flotteFehlt(g, p, true));
+}
+{
+  // Söldner im Krieg schon mit 900 Talern in der Kasse (vorher brauchte der zweite 1 012 Taler)
+  const { g, p, k } = aufbau(5, 2);
+  wohnhaeuser(g, p, k, 8, 0, 3);
+  declareWar(g, HUMAN, p.id);
+  const [kx, ky] = g.center(k);
+  spawnUnit(g, 'infanterie', p.id, Math.floor(kx) + 2, Math.floor(ky) + 2);
+  p.money = 900;
+  g.time += 5; tickAIMilitary(g);
+  check('im Krieg wirbt die Eroberin auch mit 900 Talern einen weiteren Söldner an', g.units.filter((u) => u.owner === p.id).length === 2, `${g.units.filter((u) => u.owner === p.id).length} Soldaten`);
+  check('… und mit nur 2 Soldaten spart sie fürs Militär (das Wachsen ruht)', kriegskasse(g, p));
+  for (let i = 0; i < 8; i++) spawnUnit(g, 'infanterie', p.id, Math.floor(kx) + 2 + (i % 3), Math.floor(ky) + 3 + Math.floor(i / 3));
+  check('… mit genug Soldaten und noch ohne Werft-Erlaubnis nicht mehr', !kriegskasse(g, p));
+  const h = ai(g, 1);
+  check('der Händler im Frieden spart nicht fürs Militär', !kriegskasse(g, h));
+}
+{
+  // Stau der Marktkarren: eine volle Bäckerei, während im Lager kaum Nahrung liegt
+  const { g, p, k } = aufbau(5, 2);
+  const [kx, ky] = g.center(k);
+  const bk = near(g, 'baeckerei', kx + 3, ky + 3, p.id, k.island)!;
+  g.recompute();
+  const l = g.lagerOf(p.id, k.island)!;
+  bk.status = 'lagerVoll'; bk.stock = 4; l.nahrung = 2;
+  check('volle Bäckerei, kaum Nahrung im Lager: Stau erkannt (dort kommt ein Marktplatz mit Karren hin)', stauBetriebe(g, p, k.island).some((s) => s.w === 2), JSON.stringify(stauBetriebe(g, p, k.island)));
+  l.nahrung = g.capOf(p.id, k.island);
+  check('… ist das Lager voll Nahrung, ist es kein Stau', stauBetriebe(g, p, k.island).length === 0);
+  // Stau bei knapper Nahrung: Holzfäller ruhen, solange das Holzlager voll ist (die Karren holen dann die Nahrung)
+  const hf = g.buildings.find((o) => o.owner === p.id && o.island === k.island && o.type === 'holzfaeller') ?? near(g, 'holzfaeller', kx - 4, ky - 4, p.id, k.island)!;
+  g.recompute();
+  bk.status = 'lagerVoll'; bk.stock = 4; l.nahrung = 2; l.holz = g.capOf(p.id, k.island);
+  brain(p).wait = { ...(brain(p).wait ?? {}), ruhe: 0 };
+  decide1(g, p);
+  check('Nahrung knapp und im Stau, Holzlager voll: Holzfäller ruhen (Karren frei für die Nahrung)', !!hf.off);
+  l.nahrung = g.capOf(p.id, k.island); l.holz = 2;
+  brain(p).wait!.ruhe = 0;
+  decide1(g, p);
+  check('… ist der Stau vorbei, arbeiten sie wieder', !hf.off);
+}
+{
+  // Vorrat statt Erzeugung: Ein halb volles Lager Stoffe ohne Weberei hält die Aufstiege der Pioniere nicht mehr offen
+  const { g, p, k } = aufbau(5, 2);
+  g.popByTier = () => [3000, 0, 0, 0, 0];
+  wohnhaeuser(g, p, k, 14, 1, 7);
+  wohnhaeuser(g, p, k, 6, 0, 3);
+  for (const b of g.buildings.filter((o) => o.owner === p.id && (o.type === 'weberei' || o.type === 'schaffarm' || o.type === 'baumwollplantage'))) g.forceRemove(b);
+  const l = g.lagerOf(p.id, k.island)!;
+  const cap = g.capOf(p.id, k.island);
+  l.stoff = Math.floor(cap * 0.6); l.nahrung = cap; l.alkohol = 0;
+  p.money = 1000;
+  brain(p).erw = undefined; brain(p).erwT = 1e9;
+  decide1(g, p);
+  check('Stoffe nur im Lager (keine Weberei, Verbrauch über 4 t je Minute): Aufstiege gesperrt, bevor der Vorrat aufgebraucht ist', !!k.matLock, `Stoffe ${l.stoff} von ${cap}`);
+}
+{
+  // Kein Platz mehr für Nahrungsbetriebe auf der Heimat und zu wenig Nahrung: Nahrung wird zur Mangelware (für eine Kolonie)
+  const { g, p, k } = aufbau(5, 2);
+  wohnhaeuser(g, p, k, 30, 0, 3);
+  for (const b of g.buildings.filter((o) => o.owner === p.id && o.island === k.island && BUILDINGS[o.type].prod?.output === 'nahrung')) g.forceRemove(b);
+  (brain(p).platz ??= {}).nahrung = g.time;
+  brain(p).erw = undefined; brain(p).erwT = 1e9;
+  decide1(g, p);
+  check('Nahrung fehlt und auf der Heimat ist kein Platz: Nahrung gilt als Mangelware (die KI holt sie von einer Kolonie)', (brain(p).mangel?.nahrung ?? 0) > 0.5, JSON.stringify(brain(p).mangel));
+}
+{
+  // Hungernde Häuser senken die Steuern nicht (ihre Zufriedenheit bleibt ohnehin unten – das Geld braucht die KI für Nahrung)
+  const { g, p, k } = aufbau(5, 2);
+  const hs = wohnhaeuser(g, p, k, 12, 1, 7);
+  const l = g.lagerOf(p.id, k.island)!;
+  l.stoff = g.capOf(p.id, k.island); l.alkohol = g.capOf(p.id, k.island);
+  for (const h of hs) h.need = { nahrung: 0, stoff: 1, alkohol: 1 };
+  brain(p).wait = { ...(brain(p).wait ?? {}), steuer: 0 };
+  decide1(g, p);
+  check('alle Siedlerhäuser hungern: die KI senkt die Steuer nicht (Standardsatz 34 % statt 15 %)', g.taxRate(1, p.id) >= 34, `${g.taxRate(1, p.id)} %`);
+}
+{
+  // Tief im Minus mit negativer Bilanz entlässt die KI Soldaten (spart Sold)
+  const { g, p, k } = aufbau(5, 2);
+  const [kx, ky] = g.center(k);
+  for (let i = 0; i < 4; i++) spawnUnit(g, 'infanterie', p.id, Math.floor(kx) + 2 + i, Math.floor(ky) + 2);
+  for (const h of g.buildings.filter((o) => o.owner === p.id && o.type === 'haus')) h.residents = 0;
+  p.money = -2000;
+  g.time += 5; tickAIMilitary(g);
+  check('tief im Minus und die Bilanz negativ: ein Soldat wird entlassen', g.units.filter((u) => u.owner === p.id).length === 3, `${g.units.filter((u) => u.owner === p.id).length} Soldaten`);
 }
 
 // ---------- 11. Rechenzeit ----------
