@@ -2096,7 +2096,7 @@ function assess(g: Game, p: Player, c: City) {
     // (KI2e) Nahrung: sinkt der Vorrat wirklich (gemessen) und ist das Lager nicht mehr halb voll, steigt keines mehr auf – die
     // Schätzung zählt auch Betriebe, deren Waren die Karren nicht abholen (vorher stiegen so 13 Häuser in 5 Minuten zu Bürgern
     // auf, und danach hungerte die halbe Stadt)
-    if (gd === 'nahrung' && tr.d < -1 && c.lager.nahrung < c.cap * 0.5) short = true;
+    if (gd === 'nahrung' && tr.d < -1 && c.lager.nahrung < Math.min(c.cap * 0.5, -tr.d * 10)) short = true;
     // die Betriebe dafür schon jetzt planen (sonst bliebe die Sperre für immer)
     if (gd !== 'nahrung' && grow) add(gd, soon);
   }
@@ -2530,7 +2530,10 @@ function trotzSparen(g: Game, p: Player, type: BuildingId): boolean {
   if (stauBau && type === 'markt') return true;
   const d = BUILDINGS[type];
   const out = d.prod?.output;
-  const leben = type === 'haus' || out === 'nahrung' || out === 'schweine' || out === 'getreide' || out === 'mehl' || out === 'holz' || out === 'wolle' || out === 'stoff';
+  // (KI2e) dazu Alkohol und Zuckerrohr: Grundbedarf der Bürger – beim Sparen der Eroberin für ihr Kriegsschiff blieb sonst die
+  // Alkohol-Kette der Kolonie liegen, und 16 fertige Siedlerhäuser warteten 50 Minuten (Baumaterial gesperrt)
+  const leben = type === 'haus' || out === 'nahrung' || out === 'schweine' || out === 'getreide' || out === 'mehl' || out === 'holz' || out === 'wolle' || out === 'stoff'
+    || out === 'alkohol' || out === 'zuckerrohr';
   if (leben || type === 'werft') return true;
   if ((d.trains || d.tower) && (atWar(g, p.id, HUMAN) || p.warnAt !== undefined)) return true;
   // (KI2d) beim strengen Sparen nur noch, was die Bewohner zum Leben brauchen, und das Sparziel selbst
@@ -2791,13 +2794,18 @@ function maybeExpand(g: Game, p: Player, b: Brain, c: City) {
   const made = (gd: GoodId) => Object.values(b.kol ?? {}).some((l) => l.includes(gd));
   const noRoom = (gd: GoodId) => g.time - (b.platz?.[gd] ?? -1e9) < 600;
   let goods = (Object.keys(b.mangel ?? {}) as GoodId[]).filter((gd) => (!makesWell(g, p, gd, c.island, false) || noRoom(gd)) && !made(gd));
+  // (KI2e) gespart (das Wachsen ruht) wird nur für die zweite Insel und für eine Ware, die der Heimat heute fehlt; eine weitere
+  // Insel „auf Vorrat“ (künftige Waren, Mindestzahl der Schwierigkeit) gründet die KI erst, wenn das Geld ohnehin da ist.
+  // Vorher sparte ein Gegner bei „schwer“ (mindestens 3 Inseln) fast immer für die dritte Insel – die Stadt wuchs dann
+  // langsamer als bei „normal“.
+  const konkret = goods.length > 0 || kontors < 2;
   if (!goods.length) goods = futureGoods(g, p, c);
   // (KI2b) keine weitere Insel nötig: dann auch nicht dafür sparen (vorher sparte die KI auch ohne Ziel)
   if (!goods.length && kontors >= minI) return;
   if (!goods.length) goods = ['kakao', 'gewuerze', 'tabakwaren', 'alkohol', 'gold'];
   // erst sparen (Wachsen ruht, nur Nötiges wird gebaut), dann aufbrechen – aber nie, solange Häuser hungern
   b.sparBis = dringend ? EXPAND_MONEY_DRINGEND : EXPAND_MONEY;
-  if (p.money < b.sparBis) { b.sparen = c.hungry < 2 && !!freeShip(g, p, b); return; }
+  if (p.money < b.sparBis) { b.sparen = konkret && c.hungry < 2 && !!freeShip(g, p, b); return; }
   const ship = freeShip(g, p, b);
   if (!ship) { b.erwT = g.time + 60; return; }
   const isl = chooseColony(g, p, c, goods);
@@ -2939,7 +2947,9 @@ function buildColony(g: Game, p: Player, b: Brain, k: Building) {
     // (KI2e) ebenso Nahrung samt Vorprodukten schon ab 350 Talern, wenn sie der Heimat fehlt – vorher kam sie nur im Modus
     // „wachsen“ (halbe Reserve in der Kasse), und die Heimat hungerte, während auf der Kolonie Platz war
     const aufstieg = (gd === 'tabakwaren' || gd === 'gewuerze' || gd === 'kakao') && homeTop(g, p, b) >= 1;
-    c.mode = ((gd === 'stoff' || gd === 'alkohol') && p.money > 600) || (aufstieg && p.money > 900) || (gd === 'nahrung' && p.money > 350) ? 'noetig' : 'wachsen';
+    // (KI2e) die Aufstiegswaren wie Stoffe und Alkohol schon ab 600 Talern (vorher 900): Ohne sie warteten 23 fertige
+    // Siedlerhäuser 50 Minuten lang auf Tabakwaren, während die Kasse zwischen 400 und 900 Talern lag
+    c.mode = ((gd === 'stoff' || gd === 'alkohol' || aufstieg) && p.money > 600) || (gd === 'nahrung' && p.money > 350) ? 'noetig' : 'wachsen';
     if (growChain(g, p, c, gd)) { b.mangel![gd] = Math.max(0, lack - 3); return; }
     // kein Platz mehr für den Betrieb: Gebiet mit einem Marktplatz erweitern
     if ((c.n.markt ?? 0) < 2 && p.money > 2000 && place(g, p, c, 'markt', true)) return;
