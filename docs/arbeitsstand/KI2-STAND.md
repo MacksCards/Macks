@@ -33,9 +33,9 @@
 | Z5 `--passiv` ≈ 150 ± 10 % | 162 | ✓ |
 | Z5 leicht < normal < schwer | Einwohner 297/388/365, Soldaten 1,8/3,5/5,8 | ✗ (schwer < normal bei Einwohnern) |
 | Z6 KI je Spielschritt Ø ≤ 0,2 ms | 0,14 ms | ✓ |
-| Z6 Spitzen ≤ 20 ms (ruhig) | ZEIT_EINSETZEN | |
+| Z6 Spitzen ≤ 20 ms (ruhig) | KI je Spielschritt höchstens 14,5 ms (8 Welten, `--wdh 3`, allein auf der Maschine); Bau-Entscheidung Ø 0,42 ms, Anfangsstoß 3,3 ms. Unter paralleler Last (3–4 Messläufe zugleich) 22–35 ms | ✓ |
 | Logiktests | alle 14 `scripts/*-test.ts` „Alle Prüfungen bestanden“ (ki-test um KI2d erweitert) | ✓ |
-| smoke | SMOKE_EINSETZEN | |
+| smoke (`PORT=8950 node scripts/smoke.mjs …`) | „FEHLER: keine“, 173/173 Gebäude nach dem Neuladen; tsc und vite build ohne Fehler | ✓ |
 
 Messprotokolle (nicht im Projekt): Arbeitsordner der Sitzung, `ki2d/f1-*.log`.
 
