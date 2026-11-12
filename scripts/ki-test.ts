@@ -17,7 +17,7 @@
 const g0 = globalThis as unknown as Record<string, unknown>;
 g0.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
 import {
-  PERSOENLICHKEITEN, aiPop, canMake, charakter, denkzeit, erzeugt, flotteFehlt, hausGrenze, kriegskasse, persoenlichkeit, popGrenze, reizung, sollTruppen,
+  PERSOENLICHKEITEN, aiPop, canMake, charakter, denkzeit, erzeugt, flotteFehlt, hausGrenze, kriegskasse, persoenlichkeit, pionierBremse, popGrenze, reizung, sollTruppen,
   stauBetriebe, streng, thinkAI, waffenBedarf, weideFrei, werkstattUnnoetig,
 } from '../src/ai';
 import type { Brain } from '../src/ai';
@@ -859,6 +859,143 @@ const bereitMachen = (g: Game, hs: Building[]) => {
   const zwei = mk(2), vier = mk(4);
   check('KI2d: ohne eigene Stoffe und Alkohol dürfen die ersten Bürger kommen (2 Bürgerhäuser: Baumaterial frei) …', !zwei);
   check('… ab 3 Bürgerhäusern nicht mehr alle wartenden Häuser auf einmal (4 Bürgerhäuser: gesperrt)', vier);
+}
+
+// ---------- 21. KI2e: Hunger vor Kriegskasse, Nahrung und halbe Ketten auf der Kolonie, Platz für die Kirche, Pionier-Bremse ----------
+{
+  // Kriegskasse bei Hunger: Im Krieg mit zu wenig Soldaten ruht das Wachsen – hungern aber Häuser, nicht (die Ketten gegen den
+  // Hunger laufen im Wachsen); eine fehlende Werft zählt nur, wenn die KI sie gerade bauen darf (nicht bei Hunger)
+  const { g, p, k } = aufbau(5, 2);
+  const hs = wohnhaeuser(g, p, k, 20, 1, 7);
+  check('Testaufbau: 140 Siedler (Werft erlaubt)', g.reached({ tier: 1, n: 120 }, p.id), `${g.maxPop(1, p.id)}`);
+  for (const o of g.buildings.filter((x) => x.owner === p.id && (x.type === 'werft' || x.type === 'grosswerft'))) g.forceRemove(o);
+  declareWar(g, HUMAN, p.id);
+  const b = brain(p);
+  b.sparen = false; b.vorrang = undefined;
+  for (const h of hs) h.short = {};
+  check('KI2e: im Krieg, satt, ohne Werft: die fehlende Werft zählt, die Kriegskasse ist an', flotteFehlt(g, p, true) && kriegskasse(g, p));
+  for (const h of hs.slice(0, 6)) h.short = { nahrung: true };
+  check('KI2e: hungern 6 Häuser, zählt die fehlende Werft nicht (sie darf jetzt nicht gebaut werden) …', !flotteFehlt(g, p, true));
+  check('… und es gibt keine Kriegskasse, die die Nahrungsketten sperrt (Hunger zuerst)', !kriegskasse(g, p));
+}
+{
+  // Nahrung von der Kolonie als „nötig“: der Heimat fehlt Nahrung, die Kasse hat nur 500 Taler (vorher brauchte es die halbe
+  // Reserve, gut 1 250 Taler) – auf der Kolonie entsteht trotzdem ein Nahrungsbetrieb
+  const { g, p, k } = aufbau(5, 2);
+  const b = brain(p);
+  b.erw = undefined; b.erwT = 1e9;
+  const other = g.islands.find((i) => i.id !== k.island && !i.heimat && i.land > 400 && !g.buildings.some((o) => o.island === i.id))!;
+  const kol = near(g, 'kontor', other.cx, other.cy, p.id, other.id);
+  check('Testaufbau: Kolonie (Nahrung)', !!kol);
+  const essen = () => g.buildings.filter((o) => o.owner === p.id && o.island === kol!.island && ['fischer', 'jagdhuette', 'schweinezucht', 'fleischerei', 'getreidefarm', 'muehle', 'baeckerei'].includes(o.type)).length;
+  b.kol = { [kol!.island]: ['nahrung'] };
+  b.kolGrid = [kol!.island];
+  for (let i = 0; i < 12 && !essen(); i++) {
+    p.money = 500;
+    fuellen(g, p, kol!, { holz: 40, werkzeug: 20, stein: 20 });
+    b.mangel = { nahrung: 12 };
+    b.turn = 2; b.t = 99; thinkAI(g, p, 0); g.time += 3;
+  }
+  check('KI2e: der Heimat fehlt Nahrung, 500 Taler – die Kolonie baut einen Nahrungsbetrieb (vorher erst mit gut 1 250 Talern)', essen() >= 1, `${essen()} Nahrungsbetriebe auf der Kolonie`);
+  // halbe Kette: eine Schweinezucht ohne Fleischerei bekommt ihre Fleischerei (auch ohne Mangel-Eintrag)
+  for (const o of g.buildings.filter((x) => x.owner === p.id && x.island === kol!.island && BUILDINGS[x.type].prod)) g.forceRemove(o);
+  const sz = near(g, 'schweinezucht', g.center(kol!)[0] + 4, g.center(kol!)[1] + 4, p.id, kol!.island);
+  check('Testaufbau: Schweinezucht auf der Kolonie', !!sz);
+  g.recompute();
+  const fl = () => g.buildings.filter((o) => o.owner === p.id && o.island === kol!.island && o.type === 'fleischerei').length;
+  for (let i = 0; i < 12 && !fl(); i++) {
+    p.money = 800;
+    fuellen(g, p, kol!, { holz: 40, werkzeug: 20, stein: 20, schweine: 15 });
+    b.mangel = {};
+    b.turn = 2; b.t = 99; thinkAI(g, p, 0); g.time += 3;
+  }
+  check('KI2e: halbe Kette auf der Kolonie – zur Schweinezucht kommt die Fleischerei', fl() >= 1, `${fl()} Fleischereien`);
+}
+/** Testaufbau für den Platz der Kirche: das ganze eigene Land außer `frei` (Feldnummern) mit Wegen belegen */
+const zubauen = (g: Game, p: Player, island: number, frei: Set<number>) => {
+  for (let k2 = 0; k2 < g.own.length; k2++) if (g.own[k2] === p.id && g.islandOf[k2] === island && !g.occ[k2] && !frei.has(k2) && g.tiles[k2] !== T.Wasser && g.tiles[k2] !== T.Berg) g.roads[k2] = 1;
+};
+{
+  // Vorrang für die Kirche nur mit Bauplatz: Ist das ganze Gebiet zugebaut, spart die KI nicht streng für eine Kirche, die
+  // nirgends hinpasst (vorher 35 Minuten Stillstand mit 5 500 Talern)
+  const { g, p, k } = aufbau(5, 2);
+  g.popByTier = () => [3000, 0, 0, 0, 0];
+  const hs = wohnhaeuser(g, p, k, 14, 2, 15);
+  const b = brain(p);
+  b.erw = undefined; b.erwT = 1e9;
+  zubauen(g, p, k.island, new Set());
+  p.money = 900;
+  fuellen(g, p, k, { holz: 30, alkohol: 200, stoff: 200, nahrung: 200, gewuerze: 100, tabakwaren: 100 });
+  for (const h of hs) { h.happy = 1; h.residents = 15; }
+  decide1(g, p);
+  check('KI2e: 14 Bürgerhäuser warten auf die Kirche, aber es gibt keinen Bauplatz – kein Vorrang und kein Sparen dafür', !b.vorrang && b.sparZweck !== 'kirche', `Vorrang ${b.vorrang?.s}, Sparziel ${b.sparziel} (${b.sparZweck})`);
+}
+{
+  // Platz schaffen: Einzig ein Block mit einem Pionierhaus käme für die Kirche in Frage – die KI reißt das Haus ab und baut
+  // die Kirche dorthin (wie ein Spieler)
+  const { g, p, k } = aufbau(5, 2);
+  g.popByTier = () => [3000, 0, 0, 0, 0];
+  // nur die Bürgerhäuser des Tests (sonst nähme ein Wirtshaus für wartende Siedler den Platz)
+  for (const o of g.buildings.filter((x) => x.owner === p.id && x.type === 'haus')) g.forceRemove(o);
+  const hs = wohnhaeuser(g, p, k, 14, 2, 15);
+  const b = brain(p);
+  b.erw = undefined; b.erwT = 1e9;
+  const [kx, ky] = g.center(k);
+  // freier 3 × 3-Block nahe den Bürgerhäusern, darin ein Pionierhaus
+  p.money = 5000;
+  fuellen(g, p, k, { holz: 30, werkzeug: 20, stein: 60 });
+  let blk: [number, number] | null = null;
+  for (let r = 2; r < 18 && !blk; r++) for (let y = Math.floor(ky) - r; y <= ky + r && !blk; y++) for (let x = Math.floor(kx) - r; x <= kx + r && !blk; x++) {
+    let ok = true;
+    for (let j = 0; j < 3 && ok; j++) for (let i = 0; i < 3; i++) { const q = g.idx(x + i, y + j); if (g.own[q] !== p.id || g.occ[q] || g.roads[q] || g.tiles[q] === T.Wasser || g.tiles[q] === T.Berg) { ok = false; break; } }
+    if (ok && g.canPlace('kirche', x, y, p.id, true).ok) blk = [x, y];
+  }
+  check('Testaufbau: freier Block für die Kirche', !!blk);
+  const pio = g.placeNeutral('haus', blk![0], blk![1], p.id)!;
+  pio.tier = 0; pio.residents = 2;
+  const frei = new Set<number>();
+  for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) frei.add(g.idx(blk![0] + i, blk![1] + j));
+  zubauen(g, p, k.island, frei);
+  g.recompute();
+  for (let i = 0; i < 20 && !zaehle(g, p, 'kirche'); i++) {
+    p.money = 2600;
+    fuellen(g, p, k, { holz: 30, werkzeug: 20, stein: 60, alkohol: 200, stoff: 200, nahrung: 200, gewuerze: 100, tabakwaren: 100 });
+    for (const h of hs) { h.happy = 1; h.residents = 15; }
+    g.time += 3; decide1(g, p);
+  }
+  const kirche = g.buildings.find((o) => o.owner === p.id && o.type === 'kirche');
+  check('KI2e: kein freier Platz für die Kirche – die KI reißt ein Pionierhaus ab und baut die Kirche an seine Stelle', !!kirche && !g.buildings.includes(pio) && kirche.x >= blk![0] - 2 && kirche.x <= blk![0] + 1, kirche ? `Kirche bei ${kirche.x}/${kirche.y}, Block ${blk}` : 'keine Kirche');
+}
+{
+  // Pionier-Bremse: erst aufsteigen, dann ausbreiten
+  const { g, p, k } = aufbau(5, 2);
+  const pio = wohnhaeuser(g, p, k, 30, 0, 3);
+  const sd = wohnhaeuser(g, p, k, 12, 1, 7);
+  const c = { houses: [...pio, ...sd], kontor: k };
+  g.setMatLock(k, true);
+  check('KI2e: Baumaterial für Aufstiege gesperrt, 30 von 42 Häusern Pioniere – keine neuen Wohnhäuser (Pionier-Bremse)', pionierBremse(c));
+  g.setMatLock(k, false);
+  check('… ohne Sperre baut sie weiter', !pionierBremse(c));
+  g.setMatLock(k, true);
+  for (const h of pio.slice(0, 16)) h.tier = 1;
+  check('… und mit höchstens 40 % Pionieren auch', !pionierBremse(c));
+  for (const h of pio.slice(0, 16)) h.tier = 0;
+  // im Ablauf: gesperrt (Stoffe fehlen, keine Weberei), viele Pioniere, Nahrung und Holz reichlich – es kommt kein Haus dazu
+  g.popByTier = () => [3000, 0, 0, 0, 0];
+  for (const o of g.buildings.filter((x) => x.owner === p.id && ['weberei', 'schaffarm', 'baumwollplantage'].includes(x.type))) g.forceRemove(o);
+  const b = brain(p);
+  b.erw = undefined; b.erwT = 1e9;
+  let gesperrt = 0, neu = 0;
+  for (let i = 0; i < 20; i++) {
+    p.money = 2000;
+    fuellen(g, p, k, { holz: 60, werkzeug: 30, stoff: 0, nahrung: 1000 });
+    for (const h of [...pio, ...sd]) h.happy = 0.5;
+    const h0 = zaehle(g, p, 'haus');
+    g.time += 3; decide1(g, p);
+    // assess setzt die Sperre in derselben Entscheidung vor dem Bauen
+    if (k.matLock) { gesperrt++; if (zaehle(g, p, 'haus') > h0) neu++; }
+  }
+  check('… im Ablauf: in Entscheidungen mit Sperre und über 40 % Pionieren kommt kein neues Wohnhaus', gesperrt >= 2 && neu === 0, `${gesperrt} Entscheidungen gesperrt, darin ${neu} neue Häuser`);
 }
 
 // ---------- 11. Rechenzeit ----------
