@@ -26,8 +26,10 @@
 //     festgefahrenen Städte, höchstens 10 % hungernde Häuser, keine Pleite.
 //  Z4 Schiffe Ø ≥ 1,8 nach 120 min.   Z5 (--passiv) Ø 135–165 Einwohner.   Z6 KI je Spielschritt Ø ≤ 0,2 ms, höchstens 20 ms.
 // „Festgefahren“: (a) die Häuser ab Siedlern liegen 30 Minuten lang mehr als 30 % unter ihrem Höchststand, (b) über
-// 8 000 Taler in der Kasse und 20 Minuten lang nichts gebaut, oder (c) eine Ware liegt (fast) voll im Lager, während
-// mindestens 5 Häusern der heutigen Stufe genau diese Ware fehlt.
+// 8 000 Taler in der Kasse und 20 Minuten lang nichts gebaut, (c) eine Ware liegt (fast) voll im Lager, während
+// mindestens 5 Häusern der heutigen Stufe genau diese Ware fehlt, (d) (KI2e) mehr als 20 % der Häuser hungern länger als
+// 15 Minuten am Stück, oder (e) (KI2e) über 3 000 Taler in der Kasse und länger als 20 Minuten weder ein Bau noch ein
+// Aufstieg (außer an der Einwohnergrenze). Dazu die Zahl der Städte mit über 20 % hungernden Häusern je Zeitpunkt.
 // Rechenzeit je Spielschritt: gemessen wird der ganze Schritt (Spiel + KI) und die KI allein (Bau-Entscheidung
 // und Militär). Die Spitzen werden genannt.
 //
@@ -268,12 +270,17 @@ const ohneWarnung = new Set<string>(); // Gegner mit Angriffswelle, die vorher n
 let rebuilt = 0; // so oft hat der Spieler seine zerstörte Stadt wieder aufgebaut
 let decisions = 0, locked = 0; // Bau-Entscheidungen und davon mit gesperrtem Baumaterial am Kontor
 const stuck = new Map<string, string>(); // festgefahrene Städte: „Welt Charakter“ → Grund
+const hungerStaedte = new Set<string>(); // (KI2e) Städte, die ab Minute 60 zu einem Zeitpunkt über 20 % hungernde Häuser hatten
 const SAMPLE = 600; // alle 10 Spielminuten eine Probe für „festgefahren“
 for (let w = 0; w < WORLDS; w++) {
   const world = newWorld(seedOf(w));
   const first = new Map<number, number>();
   let mark = 0, war = false, town = false, sampleT = SAMPLE, lostT: number | undefined;
   const hist = new Map<number, { up: number[]; built: number[]; money: number[] }>();
+  // (KI2e) je Gegner: seit wann über 20 % der Häuser hungern, seit wann über 3 000 Taler in der Kasse, wann zuletzt gebaut
+  // oder aufgestiegen wurde (Stand: Zahl der Gebäude, Summe der Stufen, höchste Gebäudenummer) – jede Spielminute geprüft
+  const lauf = new Map<number, { hungerSeit?: number; reichSeit?: number; stand: string; standT: number }>();
+  let minT = 60;
   while (mark < MARKS.length) {
     const t = step(world, (p, phase, d, recMs, kind) => {
       if (phase === 'aufbau') {
@@ -293,6 +300,29 @@ for (let w = 0; w < WORLDS; w++) {
     if (t.mil) milMs.push(t.mil);
     for (const p of world.ais) if (!first.has(p.id) && (p.warnAt !== undefined || (p.war ?? []).includes(HUMAN))) first.set(p.id, g.time / 60);
     for (const p of world.ais) if (((p.brain as Brain).wellen ?? 0) > 0 && !first.has(p.id)) ohneWarnung.add(`${w}:${p.id}`);
+    // (KI2e) jede Minute: dauerhafter Hunger (d) und volle Kasse ohne Bau oder Aufstieg (e)
+    if (g.time >= minT) {
+      minT += 60;
+      for (const p of world.ais) {
+        const key = `Welt ${w} ${persoenlichkeit(p).titel}`;
+        let n = 0, tiers = 0, maxId = 0, homes = 0, hungry = 0;
+        for (const b of g.buildings) if (b.owner === p.id) {
+          n++; maxId = Math.max(maxId, b.id);
+          if (b.type !== 'haus') continue;
+          tiers += b.tier;
+          if (b.island === (p.brain as Brain).island) { homes++; if (b.short.nahrung) hungry++; }
+        }
+        const l = lauf.get(p.id) ?? { stand: '', standT: g.time };
+        lauf.set(p.id, l);
+        const stand = `${n}:${tiers}:${maxId}`;
+        if (stand !== l.stand) { l.stand = stand; l.standT = g.time; }
+        if (homes >= 10 && hungry > homes * 0.2) l.hungerSeit ??= g.time; else l.hungerSeit = undefined;
+        if (p.money > 3000) l.reichSeit ??= g.time; else l.reichSeit = undefined;
+        if (stuck.has(key) || p.defeated) continue;
+        if (l.hungerSeit !== undefined && g.time - l.hungerSeit > 900) stuck.set(key, `über 20 % hungernde Häuser seit Minute ${Math.round(l.hungerSeit / 60)} (${hungry} von ${homes}, Minute ${Math.round(g.time / 60)})`);
+        else if (l.reichSeit !== undefined && g.time - Math.max(l.reichSeit, l.standT) > 1200 && aiPop(g, p.id) < popGrenze(g) * 0.9) stuck.set(key, `${Math.round(p.money)} Taler, 20 min weder Bau noch Aufstieg (Minute ${Math.round(g.time / 60)})`);
+      }
+    }
     // Proben für „festgefahren“
     if (g.time >= sampleT) {
       sampleT += SAMPLE;
@@ -361,11 +391,15 @@ for (const m of MARKS) {
   const tiers = TIERS.map((_, t) => avg(r.map((x) => x.stufen[t])));
   const buerger = r.filter((x) => x.stufen.slice(2).some((n) => n > 0)).length;
   const two = r.filter((x) => x.kontore >= 2).length;
+  // (KI2e) Städte mit über 20 % hungernden Häusern
+  const hungerStadt = r.filter((x) => x.haeuser >= 10 && x.hunger > x.haeuser * 0.2);
+  if (m >= 60) for (const x of hungerStadt) hungerStaedte.add(`Welt ${x.welt} ${x.art}`);
   console.log(`\nNach ${m} min (Grenze der Einwohner ${de(r[0]?.grenze ?? 0)}):`);
   console.log(`  im Minus ${minus} von ${r.length} · Geld Ø ${de(avg(r.map((x) => x.geld)))}, kleinstes ${de(Math.min(...r.map((x) => x.geld)))}`);
   console.log(`  Einwohner Ø ${de(avg(pop))} (kleinste ${Math.min(...pop)}, größte ${Math.max(...pop)}) · Häuser Ø ${de(avg(r.map((x) => x.haeuser)), 1)} – je Stufe ${tiers.map((v) => de(v, 1)).join(' / ')}`);
   console.log(`  mit Soldaten ${r.filter((x) => x.soldaten > 0).length}/${r.length} · mit Kriegsschiff ${r.filter((x) => x.kriegsschiffe > 0).length}/${r.length} · mit Kaufleuten ${r.filter((x) => x.stufen.slice(3).some((n) => n > 0)).length}/${r.length}`);
   console.log(`  mit Bürgern ${buerger}/${r.length} · mit zweiter Insel ${two}/${r.length} · Kontore Ø ${de(avg(r.map((x) => x.kontore)), 1)} · Soldaten Ø ${de(avg(r.map((x) => x.soldaten)), 1)} · Kriegsschiffe Ø ${de(avg(r.map((x) => x.kriegsschiffe)), 1)} · Schiffe Ø ${de(avg(r.map((x) => x.schiffe)), 1)}`);
+  console.log(`  Städte mit über 20 % hungernden Häusern: ${hungerStadt.length}/${r.length}${hungerStadt.length ? ' – ' + hungerStadt.map((x) => `Welt ${x.welt} ${x.art} ${x.hunger}/${x.haeuser}`).join(', ') : ''}`);
   console.log(`  Betriebe Ø ${de(avg(r.map((x) => x.betriebe)), 1)}, am Wegenetz ${de(avg(r.map((x) => x.angeschl)), 1)}, arbeiten ${de(avg(r.map((x) => x.arbeiten)), 1)} · Häuser mit Hunger ${de(hungry * 100)} % · Gebäudearten Ø ${de(avg(r.map((x) => x.arten)), 1)}`);
   const ero = r.filter((x) => x.art === 'Eroberin');
   const kauf = r.filter((x) => x.stufen.slice(3).some((n) => n > 0)).length;
@@ -432,6 +466,7 @@ const lockShare = decisions ? locked / decisions : 0;
 console.log(`\nBaumaterial am Kontor gesperrt in ${de(lockShare * 100)} % der Bau-Entscheidungen`);
 console.log(`Spieler-Kontor als Angriffsziel ab Minute 40: ${humanKontor}/${WORLDS} Welten · Angriffswellen je Welt: ${wellenWelt.join(', ')} (davon nur Kriegsschiffe: ${seeWelt.join(', ')}) · Welten mit mindestens einer Welle ${wellenWelt.filter((v) => v > 0).length}/${WORLDS} · Spieler-Stadt wieder aufgebaut: ${rebuilt}-mal`);
 console.log(`Angriffe ohne vorherige Vorwarnung: ${ohneWarnung.size}`);
+console.log(`Städte mit über 20 % hungernden Häusern (ab Minute 60, zu einem der Zeitpunkte): ${hungerStaedte.size}${hungerStaedte.size ? ' – ' + [...hungerStaedte].join(', ') : ''}`);
 console.log(`Festgefahrene Städte: ${stuck.size}${stuck.size ? ' – ' + [...stuck].map(([k, v]) => `${k}: ${v}`).join(' · ') : ''}`);
 const zielZ: [string, boolean][] = [];
 const aiAvg = avg(aiMs), aiMax = q(aiMs, 1);
