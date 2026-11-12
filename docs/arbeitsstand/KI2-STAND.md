@@ -1,23 +1,57 @@
-# Arbeitsstand KI2 (Computergegner) – gesichert am 06.11.2026
+# Arbeitsstand KI2 (Computergegner) – Stand 12.11.2026 (KI2d)
 
-Der Nutzer hat die Arbeit am 06.11.2026 angehalten. Dieser Ordner hält den Zwischenstand fest, damit nichts verloren geht.
+## Was passiert ist
+- 06.11.2026: Der Nutzer hielt die Arbeit an; KI2b/KI2c lagen nur als Patch in diesem Ordner.
+- 12.11.2026 (KI2d): Patch eingespielt (Commits „KI2b …“ und „KI2c …“ auf dem Stand `fff3baa`), die Patch-Datei ist entfernt.
+  Ein erster KI2d-Lauf brach durch einen Neustart ab; seine zwei Zwischenstände sind übernommen. Danach am Wachstum
+  weitergearbeitet (Ursachen und Änderungen: `docs/OFFEN.md`, Abschnitt „Nachbesserung KI2d“). Diagnose und Umbauplan
+  von KI2b: `ki2-diagnose-plan.md` (bleibt als Nachschlagewerk).
+- Noch nicht unabhängig geprüft und noch nicht mit dem Hauptzweig zusammengeführt.
 
-## Was hier liegt
-- `ki2-zwischenstand.patch`: zwei Commits (KI2b und KI2c) auf Basis von `c8f1ed8`. Sie betreffen vor allem `src/ai.ts`, `src/combat.ts`, `src/schwierigkeit.ts`, `src/game.ts`, `scripts/ki-sim.ts`, `scripts/ki-test.ts` und `docs/OFFEN.md`. Sie sind **noch nicht** im Spiel.
-  - Einspielen: `git am -3 docs/arbeitsstand/ki2-zwischenstand.patch` (vorher prüfen: `git apply --check --3way …` lief am 06.11. auf dem Stand `ceb847f` sauber durch).
-- `ki2-diagnose-plan.md`: Diagnose der Ursachen und Umbauplan.
+## Ausgangsstand nach dem Einspielen (eigene Messung, 8 Welten × 3 Gegner, „normal“, 120 min)
+- Frieden: Einwohner nach 60 min Ø 334, Bürger nach 90 min 33 %, Kaufleute 0 %, im Minus 2, Spitze 14,1 ms (ruhig).
+- Krieg (Lauf vom selben Stand): Soldaten nach 30 min Krieg 100 %, Wellen 8/8, Kriegsschiffe 1,8 je Welt, Hunger 7 %,
+  Bürger nach 90 min 46 %, Kaufleute 0 %.
 
-## Stand
-- Umgesetzt, einmal unabhängig geprüft und einmal nachgebessert. Die zweite unabhängige Prüfung lief noch, als angehalten wurde. **Vor dem Einspielen erneut unabhängig prüfen.**
-- Messung des Bauers nach der Nachbesserung (ki-sim, Schwierigkeit normal, 12 Welten × 3 Gegner):
-  - **Krieg (`--krieg`):** nach 30 min Krieg haben 36/36 Gegner Soldaten; Angriffswellen in 12/12 Welten (1–9 je Welt); Kriegsschiffe bewaffnet (Ø 1,4 je Welt); höchstens 9 % hungernde Häuser; niemand pleite.
-  - **Frieden:** Eroberin ab Minute 60 mit Soldaten (12/12); 6 von 7 Eroberinnen mit Werft haben ein Kriegsschiff; kein Angriff ohne Vorwarnung.
-  - **Wachstum:** Ø 339/359/346 Einwohner nach 60/90/120 min (Ziel ≥ 300 ✓). Bürger nach 90 min bei 44 % (Ziel 2/3 ✗), nach 120 min 56 %. **Kaufleute: 0** (Ziel ≥ 1/4 ✗).
-  - Zwei Schiffe im Mittel ✓; `--passiv` ≈ 155 Einwohner ✓; leicht < normal < schwer ✓ (leicht nur knapp unter normal).
-  - Rechenzeit: Spitzen 16,6 ms auf ruhigem Rechner, unter Last 24–27 ms (Ursache: Neuberechnung im Spiel nach jedem Bau, nicht die KI).
-- Noch offen laut Bauer: Bürger/Kaufleute (Stoffe fehlen, Weiden zu klein; Nahrung auf Inseln ohne Fischgründe), 2 von 36 Gegnern nach 120 min leicht im Minus.
+## Messung nach KI2d (16 Welten × 3 = 48 Gegner, „normal“, 120 min; Z5 mit 8 Welten)
+| Ziel | Ergebnis | |
+|---|---|---|
+| Z1 Krieg: nach 30 min Krieg ≥ 2/3 mit Soldaten, Eroberin immer | 47/48 (98 %), jede Eroberin | ✓ |
+| Z1 Angriffswelle in ≥ 2/3 der Welten (60 min Krieg) | 15/16 | ✓ |
+| Z1 Kriegsschiffe ≥ 1 je Welt, bewaffnet | 1,6 je Welt, bewaffnet | ✓ |
+| Z1 hungernde Häuser ≤ 10 % | höchstens 13 % (eingespielter Stand auf denselben 16 Welten: 10 %) | ✗ |
+| Z2 Eroberin ab Minute 60 mit Soldaten | 16/16 zu allen Zeitpunkten | ✓ |
+| Z2 Eroberin mit Werft hat ein Kriegsschiff | 7 von 8 (eine hatte ihres kurz vor Minute 120 verloren) | ✗ knapp |
+| Z2 Vorwarnung vor jedem Angriff | 0 Angriffe ohne Vorwarnung | ✓ |
+| Z3 Ø ≥ 300 Einwohner nach 60 min | 314 | ✓ |
+| Z3 Bürger nach 90 min bei ≥ 2/3 | Frieden 69 % (33/48) ✓, Krieg 65 % | ✓/✗ |
+| Z3 Kaufleute nach 120 min bei ≥ 1/4 | Frieden 10 % (5/48), Krieg 6 %; nach 150 min 13 % | ✗ |
+| Z3 keine festgefahrene Stadt | Frieden 1, Krieg 0 (nach 150 min 6) | ✗ |
+| Z3 hungernde Häuser ≤ 10 % (Frieden) | höchstens 8 % | ✓ |
+| Z3 kein Gegner dauerhaft im Minus | nach 60/90 min keiner; nach 120 min je 1 von 48 (Frieden −909, Krieg −451) | ✗ |
+| Z4 Schiffe Ø ≥ 1,8 | Frieden 1,75, Krieg 2,0 (8 Welten: 1,88) | ✗ knapp |
+| Z5 `--passiv` ≈ 150 ± 10 % | 162 | ✓ |
+| Z5 leicht < normal < schwer | Einwohner 297/388/365, Soldaten 1,8/3,5/5,8 | ✗ (schwer < normal bei Einwohnern) |
+| Z6 KI je Spielschritt Ø ≤ 0,2 ms | 0,14 ms | ✓ |
+| Z6 Spitzen ≤ 20 ms (ruhig) | ZEIT_EINSETZEN | |
+| Logiktests | alle 14 `scripts/*-test.ts` „Alle Prüfungen bestanden“ (ki-test um KI2d erweitert) | ✓ |
+| smoke | SMOKE_EINSETZEN | |
 
-## Erste unabhängige Prüfung (vor der Nachbesserung)
+Messprotokolle (nicht im Projekt): Arbeitsordner der Sitzung, `ki2d/f1-*.log`.
+
+## Warum Kaufleute selten bleiben (Zahlen)
+- Badehaus erst ab 210 Bürgern (14 volle Bürgerhäuser), Kirche ab 150; nach 90 min haben die Gegner im Mittel 6 Bürgerhäuser.
+- 14 Bürgerhäuser brauchen dauerhaft etwa 10 t Alkohol, 10 t Stoffe und je 7 t Gewürze/Tabakwaren je Minute zusätzlich
+  zu den Siedlern; die Heimatinseln haben dafür selten Platz, Kolonien erzeugen wenig (Plantagen warten auf Karren).
+- Wo es klappt (5 von 48), kommen die ersten Kaufleute zwischen Minute 90 und 120.
+
+## Nächste Schritte
+1. Unabhängige Prüfung von KI2d (Ziele oben, Regeln in CLAUDE.md).
+2. Offene Punkte: Kolonien wachsen lassen (Häuser auf Kolonien, mehr Karren), Kosten senken bei dauerhaft negativer
+   Bilanz, Hausgrenze nach dem Vorbild, Hunger im Krieg, „schwer“ mit mehr Einwohnern als „normal“.
+3. Danach ins Spiel übernehmen und veröffentlichen.
+
+## Frühere Prüfung (KI2b, vor KI2c – nur noch zur Geschichte)
 {
  "ok": false,
  "maengel": [
@@ -69,7 +103,3 @@ Der Nutzer hat die Arbeit am 06.11.2026 angehalten. Dieser Ordner hält den Zwis
  ],
  "messung": "Eigener Worktree (detached e70f1f6, node_modules per Symlink), inzwischen wieder entfernt. Am Branch wurde nichts geändert.\n\nPrüfungen:\n- tsc ✓, vite build ✓\n- Alle 14 scripts/*-test.ts ✓, darin ki-test mit den neuen KI2b-Prüfungen\n- smoke.mjs ✓ („FEHLER: keine“, 171/171 Gebäude nach dem Neuladen)\n- SAVE_VERSION bleibt 6, neue Felder sind optional, der Test für alte Spielstände ist grün\n- src/ui*, src/render* und trade.ts sind nicht angefasst\n\nErgebnisse ki-sim (Schwierigkeit normal, 8 Welten, 120 min):\n\n--liste:\n- Einwohner nach 60/90/120 min: 335/331/338\n- Bürger: 5/24 nach 90 min, 8/24 nach 120 min; Kaufleute 0\n- Baumaterial gesperrt in 67 % der Entscheidungen\n- Schiffe Ø 1,96 (Z4 ✓), Soldaten 21/24\n- Eroberin: Soldaten nach 60 min 7/8; mit Werft und Kriegsschiff 3 von 4\n- Wellen in 7/8 Welten, 0 Seeangriffe, 0 Angriffe ohne Vorwarnung\n- Hunger höchstens 9 %, im Minus 2/24, keine festgefahrene Stadt\n- KI je Spielschritt Ø 0,131 ms, Spitze 21,1 ms\n\n--krieg:\n- nach 30 min Krieg 22/24 mit Soldaten, jede Eroberin mit Soldaten\n- Wellen in 8/8 Welten (1,1,1,1,1,5,1,1), 0 Seeangriffe\n- Kriegsschiffe 3,1 je Welt\n- Hunger 15 % (✗)\n- Spitze 23,7 ms\n\nEigener Messlauf (4 Welten, Krieg):\n- Kriegsschiffe fast ohne Kanonen, Kanonen im Lager immer 0\n- Die Eroberin bleibt meist bei 1 Soldaten und greift nie an\n- Die Spieler-Attrappe der Simulation ist nach einer Welle zerstört\n\nWeitere Läufe:\n- --passiv: Ø 163 Einwohner ✓, Spitze 18,1 ms\n- leicht (6 Welten): 310 Einwohner, Soldaten Ø 3,3\n- schwer (6 Welten): 343 Einwohner, Soldaten Ø 8,8, 3/18 im Minus\n\nKein Gemogel gefunden:\n- Die Söldner sind als Abwandlung dokumentiert und laufen im echten Spiel über tickAIMilitary.\n- Die Spieler-Stadt in ki-sim ab Minute 40 ist nur ein Angriffsziel.\n- Fairness bleibt: die Einwohner-Grenze (popGrenze) ist unverändert, die Vorwarnung kommt vor jedem Angriff.\n\nFazit: Rüsten im Krieg ist deutlich besser
 
-## Nächste Schritte
-1. Patch einspielen (eigener Zweig oder Arbeitsbaum), alle Tests und ki-sim laufen lassen.
-2. Unabhängige Prüfung (Ziele Z1–Z6, siehe `ki2-diagnose-plan.md`).
-3. Offene Punkte (Bürger, Kaufleute) nachbessern, dann ins Spiel übernehmen und veröffentlichen.
