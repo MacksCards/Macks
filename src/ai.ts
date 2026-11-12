@@ -1,5 +1,6 @@
 // Computergegner: suchen eine Insel, gründen ein Kontor und bauen eine Siedlung –
-// nach denselben Regeln und Kosten wie der Spieler (kein Schummeln).
+// nach denselben Regeln und Kosten wie der Spieler (kein Schummeln – einzige Ausnahme sind die Söldner in src/combat.ts,
+// eine dokumentierte Abwandlung vom Vorbild, siehe docs/ABGLEICH-1602.md).
 //
 // Damit ihre Städte auf Dauer tragen:
 //  - Wege: Gleich nach der Gründung entsteht im Kern ums Kontor (12 Felder) ein Wegeraster,
