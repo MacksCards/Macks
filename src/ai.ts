@@ -251,6 +251,8 @@ export interface Brain extends AIState {
   sparSeit?: number;
   /** (KI2d) wofür gerade gespart wird (das größte Sparziel) */
   sparZweck?: 'insel' | 'werft' | 'militaer' | 'kirche';
+  /** (KI2d) nur Vorsparen (das Ziel ist noch nicht erlaubt) – dann nicht streng */
+  sparVor?: boolean;
   /** Grundbedarf der heutigen Bewohner gerade zu knapp (dann keine neuen Häuser) */
   knapp?: boolean;
   /** Kolonien: Insel → Waren, die sie für die Heimat erzeugt */
@@ -1091,7 +1093,9 @@ function restock(g: Game, p: Player, c: City) {
   // (KI2c) schon ab 400 Talern (auch während sie spart): Für das erste Haus genügt 1 t (Gewürze kosten am Kontor 57
   // Taler) – mit 1 000 Talern als Schwelle kam es fast nie dazu, und 20 bis 37 fertige Siedlerhäuser warteten nur auf
   // diese eine Tonne
-  if (p.money < Math.max(400, (b.sparziel ?? 0) * 0.5)) return;
+  // (KI2d) beim Sparen für Kirche und Badehaus nicht: Die erste Tonne Gewürze (57 Taler) für die ersten Bürger und der
+  // Kakao für die ersten Kaufleute kamen sonst erst, wenn die Hälfte von fast 3 000 Talern beisammen war
+  if (p.money < Math.max(400, b.sparZweck === 'kirche' ? 0 : (b.sparziel ?? 0) * 0.5)) return;
   const goods = new Map<GoodId, number>();
   for (const h of c.houses) {
     if (h.tier >= kiGrenzen(g).stufe || h.residents < TIERS[h.tier].maxResidents || h.happy < 0.85) continue;
@@ -1288,7 +1292,8 @@ function decide(g: Game, p: Player, c: City): boolean {
       const satt = !c.hungry && c.lager.nahrung >= c.cap * 0.3;
       // (KI2c) was die Kolonien liefern, ist im Mangel schon abgezogen – liefern sie zu wenig, wächst die Kette auch hier
       // (vorher genügten 0,5 t je Minute von einer Kolonie, und der Heimat fehlten dauerhaft 8 bis 14 t Stoffe)
-      if ((mg[gd] ?? 0) <= 0.3 || (gd === 'alkohol' && (p.money < 900 || !satt)) || !canMake(g, p, gd, c.island, true)) continue;
+      // (KI2d) Alkohol schon ab 500 Talern (vorher 900): Er ist Grundbedarf der Bürger, und ohne ihn blieben sie unzufrieden
+      if ((mg[gd] ?? 0) <= 0.3 || (gd === 'alkohol' && (p.money < 500 || !satt)) || !canMake(g, p, gd, c.island, true)) continue;
       if (growChain(g, p, c, gd)) return true;
       (b.platz ??= {})[gd] = g.time;
     }
@@ -1903,7 +1908,12 @@ function assess(g: Game, p: Player, c: City) {
   for (const [gd, soon] of next) {
     if (bereit && gd !== 'nahrung') { if (grow) add(gd, soon); continue; }
     // Nahrung: die Schätzung, höchstens aber etwas mehr, als gerade wirklich entsteht
-    const have = gd === 'nahrung' ? Math.max(Math.min(c.food * PER_HEAD, c.foodNow * 1.25 + 2), (use.nahrung ?? 0) + tr.d) : (c.out[gd] ?? 0) + (kol[gd] ?? 0) + (rich ? 3 : 0);
+    // (KI2d) steht ein Haus bereit, Bürger (Kaufmann) zu werden, zählt bei der Nahrung nur, was die Betriebe liefern – nicht,
+    // wie der Vorrat wächst: Der wuchs oft nur durch Käufe beim Händler, und dann stiegen 15 Siedlerhäuser in 15 Minuten
+    // auf (jedes isst danach doppelt so viel), bis die Nahrung ausging und ein Drittel der Häuser hungerte
+    // (erst ab 3 Bürgerhäusern – die ersten Bürger sollen nicht warten, bis die Betriebe für alle reichen)
+    const nurBetriebe = bereit && c.houses.filter((h) => h.tier >= 2).length >= 3;
+    const have = gd === 'nahrung' ? Math.max(Math.min(c.food * PER_HEAD, c.foodNow * 1.25 + 2) + (kol.nahrung ?? 0), nurBetriebe ? 0 : (use.nahrung ?? 0) + tr.d) : (c.out[gd] ?? 0) + (kol[gd] ?? 0) + (rich ? 3 : 0);
     // knapp erst, wenn auch der Vorrat keine 4 Minuten mehr reicht – bei Nahrung (KI2b) zählt der Vorrat nur, wenn er die
     // Lücke 8 Minuten lang füllt (vorher reichte ein halb volles Lager: die Häuser stiegen auf, dann kam der Hunger); ist
     // das Lager fast voll, fehlt keine Nahrung (die Betriebe ruhen dann nur, weil nichts mehr hineinpasst)
@@ -2172,8 +2182,14 @@ function sparziel(g: Game, p: Player, c: City): number {
   if (kriegskasse(g, p)) ziel(atWar(g, p.id, HUMAN) || p.warnAt !== undefined ? (flotteFehlt(g, p, true) ? 1500 : 1000) : 1600, 'militaer');
   // (KI2d) Kirche (1 600 Taler) und Badehaus (1 200) für die ersten Kaufleute: Warten 4 Bürgerhäuser darauf, spart die KI
   // dafür – ohne Sparziel kam so viel Geld nie zusammen, und kein Gegner erreichte die Kaufleute
+  // Schon vorher (ab 80 % der nötigen Bürger und 8 Bürgerhäusern) spart sie vor, aber nicht streng – so steht das Geld
+  // bereit, wenn die Kirche erlaubt ist (vorher kam sie erst nach Minute 105)
+  b.sparVor = false;
   if (kiGrenzen(g).stufe >= 3 && c.top >= 2) for (const s of TIERS[2].next?.services ?? []) {
-    if (allowed(g, p, s) && wartenAuf(g, c, 2, s).all.length >= 4) ziel(kosten(c, BUILDINGS[s].cost) + 200, 'kirche');
+    if (c.mine.some((o) => o.type === s)) continue;
+    const u = BUILDINGS[s].unlock;
+    if (allowed(g, p, s)) { if (wartenAuf(g, c, 2, s).all.length >= 4 && z < kosten(c, BUILDINGS[s].cost) + 200) { ziel(kosten(c, BUILDINGS[s].cost) + 200, 'kirche'); b.sparVor = false; } }
+    else if (u && g.maxPop(u.tier, p.id) >= u.n * 0.8 && c.houses.filter((h) => h.tier >= 2).length >= 8 && z < kosten(c, BUILDINGS[s].cost) + 200) { ziel(kosten(c, BUILDINGS[s].cost) + 200, 'kirche'); b.sparVor = true; }
   }
   return z;
 }
@@ -2201,12 +2217,15 @@ function trotzSparen(g: Game, p: Player, type: BuildingId): boolean {
   return type === 'markt' || type === 'kapelle' || type === 'wirtshaus' || type === 'schule' || type === 'kirche' || type === 'badehaus' || type === 'steinbruch';
 }
 
-/** (KI2d) Strenges Sparen: Liegt die Kasse schon 4 Minuten unter dem Sparziel, ruhen auch Dienste, Marktplätze, Söldner
- *  im Frieden, Eisen und Waren auf Vorrat – nur Nahrung, Holz, Stoffe und Wohnhäuser laufen weiter. Vorher kam das Geld
- *  für die großen Käufe (Kirche, Werft, Kriegsschiff der Eroberin) nie zusammen: Jeder Taler ging sofort in kleinere Bauten. */
+/** (KI2d) Strenges Sparen: Liegt die Kasse schon 4 Minuten unter dem Sparziel für das Militär oder für Kirche und Badehaus,
+ *  ruhen auch Dienste, Marktplätze, Söldner im Frieden, Eisen und Waren auf Vorrat – nur Nahrung, Holz, Stoffe und
+ *  Wohnhäuser laufen weiter. Vorher kam das Geld für die großen Käufe (Kirche, Kriegsschiff der Eroberin) nie zusammen:
+ *  Jeder Taler ging sofort in kleinere Bauten. */
 export function streng(g: Game, p: Player): boolean {
   const b = p.brain as Brain | undefined;
-  return !!b?.sparziel && b.sparSeit !== undefined && g.time - b.sparSeit >= 240 && p.money < b.sparziel;
+  // nur für das Militär (im Krieg, Kriegsschiff der Eroberin) und für Kirche und Badehaus – beim Sparen für eine weitere
+  // Insel oder die Werft liefen Schule und Wirtshaus sonst nicht weiter, und die ersten Bürger kamen zu spät
+  return !!b?.sparziel && !b.sparVor && (b.sparZweck === 'militaer' || b.sparZweck === 'kirche') && b.sparSeit !== undefined && g.time - b.sparSeit >= 240 && p.money < b.sparziel;
 }
 
 /** Muss der Gegner jetzt rüsten? Ab 200 Siedlern (dann darf er Burg und Soldaten haben): die Eroberin immer, die
@@ -2361,6 +2380,9 @@ function tradeOrders(g: Game, p: Player, c: City, home: boolean) {
   const spare = Math.max(0, p.money - reserve(p)) * 0.5;
   // (KI2c) mit Sparziel nur, was darüber liegt
   const spareBau = Math.max(0, p.money - Math.max(NOTGROSCHEN + 400, b.sparziel ?? 0)) * 0.5;
+  // (KI2d) Anteil der Kasse für Verbrauchswaren: beim strengen Sparen nur, wenn der Vorrat keine 2 Minuten mehr reicht
+  const use = g.islandUse(p.id, c.island), hart = streng(g, p);
+  const lebenAnteil = (gd: GoodId) => (!hart ? 0.35 : c.lager[gd] < 2 * (use[gd] ?? 0) ? 0.15 : 0);
   for (const [gd, limit] of [...buy]) {
     // (KI2c) Waffen im Krieg wie Baustoffe (sonst kaufte die KI sie nie – die Reserve hatte sie im Krieg nie in der Kasse)
     const knapp = BAUSTOFFE.has(gd) || GRUND.has(gd) || (danger && WAFFEN.has(gd)) || (c.top >= 1 && LUXUS.has(gd));
@@ -2375,7 +2397,7 @@ function tradeOrders(g: Game, p: Player, c: City, home: boolean) {
     const leben = gd === 'stoff' || gd === 'alkohol' || gd === 'nahrung' || (!streng(g, p) && ((c.top >= 2 && LUXUS.has(gd)) || (gd === 'stein' && c.top >= 1 && !hasBerg(g, c.island))
       || (gd === 'werkzeug' && c.lager.werkzeug < 10)));
     const budget = gd === 'nahrung' && c.hungry ? Math.max(0, p.money - NOTGROSCHEN) * 0.7
-      : knapp ? Math.max(spareBau, leben && home ? Math.max(0, p.money - NOTGROSCHEN) * 0.35 : 0) : spare;
+      : knapp ? Math.max(spareBau, leben && home ? Math.max(0, p.money - NOTGROSCHEN) * lebenAnteil(gd) : 0) : spare;
     const afford = Math.floor(c.lager[gd]) + Math.floor(budget / priceRange(gd, true)[1]);
     if (afford <= c.lager[gd] + 1) buy.delete(gd); else buy.set(gd, Math.min(limit, afford));
   }
