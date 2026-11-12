@@ -1323,11 +1323,13 @@ function decide(g: Game, p: Player, c: City): boolean {
     const b = p.brain as Brain, mg = b.mangel ?? {};
     if (c.top >= 1 || c.topN >= 6) for (const gd of ['stoff', 'alkohol'] as GoodId[]) {
       // Alkohol erst mit etwas Geld und satten Häusern (die Brauerei nähme sonst der Bäckerei das Getreide weg)
-      const satt = !c.hungry && c.lager.nahrung >= c.cap * 0.3;
+      // (KI2d) dafür genügt, dass niemand hungert (vorher musste das Nahrungslager zu 30 % voll sein – in großen Städten war
+      // es das selten, und 60 bis 80 Siedlerhäuser warteten ohne eigene Alkohol-Kette auf die ersten Bürger)
+      const satt = !c.hungry;
       // (KI2c) was die Kolonien liefern, ist im Mangel schon abgezogen – liefern sie zu wenig, wächst die Kette auch hier
       // (vorher genügten 0,5 t je Minute von einer Kolonie, und der Heimat fehlten dauerhaft 8 bis 14 t Stoffe)
-      // (KI2d) Alkohol schon ab 500 Talern (vorher 900): Er ist Grundbedarf der Bürger, und ohne ihn blieben sie unzufrieden
-      if ((mg[gd] ?? 0) <= 0.3 || (gd === 'alkohol' && (p.money < 500 || !satt)) || !canMake(g, p, gd, c.island, true)) continue;
+      // (KI2d) Alkohol schon ab 400 Talern (vorher 900): Er ist Grundbedarf der Bürger, und ohne ihn blieben sie unzufrieden
+      if ((mg[gd] ?? 0) <= 0.3 || (gd === 'alkohol' && (p.money < 400 || !satt)) || !canMake(g, p, gd, c.island, true)) continue;
       if (growChain(g, p, c, gd)) return true;
       (b.platz ??= {})[gd] = g.time;
     }
@@ -2248,7 +2250,9 @@ const VORRANG_MAX = 900;
 function vorrang(g: Game, p: Player, c: City): BuildingId | undefined {
   const b = p.brain as Brain;
   const ende = () => { if (b.vorrang) b.vorrang = undefined; return undefined; };
-  if (kiGrenzen(g).stufe < 3 || c.top < 2 || c.hungry >= 2 || atWar(g, p.id, HUMAN) || p.warnAt !== undefined || aiPop(g, p.id) >= popGrenze(g)) return ende();
+  if (kiGrenzen(g).stufe < 3 || c.top < 2 || c.hungry >= 2 || atWar(g, p.id, HUMAN) || p.warnAt !== undefined || aiPop(g, p.id) >= popGrenze(g)
+    // die Eroberin baut zuerst ihr Kriegsschiff und ihre Söldner (kriegskasse)
+    || kriegskasse(g, p)) return ende();
   if (g.time < (b.vorrangPause ?? 0)) return ende();
   for (const s of TIERS[2].next?.services ?? []) {
     if (!allowed(g, p, s) || wartenAuf(g, c, 2, s).all.length < VORRANG_HAEUSER) continue;
