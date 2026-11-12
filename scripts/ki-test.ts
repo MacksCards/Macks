@@ -17,7 +17,7 @@
 const g0 = globalThis as unknown as Record<string, unknown>;
 g0.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
 import {
-  PERSOENLICHKEITEN, aiPop, canMake, charakter, denkzeit, flotteFehlt, hausGrenze, kriegskasse, persoenlichkeit, popGrenze, reizung, sollTruppen,
+  PERSOENLICHKEITEN, aiPop, canMake, charakter, denkzeit, erzeugt, flotteFehlt, hausGrenze, kriegskasse, persoenlichkeit, popGrenze, reizung, sollTruppen,
   stauBetriebe, streng, thinkAI, waffenBedarf, weideFrei, werkstattUnnoetig,
 } from '../src/ai';
 import type { Brain } from '../src/ai';
@@ -757,6 +757,108 @@ const zaehle = (g: Game, p: Player, type: string) => g.buildings.filter((o) => o
   for (const h of hs) h.happy = 1;
   decide1(g, p);
   check('Bürger ohne Gewürze, Kasse unter dem Sparziel: trotzdem ein Auftrag für Gewürze oder Tabakwaren beim Händler', orders(g, k).some((o) => o.buy && (o.g === 'gewuerze' || o.g === 'tabakwaren')), `Sparziel ${b.sparziel}, Aufträge ${orders(g, k).map((o) => `${o.buy ? '+' : '-'}${o.g}`).join(' ')}`);
+}
+
+// ---------- 20. KI2d: Aufstiegswaren, Kolonie-Leistung, Steuern in der Not, Aufstiege nur mit Versorgung ----------
+/** Siedlerhäuser bereit zum Aufstieg: voll, zufrieden, Wirtshaus und Schule in der Nähe (Testaufbau) */
+const bereitMachen = (g: Game, hs: Building[]) => {
+  for (const h of hs) { h.happy = 1; h.residents = TIERS[h.tier].maxResidents; g.coverage.set(h.id, new Set(['markt', 'kapelle', 'wirtshaus', 'schule'])); }
+};
+{
+  // Gewürze-Fehler: Bürger verbrauchen über 7 t Gewürze je Minute, die keine eigene Kette macht; eine Kolonie liefert (auf dem
+  // Papier) Tabakwaren. Vorher kaufte die KI für wartende Siedlerhäuser alle 30 s bis zu 15 t Gewürze am Kontor.
+  const { g, p, k } = aufbau(5, 2);
+  g.popByTier = () => [3000, 0, 0, 0, 0];
+  wohnhaeuser(g, p, k, 14, 2, 15);
+  const sd = wohnhaeuser(g, p, k, 6, 1, 7);
+  const b = brain(p);
+  b.erw = undefined; b.erwT = 1e9;
+  const other = g.islands.find((i) => i.id !== k.island && !i.heimat && i.land > 300 && !g.buildings.some((o) => o.island === i.id))!;
+  const kol = near(g, 'kontor', other.cx, other.cy, p.id, other.id)!;
+  check('Testaufbau: Kolonie (für Gewürze-Test)', !!kol);
+  b.kol = { [kol.island]: ['tabakwaren'] };
+  b.kolOut = { [kol.island]: { tabakwaren: 12 } };
+  const l = g.lagerOf(p.id, k.island)!;
+  let gekauft = 0;
+  for (let i = 0; i < 4; i++) {
+    fuellen(g, p, k, { holz: 30, alkohol: 200, stoff: 200, nahrung: 200, gewuerze: 0, tabakwaren: 0 });
+    p.money = 3000;
+    bereitMachen(g, sd);
+    b.turn = 0; b.wait = { ...(b.wait ?? {}), lager: 0 };
+    g.time += 1; // der Verbrauch der Insel wird je Spielsekunde neu gezählt
+    decide1(g, p);
+    gekauft += l.gewuerze;
+    b.kolOut = { [kol.island]: { tabakwaren: 12 } };
+  }
+  check('KI2d: Bürger verbrauchen Gewürze ohne eigene Kette – die KI kauft sie nicht laufend am Kontor (vorher 15 t alle 30 s)', gekauft <= 2, `${gekauft} t gekauft`);
+}
+{
+  // … die erste Tonne für die ersten Bürger kauft sie aber weiterhin
+  const { g, p, k } = aufbau(5, 2);
+  g.popByTier = () => [3000, 0, 0, 0, 0];
+  const sd = wohnhaeuser(g, p, k, 6, 1, 7);
+  const b = brain(p);
+  b.erw = undefined; b.erwT = 1e9;
+  const l = g.lagerOf(p.id, k.island)!;
+  fuellen(g, p, k, { holz: 30, alkohol: 200, stoff: 200, nahrung: 200, gewuerze: 0, tabakwaren: 0 });
+  p.money = 3000;
+  bereitMachen(g, sd);
+  b.turn = 0; b.wait = { ...(b.wait ?? {}), lager: 0 };
+  decide1(g, p);
+  check('… die erste Tonne für die ersten Bürger kauft sie weiterhin', l.gewuerze + l.tabakwaren >= 1, `Gewürze ${l.gewuerze}, Tabakwaren ${l.tabakwaren}`);
+}
+{
+  // Leistung einer Kolonie: was die Betriebe wirklich erzeugen – ein Betrieb, der nicht arbeitet (Lager voll, keine Felder),
+  // zählt nicht
+  const { g, p, k } = aufbau(5, 2);
+  const w = near(g, 'weberei', g.center(k)[0] + 6, g.center(k)[1] + 6, p.id, k.island)!;
+  check('Testaufbau: Weberei', !!w);
+  w.active = 0;
+  const still = erzeugt(g, [w]).stoff ?? 0;
+  w.active = 1; w.eff = 1;
+  const voll = erzeugt(g, [w]).stoff ?? 0;
+  check('KI2d: Leistung nach echter Arbeit – ruhende Weberei 0 t, arbeitende 12 t Stoffe je Minute', still === 0 && Math.abs(voll - 12) < 0.01, `${still} / ${voll}`);
+}
+{
+  // Steuern in der Not: Kasse fast leer und Bilanz im Minus – der volle tragbare Satz (sonst 4 Punkte darunter)
+  const { g, p, k } = aufbau(5, 2);
+  const hs = wohnhaeuser(g, p, k, 12, 1, 7);
+  fuellen(g, p, k, { stoff: 200, alkohol: 200, nahrung: 200 });
+  for (const h of hs) h.need = { nahrung: 1, stoff: 1, alkohol: 1 };
+  const b = brain(p);
+  b.erw = undefined; b.erwT = 1e9;
+  p.money = 2000; b.turn = 0; b.wait = { ...(b.wait ?? {}), steuer: 0 };
+  decide1(g, p);
+  const normal = g.taxRate(1, p.id);
+  for (const h of g.buildings) if (h.owner === p.id && h.type === 'haus') h.residents = 0;
+  (g as unknown as { popCache: Map<number, number> }).popCache.clear();
+  const inc = g.incomePerMinute(p.id);
+  p.money = 100; b.turn = 0; b.wait = { ...(b.wait ?? {}), steuer: 0 };
+  decide1(g, p);
+  const not = g.taxRate(1, p.id);
+  check('KI2d: Kasse fast leer, Bilanz im Minus – Steuer 4 Punkte höher (der volle tragbare Satz)', inc.tax - inc.upkeep < 0 && not === normal + 4, `${normal} % → ${not} % (Bilanz ${Math.round(inc.tax - inc.upkeep)})`);
+}
+{
+  // Viele Aufstiege auf einmal nur, wenn Stoffe und Alkohol auf Dauer reichen: die ersten 3 Bürgerhäuser immer
+  const mk = (buerger: number) => {
+    const { g, p, k } = aufbau(5, 2);
+    g.popByTier = () => [3000, 0, 0, 0, 0];
+    for (const o of g.buildings.filter((x) => x.owner === p.id && ['weberei', 'schaffarm', 'baumwollplantage', 'brauerei', 'weingut', 'rumbrennerei'].includes(x.type))) g.forceRemove(o);
+    if (buerger) wohnhaeuser(g, p, k, buerger, 2, 15);
+    const sd = wohnhaeuser(g, p, k, 10, 1, 7);
+    const b = brain(p);
+    b.erw = undefined; b.erwT = 1e9;
+    fuellen(g, p, k, { holz: 100, werkzeug: 100, stein: 100, alkohol: 100, stoff: 100, nahrung: 1000, gewuerze: 100, tabakwaren: 100 });
+    p.money = 3000;
+    bereitMachen(g, sd);
+    b.turn = 0;
+    g.time += 1; // der Verbrauch der Insel wird je Spielsekunde neu gezählt
+    decide1(g, p);
+    return !!k.matLock;
+  };
+  const zwei = mk(2), vier = mk(4);
+  check('KI2d: ohne eigene Stoffe und Alkohol dürfen die ersten Bürger kommen (2 Bürgerhäuser: Baumaterial frei) …', !zwei);
+  check('… ab 3 Bürgerhäusern nicht mehr alle wartenden Häuser auf einmal (4 Bürgerhäuser: gesperrt)', vier);
 }
 
 // ---------- 11. Rechenzeit ----------

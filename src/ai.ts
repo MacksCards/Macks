@@ -1006,7 +1006,7 @@ function output(g: Game, prod: Building[], lager: Record<GoodId, number>): Parti
 /** (KI2d) Was die Betriebe gerade wirklich erzeugen (t je Minute): Arbeitsgänge × Tempo (Felder nach der Fruchtbarkeit,
  *  sonst nach der Ergiebigkeit) × der Anteil der Zeit, in dem sie zuletzt gearbeitet haben. Ein Betrieb mit vollem Lager,
  *  ohne Rohstoff oder mit leeren Feldern arbeitet nicht und zählt dann nicht. */
-function erzeugt(g: Game, prod: Building[]): Partial<Record<GoodId, number>> {
+export function erzeugt(g: Game, prod: Building[]): Partial<Record<GoodId, number>> {
   const out: Partial<Record<GoodId, number>> = {};
   for (const o of prod) {
     const d = BUILDINGS[o.type], pr = d.prod!;
@@ -1538,7 +1538,8 @@ function ready(g: Game, p: Player, c: City, type: BuildingId): [GoodId, number][
   const z = (p.brain as Brain).sparziel ?? 0;
   // (KI2d) beim strengen Sparen (Kirche und Badehaus, Militär) sparen auch die Kolonien: nur Lebensnotwendiges – vorher
   // kam das Geld für ein verlorenes Kriegsschiff der Eroberin in 30 Minuten nicht zusammen
-  const heimat = c.island === (p.brain as Brain).island || streng(g, p);
+  // (im Krieg und nach einer Vorwarnung nicht: dann liefern die Kolonien die Nahrung, die sonst fehlt)
+  const heimat = c.island === (p.brain as Brain).island || (streng(g, p) && !atWar(g, p.id, HUMAN) && p.warnAt === undefined);
   if (z && heimat && !trotzSparen(g, p, type) && p.money - (d.cost.taler ?? 0) < z) return null;
   return shopping(g, p, c, d.cost, grow ? reserve(p) : NOTGROSCHEN);
 }
