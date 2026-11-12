@@ -76,6 +76,7 @@ import { dockAt, orders, removeOrder, route, setOrder, setRoute, slots, sofort, 
 import type { RouteStop } from './trade';
 import { kiGrenzen } from './schwierigkeit';
 import { T, rng } from './world';
+import { trockeneFlaeche } from './landhoehe';
 import { sick } from './events';
 
 /** Sekunden Spielzeit zwischen zwei Entscheidungen eines Gegners (Grundwert, der Charakter ändert ihn) */
@@ -226,7 +227,7 @@ export interface Brain extends AIState {
   /** Denkzeit schon versetzt (damit nicht alle Gegner im selben Rechenschritt denken) */
   off?: boolean;
   /** Gebäudeart (oder 'raster' / 'abriss') → Spielzeit, ab der nach einem vergeblichen Versuch (oder einem Abriss) wieder gesucht wird */
-  wait?: Partial<Record<BuildingId | 'raster' | 'abriss' | 'handel' | 'route' | 'lager' | 'essen' | 'steuer' | 'gruende' | 'stau' | 'ruhe', number>>;
+  wait?: Partial<Record<BuildingId | 'raster' | 'abriss' | 'handel' | 'route' | 'lager' | 'essen' | 'steuer' | 'gruende' | 'stau' | 'ruhe' | 'platz', number>>;
   /** Überfahrt zur gewählten Insel in Etappen: nächste Etappenziele, zuletzt der Ankerplatz am Kontor */
   route?: [number, number][];
   /** Insel gewählt, Fahrt wird im nächsten Denkschritt geplant (verteilt die Rechenarbeit) */
@@ -318,6 +319,8 @@ interface Memo {
   sea?: Sea;
   /** Insel → hat sie Berge? (einmal je Insel) */
   berg: Map<number, boolean>;
+  /** (KI2e) Platzsuche für Aufstiegsdienste: „Spieler:Dienst“ → Ergebnis (gilt 2 Minuten) */
+  platz: Map<string, Platz>;
 }
 
 /** Grobe Seekarte: freie Zellen (nur Wasser) und davon das offene Meer (mit dem Kartenrand verbunden) */
@@ -325,7 +328,7 @@ interface Sea { w: number; open: Uint8Array; ocean: Uint8Array }
 const memos = new WeakMap<Game, Memo>();
 function memo(g: Game): Memo {
   let m = memos.get(g);
-  if (!m) { m = { coast: new Map(), retry: new Map(), berg: new Map() }; memos.set(g, m); }
+  if (!m) { m = { coast: new Map(), retry: new Map(), berg: new Map(), platz: new Map() }; memos.set(g, m); }
   return m;
 }
 
@@ -1263,8 +1266,28 @@ function woodWanted(g: Game, c: City): boolean {
  *  fehlt, die die Insel selbst machen kann (sonst nähmen die Häuser den Betrieben den Platz weg) */
 function housesWanted(g: Game, p: Player, c: City): boolean {
   if ((c.n.haus ?? 0) >= hausGrenze(g, c.island) || aiPop(g, p.id) + c.room >= popGrenze(g)) return false;
+  if (pionierBremse(c)) return false;
   // Grundbedarf der heutigen Bewohner zu knapp: erst die Betriebe, keine neuen Häuser
   return !(p.brain as Brain).knapp;
+}
+
+/** (KI2e) Pionier-Bremse: ab so vielen Wohnhäusern … */
+const BREMSE_AB = 40;
+/** … und mehr als diesem Anteil Pionierhäuser */
+const BREMSE_ANTEIL = 0.4;
+
+/**
+ * (KI2e) Erst aufsteigen, dann ausbreiten: Ist das Baumaterial für Aufstiege gesperrt (es fehlt eine Ware, oder die
+ * Nahrung reicht nicht für mehr Aufsteiger) und sind schon mehr als 40 % der Häuser Pioniere, baut die KI keine neuen
+ * Wohnhäuser – jedes weitere Pionierhaus braucht Nahrung und Platz, die den Aufstiegen fehlen. Vorher hatten die Gegner
+ * nach 120 Minuten im Mittel 35 Pionierhäuser von 68; bei „leicht“ (weniger Häuser) stiegen mehr Häuser zu Bürgern auf als
+ * bei „normal“.
+ */
+export function pionierBremse(c: { houses: Building[]; kontor: Building }): boolean {
+  if (!c.kontor.matLock || c.houses.length < BREMSE_AB) return false;
+  let pio = 0;
+  for (const h of c.houses) if (h.tier === 0) pio++;
+  return pio > c.houses.length * BREMSE_ANTEIL;
 }
 
 /** Die Bauwünsche in ihrer Reihenfolge; true = es wurde etwas gebaut.
@@ -1279,6 +1302,8 @@ function decide(g: Game, p: Player, c: City): boolean {
     if (!n('holzfaeller') && (housesWanted(g, p, c) || c.lager.holz < 8) && place(g, p, c, 'holzfaeller')) return true;
     // zu jeder Schweinezucht gehört eine Fleischerei (erst sie macht Nahrung daraus)
     if (n('schweinezucht') > n('fleischerei') && place(g, p, c, 'fleischerei')) return true;
+    // (KI2e) ebenso Mühle und Bäckerei zum Getreide (halbe Nahrungsketten)
+    if (halbeKette(g, p, c, ['nahrung'])) return true;
     // Nahrung: auch für die Bewohner, die noch einziehen (die Häuser füllen sich und steigen auf)
     // (ist das Lager voll Nahrung, fehlt keine – dann holen die Karren nur nicht nach)
     // – oder der Vorrat reicht keine 3 Minuten mehr (die Schätzung kann daneben liegen, der Vorrat nicht)
@@ -1789,6 +1814,47 @@ const PRODUCERS: Partial<Record<GoodId, BuildingId[]>> = {};
 for (const d of Object.values(BUILDINGS)) if (d.prod && d.category) (PRODUCERS[d.prod.output] ??= []).push(d.id);
 for (const [gd, list] of Object.entries(PREF) as [GoodId, BuildingId[]][]) PRODUCERS[gd] = [...list, ...(PRODUCERS[gd] ?? []).filter((t) => !list.includes(t))];
 
+/** (KI2e) Ware → Werkstätten, die sie verarbeiten */
+const VERARBEITER: Partial<Record<GoodId, BuildingId[]>> = {};
+for (const d of Object.values(BUILDINGS)) if (d.prod && d.category) for (const gd of Object.keys(d.prod.input ?? {}) as GoodId[]) (VERARBEITER[gd] ??= []).push(d.id);
+
+/** (KI2e) Führt diese Werkstatt (über höchstens eine weitere Stufe) zu einer der Zielwaren? (Getreide → Mühle → Bäckerei) */
+function fuehrtZu(type: BuildingId, ziele: GoodId[], depth = 0): boolean {
+  const out = BUILDINGS[type].prod?.output;
+  if (!out) return false;
+  if (ziele.includes(out)) return true;
+  return depth < 1 && (VERARBEITER[out] ?? []).some((u) => fuehrtZu(u, ziele, depth + 1));
+}
+
+/**
+ * (KI2e) Halbe Ketten vervollständigen: Liefert ein Betrieb der Insel eine Ware, die niemand verarbeitet (oder deutlich mehr,
+ * als die Werkstätten verarbeiten), kommt die nächste Werkstatt der Kette dazu – zur Schweinezucht die Fleischerei, zu den
+ * Getreidefarmen Mühle und Bäckerei. Nur für Ketten, die zu einer der Zielwaren führen. Vorher standen auf Kolonien
+ * Schweinezuchten ohne Fleischerei und Getreidefarmen ohne Mühle (die Kette wuchs dort nur im Modus „wachsen“, den die KI
+ * mit ihrer kleinen Kasse kaum erreichte), und die Heimat hungerte. true = gebaut.
+ */
+function halbeKette(g: Game, p: Player, c: City, ziele: GoodId[]): boolean {
+  const seen = new Set<GoodId>();
+  for (const o of c.prod) {
+    const gd = BUILDINGS[o.type].prod!.output;
+    if (seen.has(gd) || ziele.includes(gd)) continue;
+    seen.add(gd);
+    const users = (VERARBEITER[gd] ?? []).filter((u) => fuehrtZu(u, ziele) && makes(g, p, u, c.island, true));
+    if (!users.length) continue;
+    // (verarbeitet schon eine andere Werkstatt die Ware – z. B. die Brauerei das Getreide –, zählt nur der Überschuss)
+    const have = (VERARBEITER[gd] ?? []).some((u) => (c.n[u] ?? 0) > 0);
+    // Überschuss: was die Betriebe liefern und keine Werkstatt abnimmt (c.out ist schon nach dem Verbrauch der Werkstätten),
+    // und davon liegt schon etwas im Lager
+    const pr = BUILDINGS[users[0]].prod!;
+    const takes = (60 / pr.time) * (pr.input?.[gd] ?? 1);
+    if (have && !((c.out[gd] ?? 0) >= takes * 0.8 && c.lager[gd] >= 10)) continue;
+    // Nahrungsketten vor anderen (die Fleischerei zu den Schweinen, die Mühle zum Getreide für Brot)
+    const u = users.find((t) => fuehrtZu(t, ['nahrung'])) ?? users[0];
+    if (place(g, p, c, u)) return true;
+  }
+  return false;
+}
+
 /** Hat die Insel Berge (für Steinbruch und Minen)? Einmal je Insel gerechnet */
 function hasBerg(g: Game, island: number): boolean {
   const m = memo(g).berg;
@@ -2116,28 +2182,139 @@ function deckt(g: Game, type: BuildingId, x: number, y: number, houses: Building
  *  wirklich abdecken (vorher entstanden an einem Rand der Stadt bis zu 32 Wirtshäuser, weil die grobe Suche ein Haus
  *  zählte, das knapp außerhalb lag). Danach eine Minute Pause für diese Art. */
 function aufstiegsDienst(g: Game, p: Player, c: City, t: number): boolean {
-  const b = p.brain as Brain, N = g.size;
+  const b = p.brain as Brain;
   const min = t === 1 ? 3 : 4;
   for (const s of TIERS[t].next?.services ?? []) {
     // (KI2d) schon mit 150 Talern Polster (vorher 500): Die Kasse der Gegner liegt meist bei 300 bis 900 Talern, und
     // jede andere Ausgabe kam vorher dran – nach 90 Minuten warteten 30 bis 50 Siedlerhäuser nur auf die Schule
-    if (!allowed(g, p, s) || p.money < (BUILDINGS[s].cost.taler ?? 0) + 150 || g.time < (b.wait?.[s] ?? 0)) continue;
-    const { all, half } = wartenAuf(g, c, t, s);
+    if (!allowed(g, p, s) || g.time < (b.wait?.[s] ?? 0)) continue;
     // (KI2c) schon ab 5 wartenden Häusern (vorher 8); (KI2d) ab 3 (Bürger) bzw. 4 (Kaufleute)
-    if (all.length < min) continue;
+    if (wartenAuf(g, c, t, s).all.length < min) continue;
+    // (KI2e) noch zu wenig Geld für den Dienst: gibt es weder einen freien Platz noch einen durch Abriss, schon jetzt das
+    // Gebiet erweitern (sonst spart die KI für einen Bau, der nirgends hinpasst)
+    if (p.money < (BUILDINGS[s].cost.taler ?? 0) + 150) {
+      const pl = dienstPlatz(g, p, c, t, s);
+      if (!pl.frei && !pl.abriss && platzSchaffen(g, p, c, t, s)) return true;
+      continue;
+    }
     const mode = c.mode;
     c.mode = 'noetig';
     let ok = false;
-    for (const target of half.length ? [half, all] : [all]) {
-      const key = new Set(target.map((h) => h.y * N + h.x));
-      const need = Math.min(target === all ? min : 2, target.length);
-      const sites = serviceSites(g, p, c, s, key).filter((st) => deckt(g, s, st.x, st.y, target) >= need);
-      if (sites.length && (ok = place(g, p, c, s, false, sites))) break;
-    }
+    for (const sites of dienstSites(g, p, c, t, s)) if (sites.length && (ok = place(g, p, c, s, false, sites))) break;
+    // (KI2e) kein Platz: einen schaffen, wie es ein Spieler täte (siehe platzSchaffen)
+    if (!ok) ok = platzSchaffen(g, p, c, t, s);
     c.mode = mode;
-    if (ok) { (b.wait ??= {})[s] = g.time + 60; return true; }
+    if (ok) { (b.wait ??= {})[s] = g.time + 60; memo(g).platz.delete(`${p.id}:${s}`); return true; }
   }
   return false;
+}
+
+/** (KI2e) Plätze für den Dienst s des Aufstiegs der Stufe t, je Zielgruppe (zuerst die Häuser, denen nur noch er fehlt):
+ *  der Platz muss mindestens 2 bzw. 3–4 der wartenden Häuser wirklich abdecken */
+function dienstSites(g: Game, p: Player, c: City, t: number, s: BuildingId): Cand[][] {
+  const N = g.size, min = t === 1 ? 3 : 4;
+  const { all, half } = wartenAuf(g, c, t, s);
+  const out: Cand[][] = [];
+  for (const target of half.length ? [half, all] : [all]) {
+    const key = new Set(target.map((h) => h.y * N + h.x));
+    const need = Math.min(target === all ? min : 2, target.length);
+    out.push(serviceSites(g, p, c, s, key).filter((st) => deckt(g, s, st.x, st.y, target) >= need));
+  }
+  return out;
+}
+
+/** (KI2e) Passt der Dienst für die Kaufleute irgendwo hin (frei oder nach einem Abriss)? */
+function platzDa(g: Game, p: Player, c: City, s: BuildingId): boolean {
+  const pl = dienstPlatz(g, p, c, 2, s);
+  return pl.frei || !!pl.abriss;
+}
+
+/** (KI2e) Ergebnis der Platzsuche für einen Aufstiegsdienst (zwischengespeichert, siehe dienstPlatz) */
+interface Platz {
+  /** Spielzeit der Suche */
+  t: number;
+  /** es gibt einen freien Platz */
+  frei: boolean;
+  /** sonst: Gebäude, nach dessen Abriss der Dienst an x/y passt */
+  abriss?: { id: number; x: number; y: number };
+}
+/** So lange (Sekunden) gilt eine Platzsuche */
+const PLATZ_GILT = 120;
+
+/** (KI2e) Gibt es für den Dienst s (Aufstieg der Stufe t) einen Platz – frei oder nach einem Abriss? Die Suche ist teuer
+ *  (ganzes Gebiet), darum gilt ihr Ergebnis 2 Minuten. */
+function dienstPlatz(g: Game, p: Player, c: City, t: number, s: BuildingId): Platz {
+  const m = memo(g).platz, key = `${p.id}:${s}`;
+  const hit = m.get(key);
+  if (hit && g.time - hit.t < PLATZ_GILT) return hit;
+  const r: Platz = { t: g.time, frei: dienstSites(g, p, c, t, s).some((l) => l.length > 0) };
+  if (!r.frei) r.abriss = abrissFuer(g, p, c, t, s);
+  m.set(key, r);
+  return r;
+}
+
+/**
+ * (KI2e) Platz durch Abriss: Kapellen (die Kirche ersetzt sie – ihr Umkreis ist viel größer) oder einzelne Pionierhäuser,
+ * an deren Stelle der Dienst passt und genug wartende Häuser abdeckt. Geprüft wird jedes Feld der Grundfläche wie beim
+ * Bauen (eigenes Land, kein Wasser, Berg oder Weg, festes Land, frei bis auf das abzureißende Gebäude).
+ */
+function abrissFuer(g: Game, p: Player, c: City, t: number, s: BuildingId): Platz['abriss'] {
+  const { all } = wartenAuf(g, c, t, s);
+  const need = Math.min(t === 1 ? 3 : 4, all.length);
+  if (!need) return undefined;
+  const S = BUILDINGS[s].size, N = g.size;
+  const wait = new Set(all.map((h) => h.id));
+  // Kapellen zuerst (nur für die Kirche), dann Pionierhäuser mit wenigen Bewohnern
+  const cands = c.mine.filter((o) => (o.type === 'kapelle' && s === 'kirche') || (o.type === 'haus' && o.tier === 0 && !wait.has(o.id)))
+    .sort((a, b) => (a.type === 'kapelle' ? -1 : a.residents) - (b.type === 'kapelle' ? -1 : b.residents)).slice(0, 60);
+  let best: Platz['abriss'], bv = -1;
+  for (const o of cands) {
+    const so = BUILDINGS[o.type].size;
+    for (let y = o.y - S + 1; y <= o.y + so - 1; y++) for (let x = o.x - S + 1; x <= o.x + so - 1; x++) {
+      if (x < 0 || y < 0 || x + S > N || y + S > N) continue;
+      let ok = true;
+      for (let j = 0; j < S && ok; j++) for (let i = 0; i < S; i++) {
+        const k = (y + j) * N + x + i, tt = g.tiles[k];
+        if (tt === T.Wasser || tt === T.Berg || g.roads[k] || g.own[k] !== p.id || (g.occ[k] && g.occ[k] !== o.id)) { ok = false; break; }
+      }
+      if (!ok || !trockeneFlaeche(g, x, y, S)) continue;
+      const v = deckt(g, s, x, y, all) * 10 - (o.type === 'haus' ? o.residents : 0);
+      if (deckt(g, s, x, y, all) >= need && v > bv) { bv = v; best = { id: o.id, x, y }; }
+    }
+    if (best && o.type === 'kapelle') break;
+  }
+  return best;
+}
+
+/**
+ * (KI2e) Kein Platz für den Aufstiegsdienst: einen schaffen, wie es ein Spieler täte – eine Kapelle (die Kirche ersetzt sie)
+ * oder ein Pionierhaus abreißen und gleich den Dienst dorthin setzen (nur, wenn Geld und Material dafür schon da sind, sonst
+ * baute die KI dort wieder ein Haus), oder das Gebiet mit einem Marktplatz erweitern (höchstens alle 10 Minuten).
+ * Vorher wartete ein Gegner 35 Minuten mit 5 500 Talern auf eine Kirche, für die es keinen einzigen Bauplatz gab.
+ */
+function platzSchaffen(g: Game, p: Player, c: City, t: number, s: BuildingId): boolean {
+  const b = p.brain as Brain;
+  const pl = dienstPlatz(g, p, c, t, s);
+  if (pl.frei) return false;
+  if (pl.abriss) {
+    const o = g.buildings.find((x) => x.id === pl.abriss!.id && x.owner === p.id);
+    if (!o || !ready(g, p, c, s)) return false;
+    g.removeBuilding(o);
+    dirty(c);
+    c.mine = c.mine.filter((x) => x !== o);
+    c.houses = c.houses.filter((x) => x !== o);
+    if (c.n[o.type]) c.n[o.type]!--;
+    memo(g).platz.delete(`${p.id}:${s}`);
+    return place(g, p, c, s, false, [{ x: pl.abriss.x, y: pl.abriss.y, s: 0, eff: 1 }]);
+  }
+  if (g.time < (b.wait?.platz ?? 0) || (c.n.markt ?? 0) >= marktGrenze(g, c.island) + 1 || p.money < 600) return false;
+  (b.wait ??= {}).platz = g.time + 600;
+  memo(g).platz.delete(`${p.id}:${s}`);
+  const mode = c.mode;
+  c.mode = 'noetig';
+  const ok = place(g, p, c, 'markt', true);
+  c.mode = mode;
+  return ok;
 }
 
 /** Feuerwehr und Arzt, sobald es sie gibt (ihr Spielteil gibt sie frei) und genug Häuser ohne Schutz sind */
@@ -2241,7 +2418,8 @@ function sparziel(g: Game, p: Player, c: City): number {
   if (kiGrenzen(g).stufe >= 3 && c.top >= 2) for (const s of TIERS[2].next?.services ?? []) {
     if (c.mine.some((o) => o.type === s)) continue;
     const u = BUILDINGS[s].unlock;
-    if (allowed(g, p, s)) { if (wartenAuf(g, c, 2, s).all.length >= 4 && z < kosten(c, BUILDINGS[s].cost) + 200) { ziel(kosten(c, BUILDINGS[s].cost) + 200, 'kirche'); b.sparVor = false; } }
+    // (KI2e) nur für einen Dienst, der irgendwo hinpasst (frei oder nach einem Abriss)
+    if (allowed(g, p, s)) { if (wartenAuf(g, c, 2, s).all.length >= 4 && z < kosten(c, BUILDINGS[s].cost) + 200 && platzDa(g, p, c, s)) { ziel(kosten(c, BUILDINGS[s].cost) + 200, 'kirche'); b.sparVor = false; } }
     else if (u && g.maxPop(u.tier, p.id) >= u.n * 0.8 && c.houses.filter((h) => h.tier >= 2).length >= 8 && z < kosten(c, BUILDINGS[s].cost) + 200) { ziel(kosten(c, BUILDINGS[s].cost) + 200, 'kirche'); b.sparVor = true; }
   }
   return z;
@@ -2269,6 +2447,9 @@ function vorrang(g: Game, p: Player, c: City): BuildingId | undefined {
   if (g.time < (b.vorrangPause ?? 0)) return ende();
   for (const s of TIERS[2].next?.services ?? []) {
     if (!allowed(g, p, s) || wartenAuf(g, c, 2, s).all.length < VORRANG_HAEUSER) continue;
+    // (KI2e) nur, wenn der Dienst irgendwo hinpasst (frei oder nach einem Abriss) – sonst schafft aufstiegsDienst erst Platz
+    const pl = dienstPlatz(g, p, c, 2, s);
+    if (!pl.frei && !pl.abriss) continue;
     if (b.vorrang?.s !== s) b.vorrang = { s, t: g.time };
     if (g.time - b.vorrang.t > VORRANG_MAX) { b.vorrangPause = g.time + 600; return ende(); }
     return s;
@@ -2340,6 +2521,10 @@ export function kriegskasse(g: Game, p: Player): boolean {
   const per = persoenlichkeit(p);
   const eroberin = per.ruestetFrueh && g.time >= SOELDNER_FRIEDEN;
   if (!danger && !eroberin) return false;
+  // (KI2e) Hunger zuerst: Hungern Häuser der Heimat, ruht das Wachsen nicht für das Militär – sonst sperrte die Kriegskasse
+  // genau die Ketten, die den Hunger beheben (Brot, Nahrung der Kolonie). Söldner und Waffen kauft die KI dann ohnehin nicht
+  // (combat.ts, hungert). Vorher hungerten so 48 von 65 Häusern einer Eroberin bis zum Ende.
+  if (hungerHeimat(g, p)) return false;
   if (danger) {
     let units = 0;
     for (const u of g.units) if (u.owner === p.id) units++;
@@ -2353,9 +2538,27 @@ export function kriegskasse(g: Game, p: Player): boolean {
  *  ohneWerft = auch eine fehlende Werft zählt (im Krieg; die Eroberin im Frieden wartet, bis sie eine hat) */
 export function flotteFehlt(g: Game, p: Player, ohneWerft: boolean): boolean {
   const werft = g.buildings.some((o) => o.owner === p.id && (o.type === 'werft' || o.type === 'grosswerft'));
-  if (!werft) return ohneWerft && g.reached({ tier: 1, n: WERFT_SETTLERS }, p.id) && !(p.brain as Brain).sparen;
+  // (KI2e) eine fehlende Werft zählt nur, wenn die KI sie gerade bauen darf (decide: erlaubt, kein Sparen für eine Insel,
+  // kein Vorrang, keine hungernden Häuser) – vorher blieb die Kriegskasse an, während die Werft wegen des Hungers nie kam
+  if (!werft) return ohneWerft && werftErlaubt(g, p);
   const navy = g.ships.filter((s) => s.owner === p.id && (s.type ?? '').startsWith('krieg'));
   return !navy.length || navy.some((s) => (s.guns ?? 0) < 4);
+}
+
+/** (KI2e) Hungern auf der Heimatinsel mindestens 2 Häuser? (Dieselbe Grenze wie in decide: dann kommen keine Werft, kein
+ *  Rüsten und kein Sparziel – zuerst die Nahrung.) */
+export function hungerHeimat(g: Game, p: Player): boolean {
+  const isl = (p.brain as Brain | undefined)?.island ?? -1;
+  let n = 0;
+  for (const o of g.buildings) if (o.owner === p.id && o.island === isl && o.type === 'haus' && o.short.nahrung && ++n >= 2) return true;
+  return false;
+}
+
+/** (KI2e) Darf die KI die Werft gerade bauen? Wie in decide: ab 120 Siedlern, nicht beim Sparen für eine weitere Insel,
+ *  nicht bei Vorrang für Kirche oder Badehaus und nicht, solange Häuser hungern */
+function werftErlaubt(g: Game, p: Player): boolean {
+  const b = p.brain as Brain;
+  return g.reached({ tier: 1, n: WERFT_SETTLERS }, p.id) && !b.sparen && !b.vorrang && !hungerHeimat(g, p);
 }
 
 /** Burg und Wachtürme ab 200 Siedlern (die Eroberin gleich, die anderen bei Gefahr oder großer Stadt), dazu
@@ -2663,6 +2866,11 @@ function buildColony(g: Game, p: Player, b: Brain, k: Building) {
   // (KI2d) Stau der Marktkarren auch in der Kolonie: Plantagen mit vollem Lager, deren Ware nie abgeholt wird (vorher
   // standen z. B. beide Zuckerrohrplantagen voll, während der Rumbrennerei das Zuckerrohr fehlte)
   if (stauMarkt(g, p, c, 1)) return;
+  // (KI2e) halbe Ketten vervollständigen (Fleischerei zur Schweinezucht, Mühle und Bäckerei zum Getreide …) – die der Nahrung
+  // schon ab 350 Talern, die anderen ab 600 (wie die Ketten für Stoffe und Alkohol unten)
+  if (goods.includes('nahrung') && p.money > 350) { c.mode = 'noetig'; if (halbeKette(g, p, c, ['nahrung'])) return; }
+  c.mode = p.money > 600 ? 'noetig' : 'wachsen';
+  if (halbeKette(g, p, c, goods)) return;
   for (const gd of goods) {
     const lack = b.mangel?.[gd] ?? 0;
     if (lack < 0.2 || !canMake(g, p, gd, k.island, true)) continue;
@@ -2670,8 +2878,10 @@ function buildColony(g: Game, p: Player, b: Brain, k: Building) {
     // (vorher entstanden die Ketten der Kolonie fast nie – die Kasse der KI war dafür zu klein)
     // (KI2c) ebenso die Waren für den nächsten Aufstieg (Tabakwaren oder Gewürze für die Bürger, Kakao für die Kaufleute),
     // sobald die Heimat Siedler hat – ohne sie steigt kein Haus auf, und im Modus „wachsen“ kam es nie dazu
+    // (KI2e) ebenso Nahrung samt Vorprodukten schon ab 350 Talern, wenn sie der Heimat fehlt – vorher kam sie nur im Modus
+    // „wachsen“ (halbe Reserve in der Kasse), und die Heimat hungerte, während auf der Kolonie Platz war
     const aufstieg = (gd === 'tabakwaren' || gd === 'gewuerze' || gd === 'kakao') && homeTop(g, p, b) >= 1;
-    c.mode = ((gd === 'stoff' || gd === 'alkohol') && p.money > 600) || (aufstieg && p.money > 900) ? 'noetig' : 'wachsen';
+    c.mode = ((gd === 'stoff' || gd === 'alkohol') && p.money > 600) || (aufstieg && p.money > 900) || (gd === 'nahrung' && p.money > 350) ? 'noetig' : 'wachsen';
     if (growChain(g, p, c, gd)) { b.mangel![gd] = Math.max(0, lack - 3); return; }
     // kein Platz mehr für den Betrieb: Gebiet mit einem Marktplatz erweitern
     if ((c.n.markt ?? 0) < 2 && p.money > 2000 && place(g, p, c, 'markt', true)) return;
