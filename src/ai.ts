@@ -70,7 +70,7 @@
 //  - Aufstieg: kleine Vorräte der Aufstiegswaren schon mit wenig Geld (Gewürze statt Tabakwaren), Ketten der Kolonie
 //    dafür als nötig, Wirtshaus/Schule schon ab 5 wartenden Häusern, Kirche und Badehaus, wenn Bürger warten.
 import { BUILDINGS, BUILD_GOODS, BuildingId, Cost, GoodId, KONTOR_LEVELS, PRICES, SHIPS, TIERS } from './data';
-import { HUMAN } from './game';
+import { DOCK_RANGE, HUMAN } from './game';
 import type { AIState, Building, Game, Player, Ship } from './game';
 import { atWar, checkDefeat, pirates, strength } from './combat';
 import { dockAt, orders, removeOrder, route, setOrder, setRoute, slots, sofort, startRoute, priceRange } from './trade';
@@ -863,6 +863,19 @@ function coastSites(g: Game, island: number): Site[] {
   return list;
 }
 
+/** (KI2e) Gibt es nahe dieser Kontor-Mitte einen Ankerplatz, wie ihn die Handelsrouten suchen (Wasserfeld höchstens
+ *  DOCK_RANGE − 0,5 entfernt, mindestens 7 der 9 Felder ringsum Wasser – siehe dockAt in trade.ts)? */
+function anlegbar(g: Game, cx: number, cy: number): boolean {
+  const r = Math.ceil(DOCK_RANGE);
+  for (let y = Math.floor(cy) - r; y <= Math.floor(cy) + r; y++) for (let x = Math.floor(cx) - r; x <= Math.floor(cx) + r; x++) {
+    if (!g.inMap(x, y) || !g.isWater(g.idx(x, y)) || Math.hypot(x + 0.5 - cx, y + 0.5 - cy) > DOCK_RANGE - 0.5) continue;
+    let open = 0;
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (g.inMap(x + i, y + j) && g.isWater(g.idx(x + i, y + j))) open++;
+    if (open >= 7) return true;
+  }
+  return false;
+}
+
 /** Gültiger Kontor-Platz an der Küste (viel Land ringsum, nahe am Schiff) mit einem Ankerplatz
  *  am offenen Meer – an einem Binnensee könnte das Schiff nie anlegen */
 function planKontor(g: Game, p: Player, island: number, sx: number, sy: number): Site | null {
@@ -870,6 +883,9 @@ function planKontor(g: Game, p: Player, island: number, sx: number, sy: number):
   let tries = 0;
   for (const { s } of order) {
     if (!g.canPlace('kontor', s.x, s.y, p.id, true).ok) continue;
+    // (KI2e) Schiffe müssen dort auch anlegen können (dieselbe Regel wie dockAt in trade.ts) – sonst fand die Handelsroute
+    // einer Kolonie nie ihren Weg zur Heimat (Kontor an einer engen Bucht ohne freien Ankerplatz)
+    if (!anlegbar(g, s.x + 1.5, s.y + 1.5)) continue;
     if (reachesOcean(g, dockArea(g, s.wx, s.wy), s.wx, s.wy)) return s;
     if (++tries >= 8) break; // so viele Binnensee-Plätze hintereinander: lieber eine andere Insel
   }
