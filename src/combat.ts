@@ -1428,7 +1428,9 @@ function warships(g: Game, p: Player, k: Building, war: boolean) {
   if (navy.some((s) => (s.guns ?? 0) < Math.min(KANONEN_MIN, SHIPS[s.type ?? 'krieg_klein'].kanonen))) return;
   // (R2-Fix2) Geld: der Preis des Schiffs plus ein kleines Polster (im Krieg 300, sonst 900) – vorher verlangte die
   // KI 2 300 Taler in der Kasse, die sie fast nie hatte: es gab in keiner Welt ein Kriegsschiff
-  if (navy.length + building >= Math.min(3, want) || p.money < SHIPS.krieg_klein.cost.taler + (danger ? 300 : 900)) return;
+  // (KI2d) die Eroberin hält ihr eines Kriegsschiff im Frieden schon mit dem kleinen Polster (300 Taler) – nach dem Verlust
+  // ihres Schiffs kam sie mit 900 Talern Polster in 30 Minuten nicht wieder zu einem (Messung KI2d, 2 von 6 Eroberinnen)
+  if (navy.length + building >= Math.min(3, want) || p.money < SHIPS.krieg_klein.cost.taler + (danger || per.ruestetFrueh ? 300 : 900)) return;
   const w = g.buildings.find((b) => b.owner === p.id && (b.type === 'werft' || b.type === 'grosswerft') && !b.job);
   if (!w) return;
   const type: ShipType = w.type === 'grosswerft' && g.reached(SHIPS.krieg_gross.unlock, p.id) ? 'krieg_gross' : 'krieg_klein';

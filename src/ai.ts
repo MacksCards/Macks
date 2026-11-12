@@ -1071,6 +1071,9 @@ function taxes(g: Game, p: Player, c: City) {
   if (g.time < (b.wait?.steuer ?? 0)) return;
   (b.wait ??= {}).steuer = g.time + 30;
   const tax: number[] = [];
+  // (KI2d) Kasse fast leer und die Bilanz im Minus: der volle Satz, den die Bewohner noch klaglos zahlen (ohne den Abstand,
+  // wie es ein Spieler in der Not auch täte) – vorher blieben einzelne Gegner dauerhaft im Minus
+  const abstand = p.money < 300 && c.plus < 0 ? 0 : STEUER_ABSTAND;
   for (let t = 0; t < TIERS.length; t++) {
     const shares: number[] = [];
     // (KI2c) hungernde Häuser zählen nicht: Ihre Zufriedenheit bleibt ohnehin bei höchstens 30 %, ein niedriger Satz hilft
@@ -1080,7 +1083,7 @@ function taxes(g: Game, p: Player, c: City) {
     shares.sort((x, y) => x - y);
     // nach dem Haus, das schlechter versorgt ist als drei Viertel der anderen (so bleiben fast alle zufrieden)
     const s = shares[Math.floor(shares.length / 4)];
-    tax.push(Math.max(15, Math.min(TIERS[t].maxTax - STEUER_ABSTAND, Math.floor(TIERS[t].maxTax * (0.25 + 0.75 * s * s)) - STEUER_ABSTAND)));
+    tax.push(Math.max(15, Math.min(TIERS[t].maxTax - abstand, Math.floor(TIERS[t].maxTax * (0.25 + 0.75 * s * s)) - abstand)));
   }
   p.tax = tax;
 }
@@ -1533,8 +1536,9 @@ function ready(g: Game, p: Player, c: City, type: BuildingId): [GoodId, number][
   // (KI2c) Sparziel: nur, was trotzdem sein muss – und Kolonien bauen weiter (ihr Geld kommt aus derselben Kasse, ihre
   // Ketten sind aber gerade das, wofür die Heimat Waren braucht)
   const z = (p.brain as Brain).sparziel ?? 0;
-  // (KI2d) bei Vorrang für Kirche oder Badehaus sparen auch die Kolonien (nur Lebensnotwendiges)
-  const heimat = c.island === (p.brain as Brain).island || (!!(p.brain as Brain).vorrang && streng(g, p));
+  // (KI2d) beim strengen Sparen (Kirche und Badehaus, Militär) sparen auch die Kolonien: nur Lebensnotwendiges – vorher
+  // kam das Geld für ein verlorenes Kriegsschiff der Eroberin in 30 Minuten nicht zusammen
+  const heimat = c.island === (p.brain as Brain).island || streng(g, p);
   if (z && heimat && !trotzSparen(g, p, type) && p.money - (d.cost.taler ?? 0) < z) return null;
   return shopping(g, p, c, d.cost, grow ? reserve(p) : NOTGROSCHEN);
 }
@@ -1935,9 +1939,16 @@ function assess(g: Game, p: Player, c: City) {
   // werden (voll, zufrieden, Wirtshaus und Schule, Aufstiegswaren im Lager), sperren nur noch fehlende Nahrung – sonst
   // hielte die Sperre für die Pioniere (Stoffe, Alkohol) auch die ersten Bürger auf.
   let bereit = false;
+  // (KI2d) Das gilt für die ersten 3 Bürger- und die ersten 2 Kaufmannshäuser immer – danach nur, wenn eigene Betriebe und
+  // Kolonien die Stoffe und den Alkohol der Häuser auf Dauer decken. Sonst stiegen alle wartenden Häuser auf einmal auf
+  // (z. B. 13 Bürgerhäuser in 5 Minuten, während Stoffe und Alkohol schon fehlten): Danach waren alle unzufrieden, die
+  // Steuern fielen unter den Unterhalt, und die Stadt kam nicht mehr auf die Beine.
+  const nAb = (t: number) => c.houses.filter((h) => h.tier >= t).length;
+  const traegt = (['stoff', 'alkohol'] as GoodId[]).every((gd) => (c.out[gd] ?? 0) + (kol[gd] ?? 0) >= (use[gd] ?? 0));
+  const offen = [true, nAb(2) < 3 || traegt, nAb(3) < 2 || traegt];
   // (KI2d) ebenso ein Bürgerhaus, das Kaufmann werden kann (vorher hielt die Sperre auch die ersten Kaufleute auf)
   if (lim >= 2) for (const h of c.houses) {
-    if (h.tier < 1 || h.tier > 2 || h.tier >= lim || h.residents < TIERS[h.tier].maxResidents || h.happy < 0.85) continue;
+    if (h.tier < 1 || h.tier > 2 || h.tier >= lim || !offen[h.tier] || h.residents < TIERS[h.tier].maxResidents || h.happy < 0.85) continue;
     const cov = g.coverage.get(h.id);
     if ((TIERS[h.tier].next?.services ?? []).some((sv) => !cov?.has(sv))) continue;
     if (g.upgradeGoods(h).every((r) => r.ok)) { bereit = true; break; }
@@ -2218,8 +2229,9 @@ function sparziel(g: Game, p: Player, c: City): number {
   const ziel = (v: number, zweck: NonNullable<Brain['sparZweck']>) => { if (v > z) { z = v; b.sparZweck = zweck; } };
   if (b.sparen) ziel(b.sparBis ?? EXPAND_MONEY, 'insel');
   if (b.werftSparen) ziel(1500, 'werft');
-  // im Krieg: erst Söldner (je etwa 760 Taler), dann Werft und Kriegsschiff (1 500); die Eroberin im Frieden 1 600 für ihr Schiff
-  if (kriegskasse(g, p)) ziel(atWar(g, p.id, HUMAN) || p.warnAt !== undefined ? (flotteFehlt(g, p, true) ? 1500 : 1000) : 1600, 'militaer');
+  // im Krieg: erst Söldner (je etwa 760 Taler), dann Werft und Kriegsschiff (1 500); die Eroberin im Frieden 1 000 für ihr
+  // Schiff (KI2d, vorher 1 600 – so viel kam nach dem Verlust des Schiffs selten zusammen)
+  if (kriegskasse(g, p)) ziel(atWar(g, p.id, HUMAN) || p.warnAt !== undefined ? (flotteFehlt(g, p, true) ? 1500 : 1000) : 1000, 'militaer');
   // (KI2d) Kirche (1 600 Taler) und Badehaus (1 200) für die ersten Kaufleute: Warten 4 Bürgerhäuser darauf, spart die KI
   // dafür – ohne Sparziel kam so viel Geld nie zusammen, und kein Gegner erreichte die Kaufleute
   // Schon vorher (ab 80 % der nötigen Bürger und 8 Bürgerhäusern) spart sie vor, aber nicht streng – so steht das Geld
@@ -2282,7 +2294,9 @@ function trotzSparen(g: Game, p: Player, type: BuildingId): boolean {
   if (leben || type === 'werft') return true;
   if ((d.trains || d.tower) && (atWar(g, p.id, HUMAN) || p.warnAt !== undefined)) return true;
   // (KI2d) beim strengen Sparen nur noch, was die Bewohner zum Leben brauchen, und das Sparziel selbst
-  if (streng(g, p)) return (type === 'kirche' || type === 'badehaus') && (p.brain as Brain).sparZweck === 'kirche';
+  // – dazu Wirtshaus und Schule (250 und 490 Taler): ohne sie wird kein Siedler Bürger, und im Krieg blieb die Stadt sonst
+  // bis zum Kriegsende auf der Stufe stehen (Bürger nach 90 Minuten bei 58 % statt 71 % der Gegner)
+  if (streng(g, p)) return ((type === 'kirche' || type === 'badehaus') && (p.brain as Brain).sparZweck === 'kirche') || type === 'wirtshaus' || type === 'schule';
   return type === 'markt' || type === 'kapelle' || type === 'wirtshaus' || type === 'schule' || type === 'kirche' || type === 'badehaus' || type === 'steinbruch';
 }
 
