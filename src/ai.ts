@@ -1138,7 +1138,8 @@ function restock(g: Game, p: Player, c: City) {
   // 30 Sekunden). Vorher kaufte die KI Material für Aufstiege erst mit über 1 300 Talern in der Kasse, die sie selten hatte –
   // bei einem Gegner warteten so 60 Minuten lang 7 bis 21 Siedlerhäuser nur auf je 2 t Werkzeug (Aufstieg zum Bürger).
   // (nicht beim Sparen für eine weitere Insel oder die Werft – sonst kam das Geld dafür nie zusammen)
-  if (!c.kontor.matLock && !b.sparen && !b.werftSparen && !streng(g, p) && p.money > 400) {
+  // („leicht“ plant weniger geschickt: dort nicht)
+  if (kiGrenzen(g).geschickt && !c.kontor.matLock && !b.sparen && !b.werftSparen && !streng(g, p) && p.money > 400) {
     const need = new Map<GoodId, number>();
     let n = 0;
     for (const h of c.houses) {
@@ -1161,7 +1162,8 @@ function restock(g: Game, p: Player, c: City) {
   // diese eine Tonne
   // (KI2d) beim Sparen für Kirche und Badehaus nicht: Die erste Tonne Gewürze (57 Taler) für die ersten Bürger und der
   // Kakao für die ersten Kaufleute kamen sonst erst, wenn die Hälfte von fast 3 000 Talern beisammen war
-  if (p.money < Math.max(400, b.sparZweck === 'kirche' ? 0 : (b.sparziel ?? 0) * 0.5)) return;
+  // (KI2e) „leicht“ plant weniger geschickt: Aufstiegswaren erst mit der vollen Reserve in der Kasse
+  if (p.money < Math.max(kiGrenzen(g).geschickt ? 400 : reserve(p), b.sparZweck === 'kirche' ? 0 : (b.sparziel ?? 0) * 0.5)) return;
   const goods = new Map<GoodId, number>();
   const use = g.islandUse(p.id, c.island), kol = colonySupply(g, p, b);
   for (const h of c.houses) {
