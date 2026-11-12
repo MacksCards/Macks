@@ -18,7 +18,7 @@ const g0 = globalThis as unknown as Record<string, unknown>;
 g0.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
 import {
   PERSOENLICHKEITEN, aiPop, canMake, charakter, denkzeit, flotteFehlt, hausGrenze, kriegskasse, persoenlichkeit, popGrenze, reizung, sollTruppen,
-  stauBetriebe, thinkAI, waffenBedarf, weideFrei, werkstattUnnoetig,
+  stauBetriebe, streng, thinkAI, waffenBedarf, weideFrei, werkstattUnnoetig,
 } from '../src/ai';
 import type { Brain } from '../src/ai';
 import { atWar, checkDefeat, declareWar, ensurePirates, pirates, setWhiteFlag, spawnUnit, tickAIMilitary, whiteFlag } from '../src/combat';
@@ -596,6 +596,141 @@ const near = (g: Game, type: Parameters<Game['placeNeutral']>[0], cx: number, cy
   p.money = -2000;
   g.time += 5; tickAIMilitary(g);
   check('tief im Minus und die Bilanz negativ: ein Soldat wird entlassen', g.units.filter((u) => u.owner === p.id).length === 3, `${g.units.filter((u) => u.owner === p.id).length} Soldaten`);
+}
+
+// ---------- 19. KI2d: Dienste für den Aufstieg, Kirche mit Sparziel, strenges Sparen, Söldner, Wache, Steinbruch ----------
+/** Lager auffüllen (Testaufbau) */
+const fuellen = (g: Game, p: Player, k: Building, goods: Partial<Record<string, number>>) => {
+  const l = g.lagerOf(p.id, k.island)! as Record<string, number>, cap = g.capOf(p.id, k.island);
+  for (const [gd, n] of Object.entries(goods)) l[gd] = Math.min(cap, n ?? 0);
+};
+const zaehle = (g: Game, p: Player, type: string) => g.buildings.filter((o) => o.owner === p.id && o.type === type).length;
+{
+  // Wirtshaus und Schule schon mit kleiner Kasse – und dort, wo sie wartende Häuser wirklich abdecken
+  const { g, p, k } = aufbau(5, 2);
+  g.popByTier = () => [3000, 0, 0, 0, 0];
+  const hs = wohnhaeuser(g, p, k, 16, 1, 7);
+  const b = brain(p);
+  b.erw = undefined; b.erwT = 1e9;
+  for (let i = 0; i < 40 && (!zaehle(g, p, 'wirtshaus') || !zaehle(g, p, 'schule')); i++) {
+    p.money = 700;
+    fuellen(g, p, k, { holz: 30, werkzeug: 30, stein: 30, alkohol: 200, stoff: 200, nahrung: 200 });
+    for (const h of hs) { h.happy = 1; h.residents = 7; }
+    g.time += 3; decide1(g, p);
+  }
+  check('16 wartende Siedlerhäuser, 700 Taler: Wirtshaus und Schule werden gebaut (vorher erst ab 750 bzw. 990 Talern)', zaehle(g, p, 'wirtshaus') >= 1 && zaehle(g, p, 'schule') >= 1, `Wirtshaus ${zaehle(g, p, 'wirtshaus')}, Schule ${zaehle(g, p, 'schule')}`);
+  g.recompute();
+  const beide = hs.filter((h) => g.coverage.get(h.id)?.has('wirtshaus') && g.coverage.get(h.id)?.has('schule')).length;
+  check('… und mindestens 3 der wartenden Häuser haben danach beide Dienste', beide >= 3, `${beide} Häuser`);
+  check('… und es entsteht kein zweites Wirtshaus für dieselben Häuser', zaehle(g, p, 'wirtshaus') <= 2, `${zaehle(g, p, 'wirtshaus')} Wirtshäuser`);
+}
+{
+  // Kirche für die ersten Kaufleute: Sparziel samt Baumaterial, dann der Bau
+  const { g, p, k } = aufbau(5, 2);
+  g.popByTier = () => [3000, 0, 0, 0, 0];
+  const hs = wohnhaeuser(g, p, k, 14, 2, 15);
+  check('Testaufbau: 210 Bürger (Kirche und Badehaus frei)', g.reached({ tier: 2, n: 210 }, p.id), `${g.maxPop(2, p.id)}`);
+  const b = brain(p);
+  b.erw = undefined; b.erwT = 1e9;
+  p.money = 1000;
+  fuellen(g, p, k, { holz: 30, werkzeug: 0, stein: 0, alkohol: 200, stoff: 200, nahrung: 200, gewuerze: 100, tabakwaren: 100 });
+  for (const h of hs) h.happy = 1;
+  decide1(g, p);
+  check('14 wartende Bürgerhäuser: die KI spart für Kirche oder Badehaus samt Steinen und Werkzeug (Sparziel über 2 000 Taler)', (b.sparziel ?? 0) > 2000 && b.sparZweck === 'kirche', `Sparziel ${b.sparziel} (${b.sparZweck})`);
+  for (let i = 0; i < 30 && !zaehle(g, p, 'kirche'); i++) {
+    p.money = 2400;
+    fuellen(g, p, k, { holz: 30, werkzeug: 20, stein: 60, alkohol: 200, stoff: 200, nahrung: 200, gewuerze: 100, tabakwaren: 100 });
+    for (const h of hs) { h.happy = 1; h.residents = 15; }
+    g.time += 3; decide1(g, p);
+  }
+  check('… mit dem Geld beisammen baut sie die Kirche (vorher kam sie nie)', zaehle(g, p, 'kirche') >= 1);
+}
+{
+  // Strenges Sparen: nach 4 Minuten unter dem Sparziel
+  const { g, p, k } = aufbau(5, 2);
+  g.popByTier = () => [3000, 0, 0, 0, 0];
+  const hs = wohnhaeuser(g, p, k, 14, 2, 15);
+  const b = brain(p);
+  b.erw = undefined; b.erwT = 1e9;
+  const t0 = g.time;
+  let frueh = true;
+  for (let i = 0; i < 110; i++) {
+    p.money = 900;
+    fuellen(g, p, k, { holz: 30, alkohol: 200, stoff: 200, nahrung: 200, gewuerze: 100, tabakwaren: 100 });
+    for (const h of hs) { h.happy = 1; h.residents = 15; }
+    g.time += 3; decide1(g, p);
+    if (g.time - t0 < 200 && streng(g, p)) frueh = false;
+  }
+  check('Kasse 5 Minuten unter dem Sparziel: die KI spart streng (vorher nie – das Geld ging in kleinere Bauten)', streng(g, p) && frueh, `Sparziel ${b.sparziel}, seit ${Math.round(g.time - (b.sparSeit ?? g.time))} s, vorher schon streng: ${!frueh}`);
+}
+{
+  // Söldner im Frieden nur die Eroberin
+  const mk = (i: number) => {
+    const { g, p, k } = aufbau(5, i);
+    wohnhaeuser(g, p, k, 30, 1, 7);
+    g.time = Math.max(g.time, 3000);
+    p.money = 5000;
+    for (let j = 0; j < 6; j++) { g.time += 5; tickAIMilitary(g); p.money = 5000; }
+    return g.units.filter((u) => u.owner === p.id).length;
+  };
+  const bau = mk(3), ero = mk(2);
+  check('im Frieden wirbt der Baumeister ab 200 Siedlern ohne Burg keine Söldner an (vorher bis zu 10)', bau === 0, `${bau} Soldaten`);
+  check('… die Eroberin schon', ero >= 1, `${ero} Soldaten`);
+}
+{
+  // Überfall: einer bleibt als Wache daheim
+  const { g, p, k } = aufbau(5, 2);
+  const home = g.islands.find((i) => i.heimat)!;
+  near(g, 'kontor', home.cx, home.cy, HUMAN, home.id);
+  const [kx, ky] = g.center(k);
+  for (let i = 0; i < 4; i++) spawnUnit(g, 'infanterie', p.id, Math.floor(kx) + 2 + (i % 2), Math.floor(ky) + 2 + Math.floor(i / 2));
+  const ship = g.ships.find((s) => s.owner === p.id)!;
+  ship.slots = ship.slots.map(() => ({ g: null, n: 0 })); setRoute(g, ship, null);
+  declareWar(g, HUMAN, p.id);
+  for (let i = 0; i < 60 && !g.units.some((u) => u.owner === p.id && u.board === ship.id); i++) { p.money = 0; g.time += 5; tickAIMilitary(g); run(g, 1); }
+  const fahren = g.units.filter((u) => u.owner === p.id && (u.board === ship.id || u.ship === ship.id)).length;
+  const daheim = g.units.filter((u) => u.owner === p.id && u.board === undefined && u.ship === undefined).length;
+  check('Überfall mit 4 Soldaten: 3 fahren mit, einer bleibt als Wache daheim', fahren >= 1 && daheim >= 1, `${fahren} an Bord, ${daheim} daheim`);
+}
+{
+  // Steinbruch gehört zum Nötigen, sobald es Siedler gibt (Insel mit Berg)
+  let done = false;
+  for (const seed of [5, 1, 2, 3]) {
+    if (done) break;
+    for (const i of [1, 2, 3]) {
+      const { g, p, k } = aufbau(seed, i);
+      let berg = false;
+      for (let j = 0; j < g.tiles.length && !berg; j++) if (g.tiles[j] === T.Berg && g.islandOf[j] === k.island) berg = true;
+      if (!berg) continue;
+      for (const o of g.buildings.filter((x) => x.owner === p.id && x.type === 'steinbruch')) g.forceRemove(o);
+      g.popByTier = () => [3000, 0, 0, 0, 0];
+      wohnhaeuser(g, p, k, 6, 1, 7);
+      const b = brain(p);
+      b.erw = undefined; b.erwT = 1e9;
+      for (let n = 0; n < 40 && !zaehle(g, p, 'steinbruch'); n++) {
+        p.money = 600;
+        fuellen(g, p, k, { holz: 30, werkzeug: 30, alkohol: 50, stoff: 50, nahrung: 200 });
+        g.time += 3; decide1(g, p);
+      }
+      check('Insel mit Berg, erste Siedler, 600 Taler: der Steinbruch kommt (vorher erst mit voller Reserve)', zaehle(g, p, 'steinbruch') >= 1);
+      done = true;
+      break;
+    }
+  }
+  if (!done) check('Testaufbau: Gegner auf einer Insel mit Berg', false);
+}
+{
+  // Gewürze für Bürger beim Händler, auch während die KI spart
+  const { g, p, k } = aufbau(5, 2);
+  g.popByTier = () => [3000, 0, 0, 0, 0];
+  const hs = wohnhaeuser(g, p, k, 14, 2, 15);
+  const b = brain(p);
+  b.erw = undefined; b.erwT = 1e9;
+  p.money = 1200;
+  fuellen(g, p, k, { holz: 30, alkohol: 200, stoff: 200, nahrung: 200, gewuerze: 0, tabakwaren: 0 });
+  for (const h of hs) h.happy = 1;
+  decide1(g, p);
+  check('Bürger ohne Gewürze, Kasse unter dem Sparziel: trotzdem ein Auftrag für Gewürze oder Tabakwaren beim Händler', orders(g, k).some((o) => o.buy && (o.g === 'gewuerze' || o.g === 'tabakwaren')), `Sparziel ${b.sparziel}, Aufträge ${orders(g, k).map((o) => `${o.buy ? '+' : '-'}${o.g}`).join(' ')}`);
 }
 
 // ---------- 11. Rechenzeit ----------

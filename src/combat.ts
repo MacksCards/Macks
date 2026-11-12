@@ -1365,8 +1365,12 @@ function mercenary(g: Game, p: Player, have: number, soll: number, plus: number)
   const b = p.brain as Brain;
   if (have >= soll || g.time < (b.soeldT ?? 0)) return;
   const war = atWar(g, p.id, HUMAN) || p.warnAt !== undefined;
-  // der erste kommt auch, während sie spart, und schon mit kleinem Polster (die Eroberin hält immer einige)
-  if (!war && (b.sparen || b.werftSparen) && have > 0) return;
+  // (KI2d) im Frieden nur die Eroberin (wie oben beschrieben) – vorher warb auch der Baumeister ab 200 Siedlern ohne Burg
+  // im Frieden bis zu 10 Söldner an (über 4 000 Taler in 15 Minuten, während er für die Kirche sparte)
+  if (!war && !(persoenlichkeit(p).ruestetFrueh && kiGrenzen(g).soeldner === 'eroberin')) return;
+  // der erste kommt auch, während sie spart, und schon mit kleinem Polster (die Eroberin hält immer einige);
+  // (KI2d) weitere im Frieden nur, wenn das Sparziel (Werft, Kolonie, Kirche …) nicht leidet
+  if (!war && have > 0 && (b.sparen || b.werftSparen || p.money - soeldnerPreis() < (b.sparziel ?? 0))) return;
   // (KI2c) im Krieg: ist die erste Hälfte der Söldner da (höchstens 8), kommen erst Werft und ein bewaffnetes Kriegsschiff
   if (war && have >= Math.min(8, soll * 0.5) && flotteFehlt(g, p, true)) return;
   const cost = soeldnerPreis();
@@ -1485,7 +1489,9 @@ function raid(g: Game, owner: number, mine: Unit[], soll: number) {
     if (old) setRoute(g, ship, null);
     if (!g.moveShip(ship, cx, cy)) { if (old) setRoute(g, ship, old); return; }
     // Kanoniere zuerst an Bord (gegen Türme), dann die anderen
-    const crew = [...idle].sort((a, b) => (b.type === 'kanonier' ? 1 : 0) - (a.type === 'kanonier' ? 1 : 0)).slice(0, SHIPS[ship.type ?? 'handel_klein'].troops);
+    // (KI2d) einer bleibt als Wache daheim – vorher fuhren alle mit, und nach einer verlorenen Welle stand die Eroberin
+    // ohne einen einzigen Soldaten da
+    const crew = [...idle].sort((a, b) => (b.type === 'kanonier' ? 1 : 0) - (a.type === 'kanonier' ? 1 : 0)).slice(0, Math.min(SHIPS[ship.type ?? 'handel_klein'].troops, idle.length - 1));
     r = { phase: 'anfahrt', ship: ship.id, t: 0, dest: g.center(goal), crew: crew.map((u) => u.id) };
     raids.set(owner, r);
     return;
