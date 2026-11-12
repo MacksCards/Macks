@@ -291,6 +291,8 @@ export interface Brain extends AIState {
   seeW?: number;
   /** (KI2b) Kontor verloren, aber ein Marktplatz steht noch: seit dann (Spielzeit) wird neu gegründet */
   ohneKontorT?: number;
+  /** (KI2e) Routenschiff ohne Seeweg (die Wegsuche der Route reicht nicht so weit): die KI lenkt es in Etappen zum nächsten Halt */
+  routeFahrt?: { ship: number; route: [number, number][] };
   /** (KI2b) Nahrung im Lager der Heimat: letzte Messung (Spielzeit t, Menge l) und geglättete Änderung je Minute (d) */
   essenTrend?: { t: number; l: number; d: number };
 }
@@ -1225,14 +1227,22 @@ const SELL: [GoodId, number][] = [['werkzeug', 4], ['holz', 6], ['wolle', 6], ['
  *  Guthaben da ist (z. B. nach Kriegsschäden: erst Geld, dann Häuser neu bauen, dann fließen wieder Steuern).
  *  Aus einem tiefen Loch hilft das nicht – dort bleibt nur das Steuergeld. */
 function rescue(g: Game, p: Player, c: City): boolean {
-  if (p.money >= 0) return false;
+  // (KI2e) Hungern Häuser und reicht die Kasse nicht für Nahrung (feed braucht 500 Taler), verkauft die KI ebenfalls Überschüsse
+  // (Steine, Holz, Werkzeug …) – wie ein Spieler, der Baumaterial zu Geld macht, um Nahrung zu kaufen. Vorher fiel eine Stadt
+  // mit 23 frisch aufgestiegenen Bürgerhäusern auf 46 Taler, konnte weder Nahrung kaufen noch Betriebe bauen, und zwei Drittel
+  // der Häuser hungerten bis zum Ende – mit 110 t Steinen im Lager.
+  const not = p.money >= 0 && p.money < 500 && c.hungry >= Math.max(2, c.houses.length * 0.05);
+  if (p.money >= 0 && !not) return false;
+  const ziel = not ? 700 : 200;
   let sold = false;
   for (const [gd, keep] of SELL) {
     const pr = PRICES[gd];
     const surplus = Math.floor(c.lager[gd] - keep);
-    if (!pr || surplus <= 0 || p.money >= 200) continue;
-    if (sofort(g, p.id, c.island, gd, -Math.min(surplus, Math.ceil((200 - p.money) / (pr.verkaufen * 0.7)))) > 0) sold = true;
+    if (!pr || surplus <= 0 || p.money >= ziel) continue;
+    if (sofort(g, p.id, c.island, gd, -Math.min(surplus, Math.ceil((ziel - p.money) / (pr.verkaufen * 0.7)))) > 0) sold = true;
   }
+  // (bei Hunger geht die Entscheidung weiter: gleich danach kauft feed die Nahrung)
+  if (not) return false;
   if (sold) return true;
   // (KI2b) Kosten senken: bleibt die Bilanz im Minus, reißt die KI den teuersten Betrieb ab, der gerade ruht (ohne Rohstoff,
   // erschöpft, Lager voll) – höchstens einen je Minute. Vorher rutschten Gegner auf armen Inseln immer tiefer ins Minus.
@@ -1487,10 +1497,15 @@ function stauMarkt(g: Game, p: Player, c: City, markets: number): boolean {
   if (!sites.length) return false;
   const mode = c.mode;
   c.mode = 'noetig';
+  stauBau = true;
   const ok = place(g, p, c, 'markt', false, sites);
+  stauBau = false;
   c.mode = mode;
   return ok;
 }
+/** (KI2e) gerade wird ein Marktplatz gegen einen Stau gebaut – das geht auch beim strengen Sparen (sonst verhungerte die Stadt,
+ *  während sie für die Kirche spart, weil die Karren die Nahrung nicht mehr abholten) */
+let stauBau = false;
 
 /** (KI2c) Betriebe im Stau: Lager voll, in Reichweite eines Karrens, und im Insellager ist noch Platz für ihre Ware
  *  (unter der Hälfte) – es kommt nur kein Karren. w = Gewicht (Nahrung und ihre Vorprodukte 2, sonst 1). */
@@ -2062,6 +2077,10 @@ function assess(g: Game, p: Player, c: City) {
     // im Haus (7 → 15), und mit dem kürzeren Puffer hungerten danach bis zu 40 % der Häuser
     const buffer = gd === 'nahrung' ? Math.min(c.cap * 0.95, Math.max(12, (soon - have) * 12)) : Math.max(Math.min(4 * soon, c.cap * 0.5), (soon - have) * 15);
     if (have < soon && c.lager[gd] < buffer) short = true;
+    // (KI2e) Nahrung: sinkt der Vorrat wirklich (gemessen) und ist das Lager nicht mehr halb voll, steigt keines mehr auf – die
+    // Schätzung zählt auch Betriebe, deren Waren die Karren nicht abholen (vorher stiegen so 13 Häuser in 5 Minuten zu Bürgern
+    // auf, und danach hungerte die halbe Stadt)
+    if (gd === 'nahrung' && tr.d < -1 && c.lager.nahrung < c.cap * 0.5) short = true;
     // die Betriebe dafür schon jetzt planen (sonst bliebe die Sperre für immer)
     if (gd !== 'nahrung' && grow) add(gd, soon);
   }
@@ -2492,6 +2511,7 @@ function kosten(c: City, cost: Cost): number {
  *  Türme. (KI2d) Dazu Wirtshaus und Schule (ohne sie wird kein Siedler Bürger – vorher warteten nach 90 Minuten 30 bis
  *  50 Siedlerhäuser nur darauf) und den Steinbruch (ohne Unterhalt; Steine am Kontor kosten 42 Taler je Tonne) */
 function trotzSparen(g: Game, p: Player, type: BuildingId): boolean {
+  if (stauBau && type === 'markt') return true;
   const d = BUILDINGS[type];
   const out = d.prod?.output;
   const leben = type === 'haus' || out === 'nahrung' || out === 'schweine' || out === 'getreide' || out === 'mehl' || out === 'holz' || out === 'wolle' || out === 'stoff';
@@ -2934,7 +2954,25 @@ function ensureRoute(g: Game, p: Player, b: Brain, now = false) {
   stops.push({ kontor: home.id, laden: {}, entladen: Object.fromEntries([...all].map((gd) => [gd, 100])) });
   let ship = g.ships.find((s) => s.owner === p.id && route(g, s));
   const r = ship ? route(g, ship) : null;
-  if (ship && r && JSON.stringify(r.stops) === JSON.stringify(stops)) { if (!r.on) startRoute(g, ship); return; }
+  if (ship && r && JSON.stringify(r.stops) === JSON.stringify(stops)) {
+    // (KI2e) „Kein Seeweg“: Die Wegsuche der Route reicht für weite Fahrten nicht – die KI lenkt das Schiff in Etappen über die
+    // grobe Seekarte zum nächsten Halt (wie bei der Gründung) und setzt dort die Route fort. Vorher blieb die Route einer
+    // fernen Kolonie für immer stehen: Stoffe, Alkohol und Tabakwaren lagen dort voll im Lager, und daheim sammelte ein
+    // Gegner 15 000 Taler, weil ihm nichts zu bauen blieb.
+    if (b.routeFahrt?.ship === ship.id) {
+      if (voyage(g, ship, b.routeFahrt.route) === 'weiter') return;
+      b.routeFahrt = undefined;
+      startRoute(g, ship);
+      return;
+    }
+    if (!r.on && r.blocked?.startsWith('Kein Seeweg')) {
+      const k = g.byId.get(r.stops[r.next]?.kontor ?? -1), at = k ? dockAt(g, k) : null;
+      const st = at ? depart(g, ship, [Math.floor(at[0]), Math.floor(at[1])]) : null;
+      if (st) { b.routeFahrt = { ship: ship.id, route: st }; return; }
+    }
+    if (!r.on) startRoute(g, ship);
+    return;
+  }
   ship ??= freeShip(g, p, b);
   if (!ship) return;
   setRoute(g, ship, { stops, on: false, next: 0 });
