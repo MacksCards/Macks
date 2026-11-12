@@ -1137,7 +1137,8 @@ function restock(g: Game, p: Player, c: City) {
   // oder Steine für den Ausbau fehlen: genau dieses Material kaufen, schon ab 400 Talern (für höchstens 4 Häuser je
   // 30 Sekunden). Vorher kaufte die KI Material für Aufstiege erst mit über 1 300 Talern in der Kasse, die sie selten hatte –
   // bei einem Gegner warteten so 60 Minuten lang 7 bis 21 Siedlerhäuser nur auf je 2 t Werkzeug (Aufstieg zum Bürger).
-  if (!c.kontor.matLock && !streng(g, p) && p.money > 400) {
+  // (nicht beim Sparen für eine weitere Insel oder die Werft – sonst kam das Geld dafür nie zusammen)
+  if (!c.kontor.matLock && !b.sparen && !b.werftSparen && !streng(g, p) && p.money > 400) {
     const need = new Map<GoodId, number>();
     let n = 0;
     for (const h of c.houses) {
@@ -1312,28 +1313,28 @@ function woodWanted(g: Game, c: City): boolean {
  *  fehlt, die die Insel selbst machen kann (sonst nähmen die Häuser den Betrieben den Platz weg) */
 function housesWanted(g: Game, p: Player, c: City): boolean {
   if ((c.n.haus ?? 0) >= hausGrenze(g, c.island) || aiPop(g, p.id) + c.room >= popGrenze(g)) return false;
-  if (pionierBremse(c)) return false;
+  if (pionierBremse(g, c)) return false;
   // Grundbedarf der heutigen Bewohner zu knapp: erst die Betriebe, keine neuen Häuser
   return !(p.brain as Brain).knapp;
 }
 
-/** (KI2e) Pionier-Bremse: ab so vielen Wohnhäusern … */
+/** (KI2e) Pionier-Bremse: erst ab so vielen Wohnhäusern (der Anteil kommt aus der Schwierigkeit, kiGrenzen().bremse) */
 const BREMSE_AB = 40;
-/** … und mehr als diesem Anteil Pionierhäuser */
-const BREMSE_ANTEIL = Number((globalThis as unknown as { process?: { env: Record<string, string> } }).process?.env.KI_BREMSE ?? 0.4); // TEMP
 
 /**
  * (KI2e) Erst aufsteigen, dann ausbreiten: Ist das Baumaterial für Aufstiege gesperrt (es fehlt eine Ware, oder die
  * Nahrung reicht nicht für mehr Aufsteiger) und sind schon mehr als 40 % der Häuser Pioniere, baut die KI keine neuen
- * Wohnhäuser – jedes weitere Pionierhaus braucht Nahrung und Platz, die den Aufstiegen fehlen. Vorher hatten die Gegner
+ * Wohnhäuser – jedes weitere Pionierhaus braucht Nahrung und Platz, die den Aufstiegen fehlen. Der Anteil hängt von der
+ * Schwierigkeit ab (normal 40 %, schwer 30 %, bei „leicht“ keine Bremse: dieser Gegner breitet sich einfach aus). Vorher hatten die Gegner
  * nach 120 Minuten im Mittel 35 Pionierhäuser von 68; bei „leicht“ (weniger Häuser) stiegen mehr Häuser zu Bürgern auf als
  * bei „normal“.
  */
-export function pionierBremse(c: { houses: Building[]; kontor: Building }): boolean {
-  if (!c.kontor.matLock || c.houses.length < BREMSE_AB) return false;
+export function pionierBremse(g: Game, c: { houses: Building[]; kontor: Building }): boolean {
+  const anteil = kiGrenzen(g).bremse;
+  if (anteil >= 1 || !c.kontor.matLock || c.houses.length < BREMSE_AB) return false;
   let pio = 0;
   for (const h of c.houses) if (h.tier === 0) pio++;
-  return pio > c.houses.length * BREMSE_ANTEIL;
+  return pio > c.houses.length * anteil;
 }
 
 /** Die Bauwünsche in ihrer Reihenfolge; true = es wurde etwas gebaut.

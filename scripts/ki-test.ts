@@ -11,6 +11,9 @@
 // Söldner im Krieg mit kleiner Kasse, Kriegskasse (das Wachsen ruht, solange Soldaten fehlen), Stau der Marktkarren,
 // Vorrat ersetzt keine Erzeugung (Aufstiege gesperrt, bevor der Stoffvorrat leer ist), Nahrung als Mangelware für eine
 // Kolonie, keine Steuersenkung wegen hungernder Häuser, Soldaten entlassen tief im Minus, Betriebe ruhen bei Nahrungsstau.
+// Dazu (KI2e): bei Hunger keine Kriegskasse und keine fehlende Werft, Nahrung und halbe Ketten (Fleischerei zur Schweinezucht)
+// auf der Kolonie schon mit kleiner Kasse, kein Vorrang für eine Kirche ohne Bauplatz, Platz schaffen durch Abriss eines
+// Pionierhauses, Pionier-Bremse (keine neuen Wohnhäuser, solange Aufstiege gesperrt sind und viele Pioniere wohnen).
 // Ausführen im Projektordner:
 //   npx esbuild scripts/ki-test.ts --bundle --platform=node --outfile=/tmp/ki-test.cjs && node /tmp/ki-test.cjs
 // Beendet sich mit Fehlercode 1, wenn eine Prüfung fehlschlägt.
@@ -973,12 +976,12 @@ const zubauen = (g: Game, p: Player, island: number, frei: Set<number>) => {
   const sd = wohnhaeuser(g, p, k, 12, 1, 7);
   const c = { houses: [...pio, ...sd], kontor: k };
   g.setMatLock(k, true);
-  check('KI2e: Baumaterial für Aufstiege gesperrt, 30 von 42 Häusern Pioniere – keine neuen Wohnhäuser (Pionier-Bremse)', pionierBremse(c));
+  check('KI2e: Baumaterial für Aufstiege gesperrt, 30 von 42 Häusern Pioniere – keine neuen Wohnhäuser (Pionier-Bremse)', pionierBremse(g, c));
   g.setMatLock(k, false);
-  check('… ohne Sperre baut sie weiter', !pionierBremse(c));
+  check('… ohne Sperre baut sie weiter', !pionierBremse(g, c));
   g.setMatLock(k, true);
   for (const h of pio.slice(0, 16)) h.tier = 1;
-  check('… und mit höchstens 40 % Pionieren auch', !pionierBremse(c));
+  check('… und mit höchstens 40 % Pionieren auch', !pionierBremse(g, c));
   for (const h of pio.slice(0, 16)) h.tier = 0;
   // im Ablauf: gesperrt (Stoffe fehlen, keine Weberei), viele Pioniere, Nahrung und Holz reichlich – es kommt kein Haus dazu
   g.popByTier = () => [3000, 0, 0, 0, 0];
