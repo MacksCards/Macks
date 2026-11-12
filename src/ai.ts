@@ -1115,6 +1115,25 @@ function restock(g: Game, p: Player, c: City) {
     }
     for (const [k, n] of lack) sofort(g, p.id, c.island, k, Math.min(6, n, Math.floor(c.cap * 0.5 - c.lager[k])));
   }
+  // (KI2e) Häuser, die sonst schon aufsteigen könnten (voll, zufrieden, Dienste und Waren da) und denen nur Werkzeug, Holz
+  // oder Steine für den Ausbau fehlen: genau dieses Material kaufen, schon ab 400 Talern (für höchstens 4 Häuser je
+  // 30 Sekunden). Vorher kaufte die KI Material für Aufstiege erst mit über 1 300 Talern in der Kasse, die sie selten hatte –
+  // bei einem Gegner warteten so 60 Minuten lang 7 bis 21 Siedlerhäuser nur auf je 2 t Werkzeug (Aufstieg zum Bürger).
+  if (!c.kontor.matLock && !streng(g, p) && p.money > 400) {
+    const need = new Map<GoodId, number>();
+    let n = 0;
+    for (const h of c.houses) {
+      if (h.tier >= kiGrenzen(g).stufe || h.residents < TIERS[h.tier].maxResidents || h.happy < 0.85) continue;
+      if (!g.upgradeBlocker(h)?.endsWith('zum Ausbau')) continue;
+      const cost = TIERS[h.tier + 1].upgradeCost;
+      for (const k of BUILD_GOODS) if (cost[k]) need.set(k, (need.get(k) ?? 0) + (cost[k] ?? 0));
+      if (++n >= 4) break;
+    }
+    for (const [k, v] of need) {
+      const miss = Math.min(12, Math.ceil(v - c.lager[k]), Math.floor(c.cap - c.lager[k]));
+      if (miss > 0 && p.money - miss * (PRICES[k]?.kaufen ?? 999) * 1.4 > 300) sofort(g, p.id, c.island, k, miss);
+    }
+  }
   // Aufstiegswaren (z. B. Tabakwaren für die ersten Bürger): schon mit 1 000 Talern in der Kasse (KI2b, vorher 1 500) –
   // mit der vollen Reserve kam es fast nie dazu, und die Gegner blieben bei den Siedlern stehen. (KI2b) Auch bei
   // gesperrtem Baumaterial: Erst wenn die Ware da ist, gibt die KI das Baumaterial für diese Häuser frei (assess).
@@ -1275,7 +1294,7 @@ function housesWanted(g: Game, p: Player, c: City): boolean {
 /** (KI2e) Pionier-Bremse: ab so vielen Wohnhäusern … */
 const BREMSE_AB = 40;
 /** … und mehr als diesem Anteil Pionierhäuser */
-const BREMSE_ANTEIL = 0.4;
+const BREMSE_ANTEIL = Number((globalThis as unknown as { process?: { env: Record<string, string> } }).process?.env.KI_BREMSE ?? 0.4); // TEMP
 
 /**
  * (KI2e) Erst aufsteigen, dann ausbreiten: Ist das Baumaterial für Aufstiege gesperrt (es fehlt eine Ware, oder die
@@ -1484,7 +1503,9 @@ export function stauBetriebe(g: Game, p: Player, island: number): { at: [number,
     const gd = BUILDINGS[o.type].prod?.output;
     if (!gd || l[gd] >= cap * 0.5) continue;
     const food = gd === 'nahrung' || gd === 'schweine' || gd === 'mehl' || gd === 'getreide';
-    out.push({ at: g.center(o), w: food ? 2 : 1 });
+    // (KI2e) ebenso eine Ware, die im Lager fast ganz fehlt (z. B. Werkzeug: die Schmiede lag voll, im Lager 0 t – kein Haus
+    // stieg mehr zum Bürger auf)
+    out.push({ at: g.center(o), w: food || l[gd] < 3 ? 2 : 1 });
   }
   return out;
 }

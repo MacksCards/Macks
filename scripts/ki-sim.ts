@@ -320,7 +320,7 @@ for (let w = 0; w < WORLDS; w++) {
         if (p.money > 3000) l.reichSeit ??= g.time; else l.reichSeit = undefined;
         if (stuck.has(key) || p.defeated) continue;
         if (l.hungerSeit !== undefined && g.time - l.hungerSeit > 900) stuck.set(key, `über 20 % hungernde Häuser seit Minute ${Math.round(l.hungerSeit / 60)} (${hungry} von ${homes}, Minute ${Math.round(g.time / 60)})`);
-        else if (l.reichSeit !== undefined && g.time - Math.max(l.reichSeit, l.standT) > 1200 && aiPop(g, p.id) < popGrenze(g) * 0.9) stuck.set(key, `${Math.round(p.money)} Taler, 20 min weder Bau noch Aufstieg (Minute ${Math.round(g.time / 60)})`);
+        else if (l.reichSeit !== undefined && g.time - Math.max(l.reichSeit, l.standT) > 1200 && aiPopOf(g, p.id) < popGrenze(g) * 0.9) stuck.set(key, `${Math.round(p.money)} Taler, 20 min weder Bau noch Aufstieg (Minute ${Math.round(g.time / 60)})`);
       }
     }
     // Proben für „festgefahren“
