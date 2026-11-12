@@ -652,6 +652,8 @@ const zaehle = (g: Game, p: Player, type: string) => g.buildings.filter((o) => o
   const hs = wohnhaeuser(g, p, k, 14, 2, 15);
   const b = brain(p);
   b.erw = undefined; b.erwT = 1e9;
+  // (KI2d) ohne den Vorrang für die Kirche (der spart sofort streng, siehe unten) – hier zählt die 4-Minuten-Regel
+  b.vorrangPause = 1e9;
   const t0 = g.time;
   let frueh = true;
   for (let i = 0; i < 110; i++) {
@@ -662,6 +664,30 @@ const zaehle = (g: Game, p: Player, type: string) => g.buildings.filter((o) => o
     if (g.time - t0 < 200 && streng(g, p)) frueh = false;
   }
   check('Kasse 5 Minuten unter dem Sparziel: die KI spart streng (vorher nie – das Geld ging in kleinere Bauten)', streng(g, p) && frueh, `Sparziel ${b.sparziel}, seit ${Math.round(g.time - (b.sparSeit ?? g.time))} s, vorher schon streng: ${!frueh}`);
+}
+{
+  // (KI2d) Vorrang für Kirche und Badehaus: 14 fertige Bürgerhäuser warten → sofort streng sparen, keine neue Insel, keine
+  // Werft; nach 15 Minuten ohne Erfolg 10 Minuten Pause
+  const { g, p, k } = aufbau(5, 2);
+  g.popByTier = () => [3000, 0, 0, 0, 0];
+  const hs = wohnhaeuser(g, p, k, 14, 2, 15);
+  const b = brain(p);
+  b.erw = undefined; b.erwT = undefined;
+  p.money = 900;
+  fuellen(g, p, k, { holz: 30, alkohol: 200, stoff: 200, nahrung: 200, gewuerze: 100, tabakwaren: 100 });
+  for (const h of hs) { h.happy = 1; h.residents = 15; }
+  decide1(g, p);
+  check('KI2d: 14 Bürgerhäuser warten nur auf die Kirche – Vorrang, Sparziel für sie und sofort streng', !!b.vorrang && b.sparZweck === 'kirche' && streng(g, p), `Vorrang ${b.vorrang?.s}, Sparziel ${b.sparziel} (${b.sparZweck}), streng ${streng(g, p)}`);
+  check('… und sie spart dann nicht zugleich für eine weitere Insel oder die Werft', !b.sparen && !b.werftSparen && !b.erw, `sparen ${b.sparen}, werftSparen ${b.werftSparen}`);
+  const t0 = g.time;
+  for (let i = 0; i < 320 && b.vorrang; i++) {
+    p.money = 900;
+    fuellen(g, p, k, { holz: 30, alkohol: 200, stoff: 200, nahrung: 200, gewuerze: 100, tabakwaren: 100 });
+    for (const h of hs) { h.happy = 1; h.residents = 15; }
+    g.time += 3; decide1(g, p);
+  }
+  const dauer = g.time - t0;
+  check('… kommt die Kirche nicht zustande (zu wenig Geld), endet der Vorrang nach höchstens 15 Minuten und pausiert', !b.vorrang && dauer <= 960 && (b.vorrangPause ?? 0) > g.time, `nach ${Math.round(dauer)} s, Pause bis ${Math.round(b.vorrangPause ?? 0)}`);
 }
 {
   // Söldner im Frieden nur die Eroberin
