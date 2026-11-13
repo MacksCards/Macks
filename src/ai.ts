@@ -1139,7 +1139,8 @@ function restock(g: Game, p: Player, c: City) {
   // bei einem Gegner warteten so 60 Minuten lang 7 bis 21 Siedlerhäuser nur auf je 2 t Werkzeug (Aufstieg zum Bürger).
   // (nicht beim Sparen für eine weitere Insel oder die Werft – sonst kam das Geld dafür nie zusammen)
   // („leicht“ plant weniger geschickt: dort nicht)
-  if (kiGrenzen(g).geschickt && !c.kontor.matLock && !b.sparen && !b.werftSparen && !streng(g, p) && p.money > 400) {
+  // (und nicht, solange die Kasse unter einem Sparziel liegt – etwa für die Kirche, ohne die kein Bürger Kaufmann wird)
+  if (kiGrenzen(g).geschickt && !c.kontor.matLock && !b.sparen && !b.werftSparen && !streng(g, p) && p.money > Math.max(400, b.sparziel ?? 0)) {
     const need = new Map<GoodId, number>();
     let n = 0;
     for (const h of c.houses) {
