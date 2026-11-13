@@ -7,7 +7,7 @@ import './info.css';
 import { BUILDINGS, BuildingId, GOOD, GOODS, GoodId, KONTOR_LEVELS, PRICES, SHIPS, ShipType, TIERS, UNITS, UnitType } from '../data';
 import { atWar, canTrain, train } from '../combat';
 import { Building, Game, HUMAN } from '../game';
-import { PFLANZEN, Pflanze, depositText } from '../world';
+import { GROESSE_NAME, PFLANZEN, Pflanze, depositText } from '../world';
 import { infoLines as eventLines } from '../events';
 import { flows, ledger } from '../stats';
 import { sound } from '../audio';
@@ -537,7 +537,7 @@ export class InfoPanel {
     const fr = (Object.keys(PFLANZEN) as Pflanze[]).filter((p) => isl.frucht[p]).map((p) =>
       `<div class="row"><span>${PFLANZEN[p].icon} ${PFLANZEN[p].name}</span><b>${isl.frucht[p]} %</b></div>`).join('');
     const owner = g.kontor(HUMAN, id) ? 'Deine Insel' : g.buildings.some((b) => b.island === id && b.type === 'kontor') ? 'Besetzt' : 'Unbesiedelt';
-    const gr = { klein: 'klein', mittel: 'mittelgroß', gross: 'groß' }[isl.groesse];
+    const gr = GROESSE_NAME[isl.groesse];
     return `<h3>🏝️ ${isl.name}</h3><p class="sub">${gr} · ${isl.klima === 'nord' ? 'Nördliches' : 'Südliches'} Klima · ${owner}</p>
       <h4>Fruchtbarkeit</h4>${fr || '<p class="sub">Keine Plantagenpflanzen</p>'}
       <p class="sub">Holz, Getreide, Schafe und Schweine gehen überall.</p>

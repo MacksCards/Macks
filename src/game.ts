@@ -8,7 +8,7 @@ import { findSeaPath, seaPass, seaReach } from './path';
 import { thinkAI } from './ai';
 import { tickCombat, unitUpkeep } from './combat';
 import { SYSTEMS } from './systems';
-import { Island, PFLANZEN, T, WORLD_SIZE, WORLD_SIZES, generateWorld, rng } from './world';
+import { Island, LEGACY_SIZE, PFLANZEN, T, WORLD_SIZE, WORLD_SIZES, generateWorld, generateWorldV1, landAbstand, rng } from './world';
 import { SCHWIERIGKEIT, stufe } from './schwierigkeit';
 import { book } from './stats';
 import { KEIN_FESTES_LAND, landVorbereiten, trockeneFlaeche } from './landhoehe'; // (KL)
@@ -210,7 +210,7 @@ export interface GameOptions {
   weltgroesse: number;
 }
 
-/** Standard = Schwierigkeit „normal“ (15 000 Taler, Piraten, Ereignisse mild, Endlosspiel, 240 × 240 Felder) */
+/** Standard = Schwierigkeit „normal“ (15 000 Taler, Piraten, Ereignisse mild, Endlosspiel, Welt „Normal“ mit 384 × 384 Feldern) */
 export const DEFAULT_OPTIONS: Readonly<GameOptions> = Object.freeze({
   schwierigkeit: 'normal', startgeld: SCHWIERIGKEIT.normal.startgeld, piraten: true, ereignisse: 'mild', ziel: 'endlos', weltgroesse: WORLD_SIZE,
 });
@@ -319,7 +319,9 @@ const enc = (a: ArrayLike<number>) => { let s = ''; for (let i = 0; i < a.length
 const encR = (a: Float32Array) => { let s = ''; for (let i = 0; i < a.length; i++) s += String.fromCharCode(48 + Math.round(Math.max(0, Math.min(1, a[i])) * 40)); return s; };
 const dec = (s: string, n: number, what: string) => {
   if (typeof s !== 'string' || s.length !== n) throw new Error(`Spielstand beschädigt (${what})`);
-  return Uint8Array.from(s, (c) => c.charCodeAt(0) - 48);
+  const a = new Uint8Array(n);
+  for (let i = 0; i < n; i++) a[i] = s.charCodeAt(i) - 48;
+  return a;
 };
 /** Inselnummern je Feld kurz schreiben: „Wert*Anzahl“ hintereinander (Meer ist eine lange Folge von -1) */
 const encRuns = (a: Int16Array) => {
@@ -448,7 +450,8 @@ export class Game {
 
   /** Welt aus der Startzahl erzeugen (legacy = alte Inselregeln für Spielstände bis Version 3) */
   private setupWorld(seed: number, size = WORLD_SIZE, legacy = false) {
-    const w = generateWorld(seed, size, legacy);
+    // legacy: alte Welt (drei Größenklassen, 240 × 240) für Spielstände der Version 3
+    const w = legacy ? generateWorldV1(seed, LEGACY_SIZE, true) : generateWorld(seed, size);
     this.seed = seed;
     this.size = w.size;
     this.tiles = w.tiles;
@@ -472,31 +475,29 @@ export class Game {
     const N = this.size, NN = N * N;
     this.trees = new Float32Array(NN); this.wild = new Float32Array(NN); this.weide = new Float32Array(NN); this.feld = new Float32Array(NN);
     this.fish = new Float32Array(NN); this.fishCap = new Float32Array(NN);
-    const dist = new Float32Array(NN).fill(99);
-    const q: number[] = [];
-    for (let k = 0; k < NN; k++) if (this.tiles[k] !== T.Wasser) { dist[k] = 0; q.push(k); }
-    for (let h = 0; h < q.length; h++) {
-      const k = q[h], x = k % N, y = (k / N) | 0;
-      if (dist[k] >= 6) continue;
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const nx = x + dx, ny = y + dy;
-        if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
-        const nk = ny * N + nx;
-        if (dist[nk] > dist[k] + 1) { dist[nk] = dist[k] + 1; q.push(nk); }
-      }
-    }
+    const dist = landAbstand(this.tiles, N, 6);
     const r = rng(seed + 501);
     // grobe Schwarm-Flecken: Zufallszentren mit weichem Rand
     const shoals: [number, number, number][] = [];
-    for (let i = 0; i < 140; i++) shoals.push([r() * N, r() * N, 3 + r() * 5]);
+    // (in der alten 240er-Welt genau 140 – ihre Fanggründe werden beim Laden so neu berechnet –, sonst je nach Fläche mehr)
+    const nShoals = N === 240 ? 140 : Math.round(140 * (N / 240) ** 2);
+    for (let i = 0; i < nShoals; i++) shoals.push([r() * N, r() * N, 3 + r() * 5]);
+    // Schwarmstärke je Feld: jeder Schwarm trägt nur in seinem Umkreis ein (statt jedes Feld gegen alle Schwärme zu prüfen)
+    const shoal = new Float32Array(NN);
+    for (const [sx, sy, sr] of shoals) {
+      for (let y = Math.max(0, Math.floor(sy - sr - 1)); y <= Math.min(N - 1, Math.ceil(sy + sr)); y++) {
+        for (let x = Math.max(0, Math.floor(sx - sr - 1)); x <= Math.min(N - 1, Math.ceil(sx + sr)); x++) {
+          const d = Math.hypot(x + 0.5 - sx, y + 0.5 - sy);
+          if (d < sr) shoal[y * N + x] = Math.max(shoal[y * N + x], 1 - d / sr);
+        }
+      }
+    }
     for (let k = 0; k < NN; k++) {
       const t = this.tiles[k];
       if (t === T.Wald) { this.trees[k] = r() < 0.85 ? 1 : 0.3 + r() * 0.6; this.wild[k] = 1; }
       if (t === T.Gras || t === T.Sand) { this.weide[k] = 1; this.feld[k] = 1; }
       if (t === T.Wasser && dist[k] <= 5) {
-        const x = k % N + 0.5, y = ((k / N) | 0) + 0.5;
-        let sh = 0;
-        for (const [sx, sy, sr] of shoals) { const d = Math.hypot(x - sx, y - sy); if (d < sr) sh = Math.max(sh, 1 - d / sr); }
+        const sh = shoal[k];
         const depth = dist[k] <= 1 ? 0.55 : dist[k] <= 3 ? 1 : 0.7;
         this.fishCap[k] = Math.min(1, (0.25 + sh * 0.9) * depth);
         this.fish[k] = this.fishCap[k];
@@ -593,7 +594,7 @@ export class Game {
       g.setupGrids();
     } else {
       // alter Stand: Inseln wie damals aus der Startzahl (alte Regeln), Gelände aus dem Stand
-      g.setupWorld(d.seed, WORLD_SIZE, true);
+      g.setupWorld(d.seed, LEGACY_SIZE, true);
       g.tiles = dec(d.tiles, g.size * g.size, 'Gelände');
     }
     const NN = g.size * g.size;
