@@ -16,14 +16,17 @@
 // Pionierhauses, Pionier-Bremse (keine neuen Wohnhäuser, solange Aufstiege gesperrt sind und viele Pioniere wohnen).
 // Dazu (KI2f): Krieg aus eigenem Antrieb oder gereizt erst, wenn sich der Spieler wehren kann (200 Siedler, dann 15 Minuten
 // Frist) – vorher nie, auch nicht nach Minute 90; danach mit Vorwarnung; erklärt der Spieler selbst Krieg, gilt die Sperre nicht.
+// Dazu (KI2f, Kaufleute): zweites Handelsschiff auf der Kolonie-Route (für eine Gründung wieder frei), die Vorschau der
+// Aufstiege rechnet nur mit bereiten Häusern (Bürger ohne Kirche und Badehaus sperren nicht über die Nahrung), strenges
+// Sparen für die Kirche baut nur noch das Ziel und Nahrung in der Not, Vorrang für die Kirche auch im Krieg mit genug Soldaten.
 // Ausführen im Projektordner:
 //   npx esbuild scripts/ki-test.ts --bundle --platform=node --outfile=/tmp/ki-test.cjs && node /tmp/ki-test.cjs
 // Beendet sich mit Fehlercode 1, wenn eine Prüfung fehlschlägt.
 const g0 = globalThis as unknown as Record<string, unknown>;
 g0.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
 import {
-  PERSOENLICHKEITEN, aiPop, canMake, charakter, denkzeit, erzeugt, flotteFehlt, hausGrenze, kriegskasse, persoenlichkeit, pionierBremse, popGrenze, reizung, sollTruppen,
-  stauBetriebe, streng, thinkAI, waffenBedarf, weideFrei, werkstattUnnoetig,
+  PERSOENLICHKEITEN, aiPop, canMake, charakter, denkzeit, ensureRoute, erzeugt, flotteFehlt, freeShip, hausGrenze, kriegskasse, persoenlichkeit, pionierBremse, popGrenze, reizung, sollTruppen,
+  stauBetriebe, streng, thinkAI, trotzSparen, waffenBedarf, weideFrei, werkstattUnnoetig,
 } from '../src/ai';
 import type { Brain } from '../src/ai';
 import { atWar, checkDefeat, declareWar, ensurePirates, pirates, setWhiteFlag, spawnUnit, tickAIMilitary, whiteFlag } from '../src/combat';
@@ -1060,6 +1063,85 @@ const zubauen = (g: Game, p: Player, island: number, frei: Set<number>) => {
   declareWar(s3.g, HUMAN, s3.p.id);
   for (let i = 0; i < 24; i++) { s3.g.time += 5; s3.p.money = 20000; tickAIMilitary(s3.g); }
   check('erklärt der Spieler selbst Krieg, bleibt der Krieg bestehen und der Gegner rüstet (Sperre gilt nicht)', atWar(s3.g, s3.p.id, HUMAN) && sollTruppen(s3.g, s3.p) > 0, `${sollTruppen(s3.g, s3.p)}`);
+}
+
+// ---------- 23. KI2f: Kaufleute – zweites Routenschiff, Aufstiegs-Vorschau, strenges Sparen für die Kirche, Vorrang im Krieg ----------
+{
+  const { g, p, k } = aufbau(5, 1);
+  const b = brain(p);
+  b.erw = undefined; b.erwT = 1e9; b.sparen = false;
+  const other = g.islands.find((i) => i.id !== k.island && !i.heimat && i.land > 400 && !g.buildings.some((o) => o.island === i.id))!;
+  const kol = near(g, 'kontor', other.cx, other.cy, p.id, other.id)!;
+  check('Testaufbau: Kolonie', !!kol);
+  b.kol = { [kol.island]: ['stoff', 'alkohol'] };
+  for (const s of g.ships.filter((x) => x.owner === p.id)) setRoute(g, s, null);
+  // zwei freie Handelsschiffe
+  const s0 = g.ships.find((x) => x.owner === p.id)!;
+  const s1: Ship = { id: g.nextId++, type: 'handel_klein', owner: p.id, name: 'Zweites', x: s0.x, y: s0.y, dir: 0, path: [], slots: [0, 1, 2, 3].map(() => ({ g: null, n: 0 })) };
+  if (g.ships.filter((x) => x.owner === p.id && (x.type ?? 'handel_klein').startsWith('handel')).length < 2) g.ships.push(s1);
+  ensureRoute(g, p, b, true);
+  ensureRoute(g, p, b, true);
+  const mitRoute = g.ships.filter((x) => x.owner === p.id && route(g, x)).length;
+  check('KI2f: mit einer Kolonie fahren beide Handelsschiffe die Route (zweites Routenschiff)', mitRoute === 2 && b.route2 !== undefined, `${mitRoute} Schiffe mit Route, zweites ${b.route2}`);
+  check('… für eine Gründung ist das zweite Routenschiff wieder frei', freeShip(g, p, b, true)?.id === b.route2 && !freeShip(g, p, b));
+}
+{
+  // Vorschau der Aufstiege: 10 volle, zufriedene Bürgerhäuser ohne Kirche und Badehaus können nicht aufsteigen – die Nahrung
+  // für ihren Aufstieg sperrt die Aufstiege nicht mehr (vorher immer 3 × 25 Kaufleute, 7,5 t je Minute mehr)
+  const { g, p, k } = aufbau(5, 1);
+  g.popByTier = () => [3000, 0, 0, 0, 0];
+  for (const o of g.buildings.filter((x) => x.owner === p.id && x.type === 'haus')) g.forceRemove(o);
+  const hs = wohnhaeuser(g, p, k, 10, 2, 15);
+  const b = brain(p);
+  b.erw = undefined; b.erwT = 1e9;
+  const cap = g.capOf(p.id, k.island);
+  for (let i = 0; i < 3; i++) {
+    fuellen(g, p, k, { holz: 30, nahrung: Math.min(50, cap * 0.5), stoff: cap, alkohol: cap, gewuerze: cap, tabakwaren: cap });
+    for (const h of hs) { h.happy = 1; h.residents = 15; }
+    p.money = 800;
+    // der Vorrat bleibt gleich (die Nahrung reicht für die heutigen Bewohner)
+    b.essenTrend = { t: g.time, l: g.lagerOf(p.id, k.island)!.nahrung, d: 0 };
+    decide1(g, p); g.time += 3;
+  }
+  check('KI2f: Bürger ohne Kirche und Badehaus sperren die Aufstiege nicht über die Nahrung', b.sperrGrund !== 'bald nahrung', `Sperre ${k.matLock ? 'an' : 'aus'} (${b.sperrGrund ?? '-'})`);
+}
+{
+  // strenges Sparen für die Kirche: nur noch das Ziel – Schaffarm, Weingut, Wirtshaus und Wohnhaus warten; Nahrung nur bei Not
+  const { g, p, k } = aufbau(5, 1);
+  const b = brain(p);
+  b.vorrang = { s: 'kirche', t: g.time }; b.sparziel = 3000; b.sparZweck = 'kirche'; b.sparVor = false; b.sparSeit = g.time - 600;
+  p.money = 500;
+  fuellen(g, p, k, { nahrung: g.capOf(p.id, k.island), holz: 50 });
+  for (const h of g.buildings.filter((o) => o.owner === p.id && o.type === 'haus')) h.short = {};
+  check('Testaufbau: strenges Sparen für die Kirche', streng(g, p));
+  const nein = (['schaffarm', 'weingut', 'wirtshaus', 'haus', 'fischer', 'holzfaeller'] as const).filter((t) => trotzSparen(g, p, t));
+  check('KI2f: beim strengen Sparen für die Kirche kein Betrieb, kein Wohnhaus, keine Nahrung bei vollem Lager', nein.length === 0, nein.join(', '));
+  check('… die Kirche selbst ja', trotzSparen(g, p, 'kirche'));
+  fuellen(g, p, k, { nahrung: 5, holz: 2 });
+  check('… Nahrung und Holz, wenn das Lager fast leer ist', trotzSparen(g, p, 'fischer') && trotzSparen(g, p, 'holzfaeller'));
+}
+{
+  // Vorrang für die Kirche auch im Krieg – mit genug Soldaten (vorher nie im Krieg: die Eroberin baute keine Kirche)
+  const { g, p, k } = aufbau(5, 2);
+  g.popByTier = () => [3000, 0, 0, 0, 0];
+  for (const o of g.buildings.filter((x) => x.owner === p.id && x.type === 'haus')) g.forceRemove(o);
+  const hs = wohnhaeuser(g, p, k, 14, 2, 15);
+  const b = brain(p);
+  b.erw = undefined; b.erwT = 1e9;
+  declareWar(g, HUMAN, p.id);
+  const versuch = () => {
+    for (let i = 0; i < 3; i++) {
+      fuellen(g, p, k, { holz: 30, nahrung: 200, stoff: 200, alkohol: 200, gewuerze: 100, tabakwaren: 100 });
+      for (const h of hs) { h.happy = 1; h.residents = 15; h.short = {}; }
+      p.money = 900;
+      decide1(g, p); g.time += 3;
+    }
+    return b.vorrang?.s;
+  };
+  check('KI2f: im Krieg ohne Soldaten kein Vorrang für die Kirche (erst die Verteidigung)', versuch() === undefined, `${b.vorrang?.s}`);
+  const [ux, uy] = g.center(k);
+  for (let i = 0; i < 10; i++) spawnUnit(g, 'infanterie', p.id, Math.floor(ux) + 3 + (i % 4), Math.floor(uy) + 3 + Math.floor(i / 4));
+  check('… mit genug Soldaten Vorrang für die Kirche, auch im Krieg', versuch() === 'kirche', `${b.vorrang?.s}, Soll ${sollTruppen(g, p)}`);
 }
 
 // ---------- 11. Rechenzeit ----------

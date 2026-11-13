@@ -128,9 +128,6 @@ const SHEEP_R2 = ((BUILDINGS.schaffarm.work ?? 4) + 1) ** 2;
 /** (KI2b) höchstens so viele Häuser im Quadrat ±7 Felder um ein neues Wohnhaus (Pest bricht erst ab 16 im Umkreis aus) */
 const DICHTE = 12;
 /** Material, das das Schiff für ein neues Kontor und die ersten Betriebe mitnimmt */
-/** TEMP (KI2f): Schalter für Versuche – wird vor dem Schluss entfernt */
-const KI2F_ENV = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
-const KI2F: Record<string, boolean> = { e1: KI2F_ENV.KI2F_E1 === '1', e2: KI2F_ENV.KI2F_E2 === '1', e3: KI2F_ENV.KI2F_E3 === '1', e4: KI2F_ENV.KI2F_E4 === '1', e5: KI2F_ENV.KI2F_E5 === '1', e6: KI2F_ENV.KI2F_E6 === '1', e7: KI2F_ENV.KI2F_E7 === '1', e8: KI2F_ENV.KI2F_E8 === '1' };
 const COLONY_LOAD: [GoodId, number][] = [['holz', 30], ['werkzeug', 8], ['stein', 16]];
 const INF = 1 << 29;
 /** Baustoffe: brauchen jeder Bau und jeder Aufstieg (beim Händler schon mit wenig Geld in der Kasse) */
@@ -461,7 +458,7 @@ function foundingShip(g: Game, p: Player): Ship | undefined {
 
 /** Freies Handelsschiff: keine Handelsroute, keine Soldaten an Bord, nicht für die Erweiterung unterwegs.
  *  (KI2f) mitZweit = sonst auch das zweite Routenschiff (es fährt nur, solange keine Gründung ansteht) */
-function freeShip(g: Game, p: Player, b: Brain, mitZweit = false): Ship | undefined {
+export function freeShip(g: Game, p: Player, b: Brain, mitZweit = false): Ship | undefined {
   const ok = (s: Ship) => s.owner === p.id && !(s.guns ?? 0) && (s.type ?? 'handel_klein').startsWith('handel') && !s.troops?.length && s.id !== b.erw?.ship;
   return g.ships.find((s) => ok(s) && !route(g, s)) ?? (mitZweit && b.route2 !== undefined ? g.ships.find((s) => s.id === b.route2 && ok(s)) : undefined);
 }
@@ -1374,7 +1371,11 @@ function decide(g: Game, p: Player, c: City): boolean {
     const eat = c.pop * PER_HEAD;
     // (KI2b) nach der dauerhaften Erzeugung, nicht nach dem Lager: das Lager ist nur ein Puffer (vorher wartete die KI,
     // bis es fast leer war – dann kam neue Nahrung zu spät)
-    if ((c.food < c.pop + c.room + 45 && c.lager.nahrung < c.cap * 0.8) || (c.lager.nahrung < Math.min(3 * eat, c.cap * 0.4) && c.food < (c.pop + c.room) * 1.3 + 45) || (c.lager.nahrung < 8 && c.hungry > 0)) {
+    // (KI2f) … oder es gibt schon Bürger, und die Aufstiege sind gesperrt, weil die Nahrung für die bereitstehenden Häuser nicht
+    // reicht (assess) – sonst blieb die Sperre für immer: Neue Nahrungsbetriebe kamen nur für die heutigen Bewohner, und die
+    // Bürger erreichten die 210 für das Badehaus nie. (Vor den ersten Bürgern nicht: Dann gehen Wirtshaus und Schule vor.)
+    const fuerAufstieg = c.top >= 2 && (p.brain as Brain).sperrGrund === 'bald nahrung' && c.food < c.pop + c.room + 160;
+    if (fuerAufstieg || (c.food < c.pop + c.room + 45 && c.lager.nahrung < c.cap * 0.8) || (c.lager.nahrung < Math.min(3 * eat, c.cap * 0.4) && c.food < (c.pop + c.room) * 1.3 + 45) || (c.lager.nahrung < 8 && c.hungry > 0)) {
       if (placeFood(g, p, c)) return true;
       // kein Platz für Fischer, Jäger oder Schweine: mit einem Marktplatz neue Gründe erschließen – (KI2b) höchstens
       // alle 5 Minuten einer und nur mit etwas Geld (vorher entstanden so 6 Marktplätze in 15 Minuten)
@@ -2071,10 +2072,10 @@ function assess(g: Game, p: Player, c: City) {
     // mit 3 Aufstiegen und dem vollen Verbrauch der neuen Bewohner – auch für Bürger, die ohne Kirche und Badehaus gar
     // nicht aufsteigen können (7,5 t Nahrung je Minute zusätzlich): Die Nahrung reichte so fast nie, und der Schalter
     // sperrte die Aufstiege der Siedler zu Bürgern in den meisten Entscheidungen („Badehaus erst ab 210 Bürgern“ kam nie).
-    const n = KI2F.e8 ? Math.min(3, c.houses.filter((h) => h.tier === t && h.residents >= TIERS[t].maxResidents && h.happy >= 0.85
-      && (TIERS[t].next?.services ?? []).every((sv) => g.coverage.get(h.id)?.has(sv))).length) : 3;
+    const n = Math.min(3, c.houses.filter((h) => h.tier === t && h.residents >= TIERS[t].maxResidents && h.happy >= 0.85
+      && (TIERS[t].next?.services ?? []).every((sv) => g.coverage.get(h.id)?.has(sv))).length);
     if (!n) continue;
-    const mehr = (gd: GoodId) => nx.maxResidents * (nx.consumes[gd] ?? 0) - (KI2F.e8 ? TIERS[t].maxResidents * (TIERS[t].consumes[gd] ?? 0) : 0);
+    const mehr = (gd: GoodId) => nx.maxResidents * (nx.consumes[gd] ?? 0) - TIERS[t].maxResidents * (TIERS[t].consumes[gd] ?? 0);
     for (const gd of nx.core) if (t === 0 || gd === 'nahrung') next.set(gd, (next.get(gd) ?? use[gd] ?? 0) + n * mehr(gd));
     // (KI2b) Alkohol sperrt den Aufstieg der Pioniere erst ab 120 Siedlern (je erreicht; Schule, Werft und Brot sind dann
     // frei): Danach werden nur so viele Siedler, wie Alkohol bekommen – sonst tränken sie jeden Vorrat aus, und für die
@@ -2099,27 +2100,6 @@ function assess(g: Game, p: Player, c: City) {
     const cov = g.coverage.get(h.id);
     if ((TIERS[h.tier].next?.services ?? []).some((sv) => !cov?.has(sv))) continue;
     if (g.upgradeGoods(h).every((r) => r.ok)) { bereit = true; break; }
-  }
-  // (KI2f) Der Schalter gibt die Aufstiege der ganzen Insel frei – auch die aller Pionier- und Siedlerhäuser, die gerade bereit
-  // sind. Steht ein Haus bereit, Bürger (Kaufmann) zu werden, rechnet die KI darum vorher, was alle dann aufsteigenden Häuser
-  // zusätzlich verbrauchen: Reichen eigene Betriebe, Kolonien und der Vorrat (15 Minuten) für Stoffe und Alkohol nicht, bleibt
-  // gesperrt. Vorher stiegen so in 15 Minuten 26 Pionierhäuser zu Siedlern auf, weil ein einziges Siedlerhaus Bürger werden
-  // sollte – danach fehlten 14 t Stoffe und 13 t Alkohol je Minute, die Steuern fielen auf die Hälfte, und die Stadt kam nie
-  // wieder auf die Beine.
-  if (bereit && KI2F.e3) {
-    const PRUEF: GoodId[] = KI2F.e4 ? ['stoff', 'alkohol', 'gewuerze', 'tabakwaren'] : ['stoff', 'alkohol'];
-    const extra: Partial<Record<GoodId, number>> = {};
-    for (const h of c.houses) {
-      if (h.tier >= lim || h.residents < TIERS[h.tier].maxResidents || h.happy < 0.85) continue;
-      const cov = g.coverage.get(h.id);
-      if ((TIERS[h.tier].next?.services ?? []).some((sv) => !cov?.has(sv)) || !g.upgradeGoods(h).every((r) => r.ok)) continue;
-      const nx = TIERS[h.tier + 1];
-      for (const gd of PRUEF) extra[gd] = (extra[gd] ?? 0) + nx.maxResidents * (nx.consumes[gd] ?? 0) - h.residents * (TIERS[h.tier].consumes[gd] ?? 0);
-    }
-    for (const gd of PRUEF) {
-      const lack = (use[gd] ?? 0) + (extra[gd] ?? 0) - (c.out[gd] ?? 0) - (kol[gd] ?? 0);
-      if (lack > 0.3 && c.lager[gd] < lack * 15) bereit = false;
-    }
   }
   let short = false, knapp = false, grund: string | undefined;
   for (const [gd, soon] of next) {
@@ -2548,9 +2528,10 @@ function vorrang(g: Game, p: Player, c: City): BuildingId | undefined {
   const b = p.brain as Brain;
   const ende = () => { if (b.vorrang) b.vorrang = undefined; return undefined; };
   if (kiGrenzen(g).stufe < 3 || c.top < 2 || c.hungry >= 2 || p.warnAt !== undefined || aiPop(g, p.id) >= popGrenze(g)
-    || (KI2F.e2 ? atWar(g, p.id, HUMAN) && zuWenigSoldaten(g, p) : atWar(g, p.id, HUMAN)
-    // die Eroberin baut zuerst ihr Kriegsschiff und ihre Söldner (kriegskasse)
-    || kriegskasse(g, p))) return ende();
+    // (KI2f) im Krieg nur, solange die halbe Soll-Zahl an Soldaten fehlt; Werft und Kriegsschiff (die Kriegskasse der Eroberin)
+    // warten bis nach Kirche und Badehaus. Vorher hatte die Eroberin nie Vorrang – sie führt ab etwa Minute 60 Krieg und spart
+    // für ihr Kriegsschiff –, und 15 bis 22 fertige Bürgerhäuser warteten bis zum Ende auf die Kirche.
+    || (atWar(g, p.id, HUMAN) && zuWenigSoldaten(g, p))) return ende();
   if (g.time < (b.vorrangPause ?? 0)) return ende();
   for (const s of TIERS[2].next?.services ?? []) {
     if (!allowed(g, p, s) || wartenAuf(g, c, 2, s).all.length < VORRANG_HAEUSER) continue;
@@ -2560,7 +2541,7 @@ function vorrang(g: Game, p: Player, c: City): BuildingId | undefined {
     if (b.vorrang?.s !== s) b.vorrang = { s, t: g.time };
     // (KI2f) ist schon die Hälfte des Geldes beisammen, einmal 10 Minuten Verlängerung (vorher verfiel der Vorrang oft kurz vor
     // dem Ziel, und in der Pause ging das Geld wieder in andere Bauten)
-    if (KI2F.e6 && g.time - b.vorrang.t > VORRANG_MAX && !b.vorrang.verl && p.money >= (b.sparziel ?? 0) * 0.5) { b.vorrang.t += 600; b.vorrang.verl = true; }
+    if (g.time - b.vorrang.t > VORRANG_MAX && !b.vorrang.verl && p.money >= (b.sparziel ?? 0) * 0.5) { b.vorrang.t += 600; b.vorrang.verl = true; }
     if (g.time - b.vorrang.t > VORRANG_MAX) { b.vorrangPause = g.time + 600; return ende(); }
     return s;
   }
@@ -2579,7 +2560,7 @@ function kosten(c: City, cost: Cost): number {
  *  steigt kein Pionier auf), Nahrung, Holz und Stoffe (ohne sie hungern oder verarmen die Bewohner), im Krieg Burg und
  *  Türme. (KI2d) Dazu Wirtshaus und Schule (ohne sie wird kein Siedler Bürger – vorher warteten nach 90 Minuten 30 bis
  *  50 Siedlerhäuser nur darauf) und den Steinbruch (ohne Unterhalt; Steine am Kontor kosten 42 Taler je Tonne) */
-function trotzSparen(g: Game, p: Player, type: BuildingId): boolean {
+export function trotzSparen(g: Game, p: Player, type: BuildingId): boolean {
   if (stauBau && type === 'markt') return true;
   const d = BUILDINGS[type];
   const out = d.prod?.output;
@@ -2588,7 +2569,7 @@ function trotzSparen(g: Game, p: Player, type: BuildingId): boolean {
   // Webereien (jede mit Werkzeug für 126 Taler je Tonne am Kontor): Bei einem Gegner mit 25 fertigen Bürgerhäusern gingen
   // so in 25 Minuten über 10 000 Taler in Betriebe und Werkzeug, und die Kirche (2 700 Taler) kam nie zustande.
   const bv = p.brain as Brain;
-  if (KI2F.e7 && bv.vorrang && bv.sparZweck === 'kirche' && streng(g, p)) {
+  if (bv.vorrang && bv.sparZweck === 'kirche' && streng(g, p)) {
     if (type === 'kirche' || type === 'badehaus') return true;
     const l = g.lagerOf(p.id, bv.island), cap = g.capOf(p.id, bv.island);
     if (out === 'nahrung' || out === 'schweine' || out === 'getreide' || out === 'mehl') return hungerHeimat(g, p) || (l?.nahrung ?? 0) < cap * 0.25;
@@ -2642,7 +2623,6 @@ function mustArm(g: Game, p: Player, c: City): boolean {
  * solange sie kein Kriegsschiff mit mindestens 4 Kanonen hat. Die Eroberin hält auch im Frieden ab Minute 45 eines,
  * sobald sie eine Werft hat. Nur das Wachsen ruht – Nahrung, Stoffe, Wohnhäuser und Ketten laufen weiter.
  */
-export const kiVersuch = KI2F;
 export function kriegskasse(g: Game, p: Player): boolean {
   const danger = atWar(g, p.id, HUMAN) || p.warnAt !== undefined;
   const per = persoenlichkeit(p);
@@ -2767,7 +2747,7 @@ function tradeOrders(g: Game, p: Player, c: City, home: boolean) {
   // (KI2c) Waren für den nächsten Aufstieg und die Bürger (Gewürze, Tabakwaren, Kakao) ebenso, sobald es Siedler gibt –
   // bis eine Kolonie sie liefert (vorher nur mit Reserve + 2 000 Talern in der Kasse – die Siedler blieben Siedler)
   // (KI2f) Kakao erst, wenn Kirche und Badehaus ein Bürgerhaus erreichen (vorher ist er nur Vorrat, den niemand braucht)
-  const kakaoJetzt = !KI2F.e5 || c.top >= 3 || c.houses.some((h) => h.tier === 2 && g.coverage.get(h.id)?.has('kirche') && g.coverage.get(h.id)?.has('badehaus'));
+  const kakaoJetzt = c.top >= 3 || c.houses.some((h) => h.tier === 2 && g.coverage.get(h.id)?.has('kirche') && g.coverage.get(h.id)?.has('badehaus'));
   if (home && c.top >= 1 && !b.sparen && !b.werftSparen) for (const gd of LUXUS) if ((mg[gd] ?? 0) > 0.3 && (gd !== 'kakao' || kakaoJetzt)) want(gd, (mg[gd] ?? 0) * 4 + 4);
   // (KI2d) Wohnen schon Bürger (Kaufleute) dort, verbrauchen sie Gewürze und Tabakwaren (Kakao) laufend: die gibt es auch
   // während die KI spart – ein Bürgerhaus zahlt etwa 39 Taler Steuern je Minute, seine Gewürze kosten beim Händler etwa
@@ -3044,7 +3024,7 @@ function homeTop(g: Game, p: Player, b: Brain): number {
 }
 
 /** Handelsroute: ein Schiff holt die Waren der Kolonien heim (bis zu 3 Kolonien und die Heimat) */
-function ensureRoute(g: Game, p: Player, b: Brain, now = false) {
+export function ensureRoute(g: Game, p: Player, b: Brain, now = false) {
   if (!now && g.time < (b.wait?.route ?? 0)) return;
   (b.wait ??= {}).route = g.time + 20;
   const home = g.kontor(p.id, b.island);
@@ -3062,15 +3042,15 @@ function ensureRoute(g: Game, p: Player, b: Brain, now = false) {
   // mehreren Kolonien teilen sich die Schiffe die Kolonien, sonst fahren beide dieselbe Route. Ein Schiff hat 4 Laderäume:
   // Mit 2 Kolonien und 6 Waren blieb für die Waren der zweiten Kolonie oft nur ein Laderaum (Kakao und Gewürze lagen dort
   // voll im Lager), und die Heimat wartete auf Alkohol und Tabakwaren.
-  if (KI2F.e1) zweiteRoute(g, p, b, home, kols);
-  const teil = (list: Building[], i: number) => (KI2F.e1 && b.route2 !== undefined && list.length >= 2 ? list.filter((_, j) => j % 2 === i) : list);
+  zweiteRoute(g, p, b, home, kols);
+  const teil = (list: Building[], i: number) => (b.route2 !== undefined && list.length >= 2 ? list.filter((_, j) => j % 2 === i) : list);
   const mk = (list: Building[]): RouteStop[] => {
     const set = new Set<GoodId>();
     const st: RouteStop[] = list.map((k) => { const goods = b.kol![k.island]; for (const gd of goods) set.add(gd); return { kontor: k.id, laden: Object.fromEntries(goods.map((gd) => [gd, 50])), entladen: {} }; });
     st.push({ kontor: home.id, laden: {}, entladen: Object.fromEntries([...set].map((gd) => [gd, 100])) });
     return st;
   };
-  if (KI2F.e1 && b.route2 !== undefined) { stops.length = 0; stops.push(...mk(teil(kols, 0))); }
+  if (b.route2 !== undefined) { stops.length = 0; stops.push(...mk(teil(kols, 0))); }
   let ship = g.ships.find((s) => s.owner === p.id && route(g, s) && s.id !== b.route2);
   const r = ship ? route(g, ship) : null;
   if (ship && r && JSON.stringify(r.stops) === JSON.stringify(stops)) {

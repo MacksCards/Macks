@@ -9,7 +9,7 @@ import { ignite } from './events';
 import { Building, Check, Game, HUMAN, MsgAt, Player, Ship, ShotKind, Unit } from './game';
 import { findLandPath } from './path';
 import { T, rng } from './world';
-import { flotteFehlt, hasKontorCargo, kiVersuch, persoenlichkeit, reizung, sollTruppen } from './ai';
+import { flotteFehlt, hasKontorCargo, persoenlichkeit, reizung, sollTruppen } from './ai';
 import type { Brain } from './ai';
 import { kiGrenzen } from './schwierigkeit';
 import { dockAt, route, setRoute, sofort } from './trade';
@@ -1351,7 +1351,8 @@ function recruit(g: Game, p: Player, mine: Unit[], plus: number) {
   if (p.money < floor) return;
   const training = burgs.reduce((n, b) => n + (b.train?.length ?? 0), 0);
   if (mine.length + training >= soll) return;
-  if (kiVersuch.e2 && (p.brain as Brain).vorrang && p.warnAt === undefined && mine.length + training >= Math.min(8, soll * 0.5)) return;
+  // (KI2f) spart der Gegner mit Vorrang für Kirche oder Badehaus und hat er die halbe Soll-Zahl, bildet er keine weiteren aus
+  if ((p.brain as Brain).vorrang && p.warnAt === undefined && mine.length + training >= Math.min(8, soll * 0.5)) return;
   const guns = mine.filter((u) => u.type === 'kanonier').length + burgs.reduce((n, b) => n + (b.train?.filter((j) => j.type === 'kanonier').length ?? 0), 0);
   const order: UnitType[] = [];
   if (guns < soll / 4) order.push('kanonier');
@@ -1386,7 +1387,7 @@ function mercenary(g: Game, p: Player, have: number, soll: number, plus: number)
   // (KI2c) im Krieg: ist die erste Hälfte der Söldner da (höchstens 8), kommen erst Werft und ein bewaffnetes Kriegsschiff
   if (war && have >= Math.min(8, soll * 0.5) && flotteFehlt(g, p, true)) return;
   // (KI2f) spart der Gegner mit Vorrang für Kirche oder Badehaus und hat er die halbe Soll-Zahl, keine weiteren Söldner
-  if (kiVersuch.e2 && b.vorrang && p.warnAt === undefined && have >= Math.min(8, soll * 0.5)) return;
+  if (b.vorrang && p.warnAt === undefined && have >= Math.min(8, soll * 0.5)) return;
   const cost = soeldnerPreis();
   // (KI2c) im Krieg und nach einer Vorwarnung genügt ein Polster von 150 Talern (vorher 400 ab dem zweiten Söldner –
   // die Gegner haben meist nur 200 bis 900 Taler, und die Eroberin blieb im Krieg bei einem Soldaten)
