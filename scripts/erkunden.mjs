@@ -192,6 +192,44 @@ for (const [w, h] of [[852, 393], [667, 375]]) {
   check(`${w}: „Hinschauen“ zeigt die Inselkarte unten`, hin);
   await page.waitForTimeout(1200);
   await page.screenshot({ path: `${pre}-${w}-hinschauen.png` });
+  // 6) Pfeil „Unerkundet“ gegen das gewählte Schiff (mehrere Welten, Ablauf wie im Spiel): neues Spiel, Schiff wählen,
+  //    zur Heimatküste schicken, bis die Inselkarte kommt. Solange sie offen ist, kein Pfeil; danach schneidet das
+  //    Pfeil-Rechteck (mit Beschriftung) nie den Bildschirmbereich des Schiffs (Ring und Auswahl-Dreieck).
+  for (const seed of [11, 202, 3003, 40004, 505, 6066]) {
+    const res = await page.evaluate(async (seed) => {
+      const G = window.__game(); const g = G.constructor.create(seed, 3); const ui = window.__ui, v = window.__view;
+      ui.onNewGame(g); ui.closeModal?.(); ui.paused = true;
+      const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const ship = g.myShips()[0];
+      ui.selectShip(ship);
+      const c = g.homeCoast();
+      g.moveShip(ship, c[0] + 0.5, c[1] + 0.5);
+      let karte = false;
+      for (let i = 0; i < 2400 && !karte; i++) {
+        g.tick(0.25);
+        if (i % 4 === 0) { ui.updateHud(); karte = !document.getElementById('inselkarte').classList.contains('hidden'); }
+      }
+      ui.keepLeft(ship.x, ship.y);
+      v.rig.tx = v.rig.tx; v.updateCamera();
+      for (let i = 0; i < 6; i++) await frame();
+      const rect = (id) => { const e = document.getElementById(id); if (!e || e.classList.contains('hidden')) return null; const b = e.getBoundingClientRect(); return { l: b.left - 22, r: b.right + 22, t: b.top, b: b.bottom + 18 }; };
+      const shipRect = () => {
+        const sh = v.ships.shown.find((x) => x.s.id === ship.id); if (!sh) return null;
+        const rc = v.renderer.domElement.getBoundingClientRect(), V3 = v.camera.position.constructor;
+        const sc = (y) => { const p = new V3(sh.x, y, sh.z).project(v.camera); return { x: rc.left + (p.x + 1) / 2 * rc.width, y: rc.top + (1 - p.y) / 2 * rc.height }; };
+        const a = sc(0.3), b = sc(sh.top);
+        return { l: Math.min(a.x, b.x) - 32, r: Math.max(a.x, b.x) + 32, t: Math.min(a.y, b.y) - 44, b: Math.max(a.y, b.y) + 28 };
+      };
+      const lap = (a, b) => !!a && !!b && a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
+      const offen = { karte, pfeil: rect('exploreArrow') };
+      ui.inselkarte.hide();
+      for (let i = 0; i < 20; i++) await frame();
+      const pf = rect('exploreArrow'), sr = shipRect();
+      return { seed, karte, pfeilBeiKarte: !!offen.pfeil, ueberlapp: lap(pf, sr), pfeil: !!pf, schiff: !!sr };
+    }, seed);
+    check(`${w}: Welt ${seed}: kein Pfeil bei offener Inselkarte, danach nie über dem gewählten Schiff`, res.karte && !res.pfeilBeiKarte && !res.ueberlapp, JSON.stringify(res));
+    await page.screenshot({ path: `${pre}-${w}-pfeil-${seed}.png` });
+  }
   await ctx.close();
 }
 console.log(errs.length ? 'FEHLER: ' + errs.slice(0, 5).join(' | ') : 'FEHLER: keine');
