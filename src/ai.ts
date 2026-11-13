@@ -128,6 +128,9 @@ const SHEEP_R2 = ((BUILDINGS.schaffarm.work ?? 4) + 1) ** 2;
 /** (KI2b) höchstens so viele Häuser im Quadrat ±7 Felder um ein neues Wohnhaus (Pest bricht erst ab 16 im Umkreis aus) */
 const DICHTE = 12;
 /** Material, das das Schiff für ein neues Kontor und die ersten Betriebe mitnimmt */
+/** TEMP (KI2f): Schalter für Versuche – wird vor dem Schluss entfernt */
+const KI2F_ENV = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
+const KI2F: Record<string, boolean> = { e1: KI2F_ENV.KI2F_E1 === '1', e2: KI2F_ENV.KI2F_E2 === '1', e3: KI2F_ENV.KI2F_E3 === '1', e4: KI2F_ENV.KI2F_E4 === '1', e5: KI2F_ENV.KI2F_E5 === '1', e6: KI2F_ENV.KI2F_E6 === '1' };
 const COLONY_LOAD: [GoodId, number][] = [['holz', 30], ['werkzeug', 8], ['stein', 16]];
 const INF = 1 << 29;
 /** Baustoffe: brauchen jeder Bau und jeder Aufstieg (beim Händler schon mit wenig Geld in der Kasse) */
@@ -299,6 +302,8 @@ export interface Brain extends AIState {
   ohneKontorT?: number;
   /** (KI2e) Routenschiff ohne Seeweg (die Wegsuche der Route reicht nicht so weit): die KI lenkt es in Etappen zum nächsten Halt */
   routeFahrt?: { ship: number; route: [number, number][] };
+  /** (KI2f) zweites Handelsschiff auf einer Kolonie-Route (Nummer des Schiffs); gibt es für eine Gründung wieder frei */
+  route2?: number;
   /** (KI2b) Nahrung im Lager der Heimat: letzte Messung (Spielzeit t, Menge l) und geglättete Änderung je Minute (d) */
   essenTrend?: { t: number; l: number; d: number };
 }
@@ -452,10 +457,11 @@ function foundingShip(g: Game, p: Player): Ship | undefined {
   return g.ships.find((s) => s.owner === p.id && hasKontorCargo(g, s));
 }
 
-/** Freies Handelsschiff: keine Handelsroute, keine Soldaten an Bord, nicht für die Erweiterung unterwegs */
-function freeShip(g: Game, p: Player, b: Brain): Ship | undefined {
-  return g.ships.find((s) => s.owner === p.id && !(s.guns ?? 0) && (s.type ?? 'handel_klein').startsWith('handel')
-    && !route(g, s) && !s.troops?.length && s.id !== b.erw?.ship);
+/** Freies Handelsschiff: keine Handelsroute, keine Soldaten an Bord, nicht für die Erweiterung unterwegs.
+ *  (KI2f) mitZweit = sonst auch das zweite Routenschiff (es fährt nur, solange keine Gründung ansteht) */
+function freeShip(g: Game, p: Player, b: Brain, mitZweit = false): Ship | undefined {
+  const ok = (s: Ship) => s.owner === p.id && !(s.guns ?? 0) && (s.type ?? 'handel_klein').startsWith('handel') && !s.troops?.length && s.id !== b.erw?.ship;
+  return g.ships.find((s) => ok(s) && !route(g, s)) ?? (mitZweit && b.route2 !== undefined ? g.ships.find((s) => s.id === b.route2 && ok(s)) : undefined);
 }
 
 /** Losfahren: grobe Route übers Meer bis zum Ankerplatz, erste Etappe genau planen. null = geht nicht */
@@ -2508,9 +2514,10 @@ const VORRANG_MAX = 900;
 function vorrang(g: Game, p: Player, c: City): BuildingId | undefined {
   const b = p.brain as Brain;
   const ende = () => { if (b.vorrang) b.vorrang = undefined; return undefined; };
-  if (kiGrenzen(g).stufe < 3 || c.top < 2 || c.hungry >= 2 || atWar(g, p.id, HUMAN) || p.warnAt !== undefined || aiPop(g, p.id) >= popGrenze(g)
+  if (kiGrenzen(g).stufe < 3 || c.top < 2 || c.hungry >= 2 || p.warnAt !== undefined || aiPop(g, p.id) >= popGrenze(g)
+    || (KI2F.e2 ? atWar(g, p.id, HUMAN) && zuWenigSoldaten(g, p) : atWar(g, p.id, HUMAN)
     // die Eroberin baut zuerst ihr Kriegsschiff und ihre Söldner (kriegskasse)
-    || kriegskasse(g, p)) return ende();
+    || kriegskasse(g, p))) return ende();
   if (g.time < (b.vorrangPause ?? 0)) return ende();
   for (const s of TIERS[2].next?.services ?? []) {
     if (!allowed(g, p, s) || wartenAuf(g, c, 2, s).all.length < VORRANG_HAEUSER) continue;
@@ -2587,6 +2594,7 @@ function mustArm(g: Game, p: Player, c: City): boolean {
  * solange sie kein Kriegsschiff mit mindestens 4 Kanonen hat. Die Eroberin hält auch im Frieden ab Minute 45 eines,
  * sobald sie eine Werft hat. Nur das Wachsen ruht – Nahrung, Stoffe, Wohnhäuser und Ketten laufen weiter.
  */
+export const kiVersuch = KI2F;
 export function kriegskasse(g: Game, p: Player): boolean {
   const danger = atWar(g, p.id, HUMAN) || p.warnAt !== undefined;
   const per = persoenlichkeit(p);
@@ -2603,6 +2611,14 @@ export function kriegskasse(g: Game, p: Player): boolean {
     if (units < Math.min(8, sollTruppen(g, p) * 0.5)) return true;
   }
   return flotteFehlt(g, p, danger);
+}
+
+/** (KI2f) Im Krieg: weniger Soldaten (samt denen in Ausbildung) als die Hälfte der Soll-Zahl, höchstens 8? */
+export function zuWenigSoldaten(g: Game, p: Player): boolean {
+  let units = 0;
+  for (const u of g.units) if (u.owner === p.id) units++;
+  for (const o of g.buildings) if (o.owner === p.id) units += o.train?.length ?? 0;
+  return units < Math.min(8, sollTruppen(g, p) * 0.5);
 }
 
 /** (KI2c) Fehlt dem Gegner noch die Werft (sobald er eine bauen darf) oder ein Kriegsschiff mit mindestens 4 Kanonen?
@@ -2815,11 +2831,13 @@ function maybeExpand(g: Game, p: Player, b: Brain, c: City) {
   if (!goods.length) goods = ['kakao', 'gewuerze', 'tabakwaren', 'alkohol', 'gold'];
   // erst sparen (Wachsen ruht, nur Nötiges wird gebaut), dann aufbrechen – aber nie, solange Häuser hungern
   b.sparBis = dringend ? EXPAND_MONEY_DRINGEND : EXPAND_MONEY;
-  if (p.money < b.sparBis) { b.sparen = konkret && c.hungry < 2 && !!freeShip(g, p, b); return; }
-  const ship = freeShip(g, p, b);
+  if (p.money < b.sparBis) { b.sparen = konkret && c.hungry < 2 && !!freeShip(g, p, b, true); return; }
+  const ship = freeShip(g, p, b, true);
   if (!ship) { b.erwT = g.time + 60; return; }
   const isl = chooseColony(g, p, c, goods);
   if (isl < 0) { b.erwT = g.time + 300; return; }
+  // (KI2f) das zweite Routenschiff wird für die Gründung gebraucht: Route aufheben (es lädt am Heimatkontor zuerst aus)
+  if (ship.id === b.route2) { setRoute(g, ship, null); b.route2 = undefined; }
   b.erw = { step: 'laden', ship: ship.id, island: isl, goods: goods.filter((gd) => canMake(g, p, gd, isl, false)).slice(0, 4), t: 0 };
 }
 
@@ -2855,6 +2873,8 @@ function expand(g: Game, p: Player, b: Brain) {
       }
       const l = g.lagerOf(p.id, home.island);
       if (!l) { stop(120); return; }
+      // (KI2f) Waren von der Route (zweites Routenschiff) zuerst ins Heimatlager
+      if (s.slots.some((x) => x.g && !COLONY_LOAD.some(([gd]) => gd === x.g))) g.unloadAll(s);
       for (const [gd, n] of COLONY_LOAD) {
         const lack = Math.ceil(n - g.shipCargo(s, gd) - l[gd]);
         const pr = PRICES[gd]?.kaufen ?? 0;
@@ -2988,7 +3008,20 @@ function ensureRoute(g: Game, p: Player, b: Brain, now = false) {
     return { kontor: k.id, laden: Object.fromEntries(goods.map((gd) => [gd, 50])), entladen: {} };
   });
   stops.push({ kontor: home.id, laden: {}, entladen: Object.fromEntries([...all].map((gd) => [gd, 100])) });
-  let ship = g.ships.find((s) => s.owner === p.id && route(g, s));
+  // (KI2f) zweites Handelsschiff: Gibt es eines, das gerade nichts zu tun hat (keine Gründung steht an), fährt es mit – bei
+  // mehreren Kolonien teilen sich die Schiffe die Kolonien, sonst fahren beide dieselbe Route. Ein Schiff hat 4 Laderäume:
+  // Mit 2 Kolonien und 6 Waren blieb für die Waren der zweiten Kolonie oft nur ein Laderaum (Kakao und Gewürze lagen dort
+  // voll im Lager), und die Heimat wartete auf Alkohol und Tabakwaren.
+  if (KI2F.e1) zweiteRoute(g, p, b, home, kols);
+  const teil = (list: Building[], i: number) => (KI2F.e1 && b.route2 !== undefined && list.length >= 2 ? list.filter((_, j) => j % 2 === i) : list);
+  const mk = (list: Building[]): RouteStop[] => {
+    const set = new Set<GoodId>();
+    const st: RouteStop[] = list.map((k) => { const goods = b.kol![k.island]; for (const gd of goods) set.add(gd); return { kontor: k.id, laden: Object.fromEntries(goods.map((gd) => [gd, 50])), entladen: {} }; });
+    st.push({ kontor: home.id, laden: {}, entladen: Object.fromEntries([...set].map((gd) => [gd, 100])) });
+    return st;
+  };
+  if (KI2F.e1 && b.route2 !== undefined) { stops.length = 0; stops.push(...mk(teil(kols, 0))); }
+  let ship = g.ships.find((s) => s.owner === p.id && route(g, s) && s.id !== b.route2);
   const r = ship ? route(g, ship) : null;
   if (ship && r && JSON.stringify(r.stops) === JSON.stringify(stops)) {
     // (KI2e) „Kein Seeweg“: Die Wegsuche der Route reicht für weite Fahrten nicht – die KI lenkt das Schiff in Etappen über die
@@ -3013,6 +3046,28 @@ function ensureRoute(g: Game, p: Player, b: Brain, now = false) {
   if (!ship) return;
   setRoute(g, ship, { stops, on: false, next: 0 });
   startRoute(g, ship);
+}
+
+/** (KI2f) Zweites Routenschiff einsetzen oder seine Route nachführen (siehe ensureRoute) */
+function zweiteRoute(g: Game, p: Player, b: Brain, home: Building, kols: Building[]) {
+  let s2 = b.route2 !== undefined ? g.ships.find((s) => s.id === b.route2 && s.owner === p.id) : undefined;
+  if (s2 && (s2.troops?.length || s2.id === b.erw?.ship)) s2 = undefined;
+  if (!s2) {
+    b.route2 = undefined;
+    // nur ohne anstehende Gründung (dafür bleibt ein freies Schiff) und erst, wenn das erste Schiff schon fährt
+    if (b.erw || b.sparen || !g.ships.some((s) => s.owner === p.id && route(g, s))) return;
+    s2 = freeShip(g, p, b);
+    if (!s2) return;
+    b.route2 = s2.id;
+  }
+  const list = kols.length >= 2 ? kols.filter((_, j) => j % 2 === 1) : kols;
+  const set = new Set<GoodId>();
+  const stops: RouteStop[] = list.map((k) => { const goods = b.kol![k.island]; for (const gd of goods) set.add(gd); return { kontor: k.id, laden: Object.fromEntries(goods.map((gd) => [gd, 50])), entladen: {} }; });
+  stops.push({ kontor: home.id, laden: {}, entladen: Object.fromEntries([...set].map((gd) => [gd, 100])) });
+  const r = route(g, s2);
+  if (r && JSON.stringify(r.stops) === JSON.stringify(stops)) { if (!r.on) startRoute(g, s2); return; }
+  setRoute(g, s2, { stops, on: false, next: 0 });
+  startRoute(g, s2);
 }
 
 // ---------- Anlass für Krieg ----------

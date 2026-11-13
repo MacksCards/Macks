@@ -50,6 +50,7 @@ import { Game, HUMAN, Player } from '../src/game';
 import { denkzeit, persoenlichkeit, popGrenze, thinkAI } from '../src/ai';
 import type { Brain } from '../src/ai';
 import { declareWar, tickAIMilitary } from '../src/combat';
+import { ledger } from '../src/stats';
 import { T, rng } from '../src/world';
 import type { Schwierigkeit } from '../src/game';
 
@@ -270,6 +271,22 @@ function hindernis(g: Game, p: Player): { grund: string; text: string } | undefi
   return { grund, text };
 }
 const hindernisse = new Map<number, Map<string, number>>(); // Zeitpunkt → Grund → Zahl der Gegner
+/** (KI2f) Kassenbuch der letzten 30 Minuten je Zeitpunkt, über alle Gegner summiert (Taler je Minute und Gegner) */
+const kasse = new Map<number, { n: number; v: Record<string, number> }>();
+/** (KI2f) Zustand der Betriebe je Zeitpunkt über alle Gegner (Art:Zustand → Zahl) */
+const zustand = new Map<number, Map<string, number>>();
+function kassenbuch(g: Game, p: Player, m: number) {
+  const rows = ledger(g, p.id).slice(-30);
+  if (!rows.length) return;
+  const k = kasse.get(m) ?? { n: 0, v: {} };
+  kasse.set(m, k);
+  k.n++;
+  const add = (key: string, v: number) => { k.v[key] = (k.v[key] ?? 0) + v / rows.length; };
+  for (const r of rows) {
+    add('Steuern', r.steuern.reduce((a, x) => a + x, 0)); add('Betriebe', r.betriebe); add('Dienste', r.dienste); add('Militär', r.militaer);
+    add('Handel ein', r.handelEin); add('Handel aus', r.handelAus); add('Bauen/Sonst', r.sonstiges);
+  }
+}
 
 // ---------- 1. Anfangsstoß: Start jeder Welt mehrmals, je Denkschritt die kürzeste Zeit ----------
 const startMax: number[] = [];
@@ -402,6 +419,12 @@ for (let w = 0; w < WORLDS; w++) {
       for (const p of world.ais) {
         const r = snapshot(world.g, w, p);
         rows.get(MARKS[mark])!.push(r);
+        if (HINDERNIS && MARKS[mark] >= 60) {
+          kassenbuch(world.g, p, MARKS[mark]);
+          const z = zustand.get(MARKS[mark]) ?? new Map<string, number>();
+          zustand.set(MARKS[mark], z);
+          for (const b of world.g.buildings) if (b.owner === p.id && BUILDINGS[b.type].prod) { const key = `${b.type}:${b.status}`; z.set(key, (z.get(key) ?? 0) + 1); z.set(`*:${b.status}`, (z.get(`*:${b.status}`) ?? 0) + 1); }
+        }
         if (HINDERNIS && MARKS[mark] >= 90) {
           const h = hindernis(world.g, p);
           if (h) {
@@ -530,6 +553,9 @@ if (HINDERNIS) {
     const kauf = rows.get(m)!.filter((x) => x.stufen.slice(3).some((v) => v > 0)).length;
     console.log(`  nach ${m} min: mit Kaufleuten ${kauf}, betroffen ${n} – ${[...h].sort((a, b) => b[1] - a[1]).map(([a, v]) => `${a}: ${v}`).join(' · ') || '-'}`);
   }
+  console.log('Kassenbuch der Gegner (Mittel der letzten 30 Minuten, Taler je Minute und Gegner):');
+  for (const [m, z] of zustand) console.log(`  Betriebe nach ${m} min: ${[...z].filter(([k]) => k.startsWith('*')).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k.slice(2)} ${v}`).join(' · ')} | nicht ok: ${[...z].filter(([k]) => !k.startsWith('*') && !k.endsWith(':ok')).sort((a, b) => b[1] - a[1]).slice(0, 14).map(([k, v]) => `${k} ${v}`).join(' · ')}`);
+  for (const [m, k] of kasse) console.log(`  bis ${m} min: ${Object.entries(k.v).map(([a, v]) => `${a} ${de(v / k.n)}`).join(' · ')} · Summe ${de(Object.values(k.v).reduce((a, v) => a + v, 0) / k.n)}`);
 }
 const zielZ: [string, boolean][] = [];
 const aiAvg = avg(aiMs), aiMax = q(aiMs, 1);
