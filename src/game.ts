@@ -1280,10 +1280,14 @@ export class Game {
     const pass = seaPass(this.isWater, fog);
     const gk = this.idx(gx, gy);
     let path: [number, number][] | null = null;
-    if (pass(gk)) path = findSeaPath(N, this.isWater, sx, sy, gx, gy, seaNodes(N), fog);
+    // ohne Nebel (Computergegner, Händler, Piraten): liegt das Ziel in einem anderen Gewässer (Binnensee), gar
+    // nicht erst suchen – die Suche liefe sonst über das ganze Meer, bevor sie aufgibt
+    const lab = fog ? null : this.seaLabel();
+    const same = (x: number, y: number) => !lab || lab[this.idx(x, y)] === lab[this.idx(sx, sy)];
+    if (pass(gk)) { if (same(gx, gy)) path = findSeaPath(N, this.isWater, sx, sy, gx, gy, seaNodes(N), fog); }
     else {
       const stop = this.lineToCoast(s.x, s.y, tx, ty, this.islandOf[gk], pass);
-      if (stop && (stop[0] !== sx || stop[1] !== sy)) path = findSeaPath(N, this.isWater, sx, sy, stop[0], stop[1], seaNodes(N), fog);
+      if (stop && (stop[0] !== sx || stop[1] !== sy) && same(stop[0], stop[1])) path = findSeaPath(N, this.isWater, sx, sy, stop[0], stop[1], seaNodes(N), fog);
     }
     path ??= seaReach(N, this.isWater, sx, sy, tx, ty, { seen: fog, w: 0.5 });
     if (!path) { s.goal = undefined; return false; }
@@ -1294,6 +1298,28 @@ export class Game {
     if (fog && !fog[gk] && path.length) this.fogRun.set(s.id, { budget: this.pathLength(s, path) + 6, run: 0 });
     else this.fogRun.delete(s.id);
     return true;
+  }
+
+  /** Nummer des Gewässers je Feld (4er-Nachbarschaft; -1 = Land). Wasser und Land ändern sich nie: einmal je Spiel. */
+  private seaLab: Int32Array | null = null;
+  private seaLabel(): Int32Array {
+    const N = this.size, NN = N * N;
+    if (this.seaLab && this.seaLab.length === NN) return this.seaLab;
+    const lab = new Int32Array(NN).fill(-1), q = new Int32Array(NN);
+    let n = 0;
+    for (let k0 = 0; k0 < NN; k0++) {
+      if (lab[k0] >= 0 || this.tiles[k0] !== T.Wasser) continue;
+      let qn = 0; q[qn++] = k0; lab[k0] = n;
+      for (let h = 0; h < qn; h++) {
+        const k = q[h], x = k % N;
+        if (x + 1 < N && lab[k + 1] < 0 && this.tiles[k + 1] === T.Wasser) { lab[k + 1] = n; q[qn++] = k + 1; }
+        if (x > 0 && lab[k - 1] < 0 && this.tiles[k - 1] === T.Wasser) { lab[k - 1] = n; q[qn++] = k - 1; }
+        if (k + N < NN && lab[k + N] < 0 && this.tiles[k + N] === T.Wasser) { lab[k + N] = n; q[qn++] = k + N; }
+        if (k - N >= 0 && lab[k - N] < 0 && this.tiles[k - N] === T.Wasser) { lab[k - N] = n; q[qn++] = k - N; }
+      }
+      n++;
+    }
+    return (this.seaLab = lab);
   }
 
   /** Länge eines Kurses ab der Schiffsposition */
