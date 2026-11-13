@@ -75,6 +75,14 @@
 //  - Kolonie: Nahrung als nötig (ab 350 Talern), halbe Ketten vervollständigen (halbeKette), Routenschiff in Etappen.
 //  - Kirche/Badehaus: Vorrang nur mit Bauplatz (dienstPlatz), sonst Platz schaffen (platzSchaffen: Abriss oder Marktplatz).
 //  - Erst aufsteigen, dann ausbreiten (pionierBremse, Anteil je Schwierigkeit).
+//
+// Nachbesserung KI2f (Kaufleute; gemessen mit scripts/ki-sim.ts --hindernis, Einzelheiten in docs/arbeitsstand/KI2-STAND.md):
+//  - Zweites Handelsschiff auf der Kolonie-Route (zweiteRoute), für eine Gründung wieder frei (freeShip).
+//  - Kirche/Badehaus: Vorrang auch im Krieg, sobald die halbe Soll-Zahl an Soldaten da ist (Werft und Kriegsschiff der
+//    Eroberin warten); einmal 10 Minuten länger, wenn schon die Hälfte des Geldes da ist; beim strengen Sparen dafür nur
+//    das Ziel und Nahrung/Holz in der Not (trotzSparen); Kakao beim Händler erst, wenn Kirche und Badehaus Bürger erreichen.
+//  - Aufstiegs-Vorschau (assess) nur für Häuser, die gerade aufsteigen könnten, und nur ihr Mehrverbrauch; sperrt die
+//    Nahrung die Aufstiege der Bürger, entstehen neue Nahrungsbetriebe (decide). Grund der Sperre: Brain.sperrGrund.
 import { BUILDINGS, BUILD_GOODS, BuildingId, Cost, GoodId, KONTOR_LEVELS, PRICES, SHIPS, TIERS } from './data';
 import { DOCK_RANGE, HUMAN } from './game';
 import type { AIState, Building, Game, Player, Ship } from './game';

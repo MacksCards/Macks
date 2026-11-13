@@ -1190,7 +1190,9 @@ function tickPirates(g: Game, dt: number) {
 // nur mit Reserve in der Kasse und nur, solange der Sold aus dem Überschuss bezahlbar bleibt. Kriegsschiffe
 // kommen aus der eigenen Werft (bis zu 3) und laden Kanonen am Kontor. Krieg nur bei positiver Bilanz:
 // aus eigenem Antrieb je nach Charakter (Zeitpunkt gestreut), sonst bei Reizung (Kontor auf seiner Insel,
-// Soldaten auf seinem Land, Kriegsschiff vor seinem Kontor) – immer erst mit Vorwarnung.
+// Soldaten auf seinem Land, Kriegsschiff vor seinem Kontor) – immer erst mit Vorwarnung. (KI2f) Beides erst, wenn sich der
+// Spieler wehren kann (selbst Soldaten ausbilden, ab 200 Siedlern; kannSichWehren) – ohne feste Zeitgrenze. Bis dahin dienen
+// Soldaten und Söldner der Gegner nur der Verteidigung; erklärt der Spieler selbst Krieg, gilt die Sperre nicht.
 // KI2b: Ohne Burg (vor 200 Siedlern) wirbt die KI Söldner an (mercenary), im Krieg jeder Gegner, im Frieden die
 // Eroberin; nichts davon, solange viele Häuser hungern. Überfälle starten schon mit einem Drittel der Soll-Truppen und
 // dürfen im Krieg das Schiff der Handelsroute nehmen; Kriegsschiffe greifen alle 4 Minuten auch allein an (seaAttack).
