@@ -152,6 +152,84 @@ export function klasseNachFlaeche(land: number): Groesse | null {
 const SUND = 3;
 
 /**
+ * Eine Insel soll ein Stück Land sein: abgetrennte Brocken (vom Rauschen am Rand) werden wieder Meer, und
+ * kleine eingeschlossene Wasserlöcher (unter 40 Feldern) werden Land. Größere Binnenseen bleiben.
+ * Ändert cells, island und tiles im Rahmen bx0..bx1 × by0..by1.
+ */
+function zusammenhaengend(cells: number[], island: Int16Array, tiles: Uint8Array, size: number, id: number,
+  bx0: number, by0: number, bx1: number, by1: number) {
+  if (!cells.length) return;
+  const w = bx1 - bx0 + 3, h = by1 - by0 + 3, ox = bx0 - 1, oy = by0 - 1;
+  const lab = new Int32Array(w * h).fill(-1), q = new Int32Array(w * h);
+  const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < size && y < size;
+  const isMe = (x: number, y: number) => inside(x, y) && island[y * size + x] === id;
+  // 1) Landstücke beschriften, das größte behalten
+  let best = -1, bestN = 0, nl = 0;
+  const sizes: number[] = [];
+  for (const k of cells) {
+    const x = k % size, y = (k / size) | 0, li = (y - oy) * w + x - ox;
+    if (lab[li] >= 0) continue;
+    let n = 0, qn = 0;
+    lab[li] = nl; q[qn++] = li;
+    for (let i = 0; i < qn; i++) {
+      const c = q[i], cx = c % w, cy = (c / w) | 0; n++;
+      for (const [dx, dy] of NB4) {
+        const nx = cx + dx, ny = cy + dy;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        const ni = ny * w + nx;
+        if (lab[ni] < 0 && isMe(nx + ox, ny + oy)) { lab[ni] = nl; q[qn++] = ni; }
+      }
+    }
+    sizes.push(n);
+    if (n > bestN) { bestN = n; best = nl; }
+    nl++;
+  }
+  const keep: number[] = [];
+  for (const k of cells) {
+    const x = k % size, y = (k / size) | 0;
+    if (lab[(y - oy) * w + x - ox] === best) keep.push(k);
+    else { island[k] = -1; tiles[k] = T.Wasser; }
+  }
+  // 2) Wasser, das vom Rand des Rahmens aus erreichbar ist, ist Meer; der Rest liegt eingeschlossen
+  const sea = new Uint8Array(w * h);
+  let qn = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if ((x === 0 || y === 0 || x === w - 1 || y === h - 1) && !isMe(x + ox, y + oy)) { sea[y * w + x] = 1; q[qn++] = y * w + x; }
+  }
+  for (let i = 0; i < qn; i++) {
+    const c = q[i], cx = c % w, cy = (c / w) | 0;
+    for (const [dx, dy] of NB4) {
+      const nx = cx + dx, ny = cy + dy;
+      if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+      const ni = ny * w + nx;
+      if (!sea[ni] && !isMe(nx + ox, ny + oy)) { sea[ni] = 1; q[qn++] = ni; }
+    }
+  }
+  // eingeschlossene Wasserlöcher: zusammenhängende Stücke zählen, kleine füllen
+  const done = new Uint8Array(w * h);
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    const li = y * w + x;
+    if (sea[li] || done[li] || isMe(x + ox, y + oy) || !inside(x + ox, y + oy)) continue;
+    let n = 0; qn = 0; q[qn++] = li; done[li] = 1;
+    for (let i = 0; i < qn; i++) {
+      const c = q[i], cx = c % w, cy = (c / w) | 0; n++;
+      for (const [dx, dy] of NB4) {
+        const nx = cx + dx, ny = cy + dy, ni = ny * w + nx;
+        if (!done[ni] && !sea[ni] && !isMe(nx + ox, ny + oy)) { done[ni] = 1; q[qn++] = ni; }
+      }
+    }
+    if (n >= 40) continue;
+    for (let i = 0; i < qn; i++) {
+      const c = q[i], k = ((c / w) | 0) * size + oy * size + (c % w) + ox;
+      if (island[k] < 0) { island[k] = id; tiles[k] = T.Gras; keep.push(k); }
+    }
+  }
+  cells.length = 0;
+  for (const k of keep) cells.push(k);
+}
+const NB4: readonly [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+
+/**
  * Welt aus der Startzahl erzeugen: fünf Größenklassen wie im Vorbild, Zahl der Inseln je nach Weltgröße.
  * Gleiche Startzahl und Größe ergeben immer dieselbe Welt.
  */
@@ -208,6 +286,7 @@ export function generateWorld(seed: number, size = WORLD_SIZE): World {
       const n = shapeA(x + id * 31, y) * 0.55 + shapeB(x, y + id * 17) * 0.3 + (shapeC((x + id * 47) * sc, (y + id * 23) * sc) - 0.5) * bay * 2;
       if (d < 0.68 + n * 0.55) { island[k] = id; tiles[k] = T.Gras; cells.push(k); }
     }
+    zusammenhaengend(cells, island, tiles, size, id, bx0, by0, bx1, by1);
     // Sund freihalten: rund um das neue Land bekommt keine spätere Insel Land
     for (const k of cells) {
       const x = k % size, y = (k / size) | 0;

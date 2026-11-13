@@ -128,6 +128,8 @@ check('Kaufen macht die Ware teurer (je 10 t etwa 8 %)', prAfter > prBefore, `${
 check('Händler liegt im Hafen', T.traderStatus(g, k1).includes('im Hafen'), T.traderStatus(g, k1));
 const left = run(g, 60, () => !!ts && ts.path.length > 0);
 check('nach etwa 40 s fährt er weiter', left >= 30 && left <= 45, `${left} s`);
+// (Auftrag weg: kommt der Händler in diesen 5 Minuten wieder, kauft er kein Werkzeug nach – sonst misst man seinen Kauf)
+T.removeOrder(g, k1, 'werkzeug');
 run(g, 300);
 const prLater = T.marketPrice(g, 'werkzeug')!.kaufen;
 check('Preis erholt sich in etwa 5 Minuten', prLater < prBefore + (prAfter - prBefore) * 0.15 + 2, `${prAfter} → ${prLater}`);
@@ -168,6 +170,8 @@ check('Preis erholt sich in etwa 5 Minuten', prLater < prBefore + (prAfter - prB
 // ---------- Blockade ----------
 {
   const at = T.dockAt(g, k1)!;
+  // liegt der Händler gerade im Hafen, erst abwarten, bis er weg ist (die Anzeige nennt sonst zuerst ihn)
+  run(g, 120, () => !T.traderStatus(g, k1).includes('im Hafen'));
   const p: Ship = { id: g.nextId++, type: 'pirat', owner: pir.id, name: 'Test-Pirat', x: at[0], y: at[1], dir: 0, path: [], slots: [], hp: 9999, guns: 10 };
   check('ohne Schiff keine Blockade', !T.blockade(g, k1));
   g.ships.push(p);

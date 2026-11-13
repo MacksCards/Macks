@@ -4,7 +4,7 @@ import {
   BUILDINGS, BUILD_GOODS, BuildingDef, BuildingId, Cost, GOOD, GOODS, GoodId, KONTOR_LEVELS, PRICES, Res, SHIPS, SLOT_CAP,
   START_CARGO, START_MONEY, ShipType, TIERS, UnitType,
 } from './data';
-import { findSeaPath, seaPass, seaReach } from './path';
+import { findSeaPath, seaNodes, seaPass, seaReach } from './path';
 import { thinkAI } from './ai';
 import { tickCombat, unitUpkeep } from './combat';
 import { SYSTEMS } from './systems';
@@ -1264,10 +1264,10 @@ export class Game {
     const pass = seaPass(this.isWater, fog);
     const gk = this.idx(gx, gy);
     let path: [number, number][] | null = null;
-    if (pass(gk)) path = findSeaPath(N, this.isWater, sx, sy, gx, gy, 40000, fog);
+    if (pass(gk)) path = findSeaPath(N, this.isWater, sx, sy, gx, gy, seaNodes(N), fog);
     else {
       const stop = this.lineToCoast(s.x, s.y, tx, ty, this.islandOf[gk], pass);
-      if (stop && (stop[0] !== sx || stop[1] !== sy)) path = findSeaPath(N, this.isWater, sx, sy, stop[0], stop[1], 40000, fog);
+      if (stop && (stop[0] !== sx || stop[1] !== sy)) path = findSeaPath(N, this.isWater, sx, sy, stop[0], stop[1], seaNodes(N), fog);
     }
     path ??= seaReach(N, this.isWater, sx, sy, tx, ty, { seen: fog, w: 0.5 });
     if (!path) { s.goal = undefined; return false; }
@@ -1333,7 +1333,7 @@ export class Game {
     if (this.seen[this.idx(Math.floor(gx), Math.floor(gy))]) { this.moveShip(s, gx, gy); return; }
     const N = this.size, fog = this.fogOf(s);
     const sx = Math.floor(s.x), sy = Math.floor(s.y);
-    const p = findSeaPath(N, this.isWater, sx, sy, Math.floor(gx), Math.floor(gy), 40000, fog);
+    const p = findSeaPath(N, this.isWater, sx, sy, Math.floor(gx), Math.floor(gy), seaNodes(N), fog);
     const len = p ? this.pathLength(s, p) : Infinity;
     const fr = this.fogRun.get(s.id);
     // klein = höchstens 3 Felder länger als der bisherige Kurs und insgesamt nicht mehr als 6 Felder Umweg
@@ -1343,7 +1343,7 @@ export class Game {
     const pass = seaPass(this.isWater, fog);
     const stop = this.lineToCoast(s.x, s.y, gx, gy, null, pass);
     const atGoal = stop && stop[0] === Math.floor(gx) && stop[1] === Math.floor(gy);
-    s.path = (stop && !atGoal && (stop[0] !== sx || stop[1] !== sy) ? findSeaPath(N, this.isWater, sx, sy, stop[0], stop[1], 40000, fog) : null) ?? [];
+    s.path = (stop && !atGoal && (stop[0] !== sx || stop[1] !== sy) ? findSeaPath(N, this.isWater, sx, sy, stop[0], stop[1], seaNodes(N), fog) : null) ?? [];
     s.goal = undefined;
     this.fogRun.delete(s.id);
   }
