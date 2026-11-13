@@ -53,6 +53,31 @@ for (const [w, h] of [[852, 393], [667, 375]]) {
   check(`${w}: Inselkarte beim Anfahren erscheint`, an.vorherVersteckt && an.sichtbar && an.text.includes(an.name), JSON.stringify(an));
   await page.waitForTimeout(900);
   await page.screenshot({ path: `${pre}-${w}-anfahren.png` });
+  // Pfeil „Unerkundet“ und Inselkarte dürfen sich nicht überdecken
+  const lap = (a, b) => a && b && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  const rects = () => page.evaluate(() => {
+    const r = (id) => { const e = document.getElementById(id); if (!e || e.classList.contains('hidden') || !e.offsetParent && getComputedStyle(e).position !== 'fixed') return null; const b = e.getBoundingClientRect(); return b.width ? { left: b.left, right: b.right, top: b.top, bottom: b.bottom } : null; };
+    const k = document.getElementById('inselkarte');
+    return { arrow: r('exploreArrow'), karte: r('inselkarte'), eng: k.classList.contains('eng'), h: Math.round(k.offsetHeight), b: Math.round(k.offsetWidth) };
+  });
+  const r1 = await rects();
+  check(`${w}: Inselkarte und Pfeil „Unerkundet“ überdecken sich nicht`, !lap(r1.arrow, r1.karte), JSON.stringify(r1));
+  // mit gewähltem Schiff (Schiffsfenster rechts): Karte links daneben, kompakt, wieder ohne Überdeckung
+  const r2 = await page.evaluate(() => {
+    const g = window.__game(), ui = window.__ui;
+    ui.selectShip(g.myShips()[0]);
+    ui.inselkarte.show(g.islands.find((i) => i.heimat).id);
+    return null;
+  });
+  void r2;
+  await page.waitForTimeout(900);
+  const r3 = await rects();
+  const info = await page.evaluate(() => { const b = document.getElementById('info').getBoundingClientRect(); return { left: b.left }; });
+  check(`${w}: mit Schiffsfenster: Karte links davon, nicht höher als 150 px, kein Überdecken des Pfeils`,
+    r3.karte && r3.karte.right <= info.left && r3.h <= 150 && !lap(r3.arrow, r3.karte), JSON.stringify(r3));
+  await page.screenshot({ path: `${pre}-${w}-schiff-gewaehlt.png` });
+  await page.evaluate(() => { const ui = window.__ui; ui.inselkarte.hide(); ui.selectShip(null); });
+  await page.waitForTimeout(400);
   // nur einmal je Insel: Karte schließen (Tipp darauf), weiter Spielschritte → bleibt zu
   const einmal = await page.evaluate(() => {
     const g = window.__game(), ui = window.__ui;
@@ -122,6 +147,21 @@ for (const [w, h] of [[852, 393], [667, 375]]) {
   await page.waitForTimeout(1200);
   if (gold) await page.screenshot({ path: `${pre}-${w}-gold.png` });
   console.log(w, 'Gold', JSON.stringify(gold));
+  // Erz oben abgebaut (nur die tiefe Erzmine fördert noch): blasses Schild, Karte nennt den Rest
+  const tief = await page.evaluate((id) => {
+    const g = window.__game(), v = window.__view, ui = window.__ui;
+    const il = g.islands[id];
+    il.erz = 0; il.erzDeep = 300;
+    let sx = 0, sy = 0, n = 0;
+    for (let y = il.y0; y <= il.y1; y++) for (let x = il.x0; x <= il.x1; x++) if (g.islandOf[g.idx(x, y)] === il.id && g.tiles[g.idx(x, y)] === 4) { sx += x; sy += y; n++; }
+    v.rig.tx = sx / n; v.rig.tz = sy / n + 4; v.rig.dist = 45; v.updateCamera();
+    ui.inselkarte.show(id);
+    return document.getElementById('inselkarte').textContent;
+  }, tip.id);
+  check(`${w}: oben abgebautes Erz: Karte nennt „tief noch 300 t“`, /oben abgebaut, tief noch 300 t/.test(tief), tief.slice(-80));
+  await page.waitForTimeout(1200);
+  await page.screenshot({ path: `${pre}-${w}-erz-tief.png` });
+  await page.evaluate(() => window.__ui.inselkarte.hide());
   // 4) Schiff gewählt: Tipp auf eine Insel steuert das Schiff, die Karte erscheint nicht (Steuern geht vor)
   const steuern = await page.evaluate(() => {
     const g = window.__game(), v = window.__view, ui = window.__ui;

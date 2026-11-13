@@ -1046,7 +1046,7 @@ export class View {
     if (r.dist < BERG_BIS) {
       // nah 50 px, weiter weg bis 40 px – die Schrift auf dem Schild bleibt so mindestens 12 px hoch
       const px = Math.round(Math.max(40, Math.min(50, 50 - (r.dist - 20) * 0.3)));
-      const alpha = Math.min(1, (BERG_BIS - r.dist) / 12) * (r.dist < 12 ? 0.7 : 1);
+      const alpha = Math.min(1, (BERG_BIS - r.dist) / 6) * (r.dist < 12 ? 0.7 : 1); // erst kurz vor dem Ausblenden durchsichtig
       for (const id of this.seenIslands) {
         if (!erkundet(this.g, id)) continue;
         for (const z of bergZeichen(this.g, id)) {
