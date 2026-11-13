@@ -69,6 +69,12 @@
 //    keinen Platz mehr hat; hungernde Häuser senken die Steuern nicht.
 //  - Aufstieg: kleine Vorräte der Aufstiegswaren schon mit wenig Geld (Gewürze statt Tabakwaren), Ketten der Kolonie
 //    dafür als nötig, Wirtshaus/Schule schon ab 5 wartenden Häusern, Kirche und Badehaus, wenn Bürger warten.
+//
+// Nachbesserung KI2e (gemessen mit scripts/ki-sim.ts, Einzelheiten in docs/OFFEN.md):
+//  - Hunger zuerst: bei hungernden Häusern keine Kriegskasse, eine fehlende Werft zählt nur, wenn sie gebaut werden darf.
+//  - Kolonie: Nahrung als nötig (ab 350 Talern), halbe Ketten vervollständigen (halbeKette), Routenschiff in Etappen.
+//  - Kirche/Badehaus: Vorrang nur mit Bauplatz (dienstPlatz), sonst Platz schaffen (platzSchaffen: Abriss oder Marktplatz).
+//  - Erst aufsteigen, dann ausbreiten (pionierBremse, Anteil je Schwierigkeit).
 import { BUILDINGS, BUILD_GOODS, BuildingId, Cost, GoodId, KONTOR_LEVELS, PRICES, SHIPS, TIERS } from './data';
 import { DOCK_RANGE, HUMAN } from './game';
 import type { AIState, Building, Game, Player, Ship } from './game';

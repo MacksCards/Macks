@@ -1,4 +1,71 @@
-# Arbeitsstand KI2 (Computergegner) – Stand 12.11.2026 (KI2d)
+# Arbeitsstand KI2 (Computergegner) – Stand 13.11.2026 (KI2e)
+
+## KI2e (13.11.2026) – Behebungen aus der Prüfung von KI2d
+Die unabhängige Prüfung von KI2d fand vier Fehler (Kriegskasse/Werft, Nahrung der Kolonie, Kirche ohne Bauplatz, zu viele
+Pionierhäuser) und „schwer“ ohne Kaufleute. Behoben in `src/ai.ts` (Einzelheiten: `docs/OFFEN.md`, „Nachbesserung KI2e“):
+- **Hunger zuerst:** Hungern mindestens 2 Häuser der Heimat, gibt es keine Kriegskasse; eine fehlende Werft zählt nur, wenn
+  die KI sie gerade bauen darf (`werftErlaubt`). Vorher sperrten sich Kriegskasse und Werft gegenseitig, und die Ketten
+  gegen den Hunger ruhten (Eroberin Welt 9: 48 von 65 Häusern hungerten).
+- **Nahrung von der Kolonie** samt Vorprodukten als „nötig“ ab 350 Talern; **halbe Ketten** werden auf Kolonie und
+  Heimat vervollständigt (`halbeKette`: Fleischerei zur Schweinezucht, Mühle und Bäckerei zum Getreide …).
+- **Kirche/Badehaus:** Vorrang und Sparen nur, wenn der Dienst irgendwo hinpasst (`dienstPlatz`, Ergebnis 2 Minuten
+  zwischengespeichert); sonst Platz schaffen (`platzSchaffen`): Kapelle oder Pionierhaus abreißen und sofort den Dienst
+  dorthin setzen, oder das Gebiet mit einem Marktplatz erweitern (höchstens alle 10 Minuten).
+- **Pionier-Bremse** (`pionierBremse`): keine neuen Wohnhäuser, solange das Baumaterial für Aufstiege gesperrt ist und mehr
+  als 40 % (schwer 30 %) der Häuser Pioniere sind; bei „leicht“ keine Bremse (Wert `kiBremse` in `src/schwierigkeit.ts`).
+- Weitere Ursachen aus eigener Diagnose (Blocker-Statistik je Haus): Heimat-Kontor ohne Ankerplatz (die Route einer
+  Kolonie blieb für immer stehen – jetzt `anlegbar` beim Gründen und Lenken in Etappen bei „Kein Seeweg“); Verkauf von
+  Überschüssen bei Hunger mit leerer Kasse; keine Aufstiege, solange der Nahrungsvorrat messbar sinkt; Stau-Marktplatz auch
+  beim strengen Sparen; Werkzeug/Steine für fertige Aufstiege schon ab 400 Talern; Kolonie-Ketten für Aufstiegswaren ab
+  600 Talern; Alkohol-Kette auch beim Sparen; für eine dritte Insel nur sparen, wenn der Heimat eine Ware fehlt;
+  „leicht“ kauft Aufstiegswaren erst mit voller Reserve (`kiGeschickt`).
+- **ki-sim:** „festgefahren“ auch bei über 20 % hungernden Häusern länger als 15 Minuten und bei über 3 000 Talern ohne Bau
+  oder Aufstieg länger als 20 Minuten; eigene Zählung der Städte mit über 20 % hungernden Häusern.
+- **ki-test:** neue Prüfungen (Abschnitt 21) für Kriegskasse bei Hunger, Nahrung und halbe Ketten auf der Kolonie, Kirche
+  ohne Bauplatz, Abriss für die Kirche, Pionier-Bremse.
+- **Unterlagen:** ANFORDERUNGEN (Steuern der Gegner) und OFFEN (Söldner sind ein Sonderrecht) richtiggestellt.
+
+### Messung KI2e (16 Welten × 3 = 48 Gegner, 120 min; „vorher“ = Prüfung von KI2d bzw. derselbe alte Code mit der neuen Erkennung)
+| Ziel | vorher | nachher | |
+|---|---|---|---|
+| Z1 Soldaten nach 30 min Krieg / jede Eroberin | 98 % / ja | 98 % / ja | ✓ |
+| Z1 Welten mit Angriffswelle | 15/16 | 14/16 | ✓ |
+| Z1 Kriegsschiffe je Welt | 1,6 | 1,6 | ✓ |
+| Z1 hungernde Häuser im Krieg ≤ 10 % | 13 % ✗ | 5 % | ✓ |
+| Z2 Eroberin ab Minute 60 mit Soldaten, kein Angriff ohne Vorwarnung | ✓ / 0 | ✓ / 0 | ✓ |
+| Z2 Eroberin mit Werft hat ein Kriegsschiff | nein (7 von 8) | nein | ✗ wie vorher |
+| Z3 Ø Einwohner nach 60 min | 314 | 329 (Krieg 329) | ✓ |
+| Z3 Bürger nach 90 min ≥ 2/3 | Frieden 69 %, Krieg 65 % ✗ | Frieden 75 %, Krieg 73 % | ✓ |
+| Z3 Kaufleute nach 120 min ≥ 1/4 | Frieden 10 %, Krieg 6 % | Frieden 6 %, Krieg 0 % | ✗ (schlechter) |
+| Z3 festgefahren (neue Erkennung) | Frieden 7 (alle Hunger) | Frieden 0, Krieg 1 | ✗ knapp |
+| Städte mit über 20 % hungernden Häusern (zu einem Zeitpunkt ab Minute 60) | Frieden 8, Krieg 9 (nach 120 min) | Frieden 2, Krieg 2 | |
+| Z3 keine Pleite (im Minus ab Minute 60) | 1 | Frieden 1 (−387), Krieg 3 (bis −606) | ✗ |
+| Z4 Schiffe Ø ≥ 1,8 | Frieden 1,75 ✗, Krieg 2,04 | Frieden 2,00, Krieg 2,06 | ✓ |
+| Z5 `--passiv` 135–165 | 160 | 164 | ✓ |
+| Z5 Einwohner leicht < normal < schwer (120 min) | 314 / 364 / 373 | 311 / 370 / 368 | ✗ (schwer ≈ normal) |
+| Z5 Bürger nach 90 min leicht < normal < schwer | 81 % / 69 % / 67 % ✗ | 67 % / 75 % / 77 % | ✓ (knapp) |
+| Z5 Kaufleute nach 120 min leicht < normal < schwer | 0 / 10 % / 0 | 0 / 6 % / 4 % | ✗ |
+| Z6 KI je Spielschritt Ø / Spitze (8 Welten, `--wdh 3`, allein) | 0,142 / 15,1 ms | 0,130 / 14,8 ms (Anfangsstoß 3,85 ms) | ✓ |
+
+Messprotokolle (nicht im Projekt): Arbeitsordner der Sitzung, `ki2e/` (f6 = Frieden, k4 = Krieg, l2 = leicht, s3 = schwer,
+p1 = passiv, z6 = Rechenzeit, basis-f = alter Code mit neuer Erkennung, diag2.ts = Blocker je Haus).
+
+### Was offen bleibt (ehrlich, mit Zahlen)
+- **Kaufleute (Z3, 25 %) verfehlt und eher schlechter:** In 7 Friedensläufen mit dem neuen Code hatten 1–5 von 48 Gegnern
+  Kaufleute (Mittel 2,7), im Krieg 0–4; der alte Code 5 bzw. 3 (je ein Lauf). Die Streuung zwischen Läufen ist bei so
+  kleinen Zahlen groß (Zufall der Welt ändert sich mit jedem Bau). Gemessene Engpässe (Blocker-Statistik je Haus): Für die
+  Kirche braucht ein Gegner 150, für das Badehaus 210 Bürger (10 bzw. 14 volle Häuser) – nach 120 min haben die Gegner im
+  Mittel 8 Bürgerhäuser; davor warten Siedlerhäuser 30–50 Minuten auf Tabakwaren/Gewürze oder Alkohol, die weder die Heimat
+  noch die Kolonie in Menge erzeugt (die Kolonie-Karren stauen, ein Routenschiff fährt zu wenig); die Kasse liegt meist bei
+  300–900 Talern, Aufstiegswaren beim Händler bekommen davon kaum etwas.
+- **Z5 schwer > normal** nur bei den Bürgern nach 90 min (77 % gegen 75 %), nicht bei Einwohnern (368 gegen 370) und
+  Kaufleuten. „schwer“ hat mehr Häuser (× 1,1) und mehr Startgeld, aber dieselben Engpässe wie „normal“.
+- **Pleite:** einzelne Gegner nach 120 min im Minus (Krieg 3 von 48, tiefster −606) – nach Hunger mit großer Stadt fällt die
+  Steuer unter den Unterhalt.
+- **Festgefahren:** im Krieg 1 (ein Baumeister, dessen Insel nach dem Wild keine Nahrung mehr hergibt: 45 von 53 Häusern
+  hungern ab Minute 79).
+- **Z2 Kriegsschiff der Eroberin mit Werft:** wie vorher nicht in allen Welten.
+
 
 ## Was passiert ist
 - 06.11.2026: Der Nutzer hielt die Arbeit an; KI2b/KI2c lagen nur als Patch in diesem Ordner.
@@ -6,7 +73,7 @@
   Ein erster KI2d-Lauf brach durch einen Neustart ab; seine zwei Zwischenstände sind übernommen. Danach am Wachstum
   weitergearbeitet (Ursachen und Änderungen: `docs/OFFEN.md`, Abschnitt „Nachbesserung KI2d“). Diagnose und Umbauplan
   von KI2b: `ki2-diagnose-plan.md` (bleibt als Nachschlagewerk).
-- Noch nicht unabhängig geprüft und noch nicht mit dem Hauptzweig zusammengeführt.
+- KI2d wurde unabhängig geprüft (Befund siehe KI2e oben); KI2e ist noch nicht geprüft und noch nicht mit dem Hauptzweig zusammengeführt.
 
 ## Ausgangsstand nach dem Einspielen (eigene Messung, 8 Welten × 3 Gegner, „normal“, 120 min)
 - Frieden: Einwohner nach 60 min Ø 334, Bürger nach 90 min 33 %, Kaufleute 0 %, im Minus 2, Spitze 14,1 ms (ruhig).
@@ -46,9 +113,10 @@ Messprotokolle (nicht im Projekt): Arbeitsordner der Sitzung, `ki2d/f1-*.log`.
 - Wo es klappt (5 von 48), kommen die ersten Kaufleute zwischen Minute 90 und 120.
 
 ## Nächste Schritte
-1. Unabhängige Prüfung von KI2d (Ziele oben, Regeln in CLAUDE.md).
-2. Offene Punkte: Kolonien wachsen lassen (Häuser auf Kolonien, mehr Karren), Kosten senken bei dauerhaft negativer
-   Bilanz, Hausgrenze nach dem Vorbild, Hunger im Krieg, „schwer“ mit mehr Einwohnern als „normal“.
+1. Unabhängige Prüfung von KI2e (Ziele oben, Regeln in CLAUDE.md).
+2. Offene Punkte: Kaufleute (Tabakwaren/Gewürze und Alkohol in Menge – Kolonien mit mehr Karren und Schiffen), Kosten
+   senken bei dauerhaft negativer Bilanz, Hausgrenze nach dem Vorbild, „schwer“ klar vor „normal“. Danach die Frage des
+   Nutzers zum Krieg (wann ein Gegner von sich aus angreift) – in KI2e bewusst nicht angefasst.
 3. Danach ins Spiel übernehmen und veröffentlichen.
 
 ## Frühere Prüfung (KI2b, vor KI2c – nur noch zur Geschichte)
