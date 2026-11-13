@@ -1385,7 +1385,10 @@ function mercenary(g: Game, p: Player, have: number, soll: number, plus: number)
   if (!war && !(persoenlichkeit(p).ruestetFrueh && kiGrenzen(g).soeldner === 'eroberin')) return;
   // der erste kommt auch, während sie spart, und schon mit kleinem Polster (die Eroberin hält immer einige);
   // (KI2d) weitere im Frieden nur, wenn das Sparziel (Werft, Kolonie, Kirche …) nicht leidet
-  if (!war && have > 0 && (b.sparen || b.werftSparen || p.money - soeldnerPreis() < (b.sparziel ?? 0))) return;
+  // (KI2f) kann sich der Spieler wehren, hält die Eroberin auch beim Sparen (Kirche, Badehaus) zwei – mit nur einem ist sie nie
+  // „deutlich stärker“ und greift nie an (Fairness-Probe: in 3 von 8 Welten blieb sie bei einem Söldner)
+  const sockel = persoenlichkeit(p).ruestetFrueh && kannSichWehren(g, 0) ? 2 : 1;
+  if (!war && have >= sockel && (b.sparen || b.werftSparen || p.money - soeldnerPreis() < (b.sparziel ?? 0))) return;
   // (KI2c) im Krieg: ist die erste Hälfte der Söldner da (höchstens 8), kommen erst Werft und ein bewaffnetes Kriegsschiff
   if (war && have >= Math.min(8, soll * 0.5) && flotteFehlt(g, p, true)) return;
   // (KI2f) spart der Gegner mit Vorrang für Kirche oder Badehaus und hat er die halbe Soll-Zahl, keine weiteren Söldner
