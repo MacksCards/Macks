@@ -24,6 +24,11 @@ Pionierhäuser) und „schwer“ ohne Kaufleute. Behoben in `src/ai.ts` (Einzelh
 - **ki-test:** neue Prüfungen (Abschnitt 21) für Kriegskasse bei Hunger, Nahrung und halbe Ketten auf der Kolonie, Kirche
   ohne Bauplatz, Abriss für die Kirche, Pionier-Bremse.
 - **Unterlagen:** ANFORDERUNGEN (Steuern der Gegner) und OFFEN (Söldner sind ein Sonderrecht) richtiggestellt.
+- **kampf-test:** Die Messung der Trefferchance (Abschnitt 1) lässt die Bauentscheidungen des Gegners ruhen – sie zogen
+  Zufallszahlen aus demselben Generator, und die KI-Änderungen verschoben das Ergebnis (Steinturm 8,4 → 9,3 Schüsse bei
+  gleichen Kampfregeln; ohne KI messen alter und neuer Stand dasselbe: 5,4 / 8,0).
+- **Prüfungen:** `tsc` und `vite build` ohne Fehler, alle 14 `scripts/*-test.ts` „Alle Prüfungen bestanden“, smoke
+  (`PORT=4192`) „FEHLER: keine“, 198/198 Gebäude nach dem Neuladen.
 
 ### Messung KI2e (16 Welten × 3 = 48 Gegner, 120 min; „vorher“ = Prüfung von KI2d bzw. derselbe alte Code mit der neuen Erkennung)
 | Ziel | vorher | nachher | |

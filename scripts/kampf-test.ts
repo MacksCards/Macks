@@ -62,6 +62,10 @@ function world(seed = 4242): Game {
   const ai = 1;
   declareWar(g, HUMAN, ai);
   const res: Record<string, number[]> = { holzturm: [], wachturm: [] };
+  // (KI2e) die Bauentscheidungen des Gegners ruhen hier: Sie ziehen Zufallszahlen aus demselben Zufallsgenerator wie die
+  // Treffer – jede Änderung an der KI verschob sonst das Messergebnis (gleiche Kampfregeln, Steinturm 8,4 → 9,3 Schüsse);
+  // ohne sie messen alter und neuer Stand dasselbe (Holzturm 5,4, Steinturm 8,0)
+  for (const p of g.players) if (p.ai) p.brain = undefined;
   let shots = 0;
   // (KL) nur Kanonenschüsse auf den Turm zählen – wehrt sich der Kanonier gegen Soldaten des Gegners,
   // die zufällig auf derselben Insel stehen, zählten diese Schüsse sonst mit
