@@ -375,6 +375,11 @@ export class Game {
   weide: Float32Array = new Float32Array(0);
   feld: Float32Array = new Float32Array(0);
   private regenT = 0;
+  /** Felder, auf denen Rohstoffe nachwachsen (siehe regrow; n = Zahl aller Felder, für die sie gilt) */
+  private regrowList: { n: number; k: Int32Array } | null = null;
+  /** wiederverwendete Arbeitsfelder von recompute (große Welten: nicht bei jedem Bau neu anlegen) */
+  private netPool = new Map<number, Uint8Array>();
+  private sharePool: Partial<Record<Res, Uint8Array>> = {};
   /** wie viele Ernte-Betriebe je Rohstoff ein Feld nutzen (für die Ergiebigkeit) */
   private share: Partial<Record<Res, Uint8Array>> = {};
   buildings: Building[] = [];
@@ -474,6 +479,7 @@ export class Game {
   private initResources(seed: number) {
     const N = this.size, NN = N * N;
     this.trees = new Float32Array(NN); this.wild = new Float32Array(NN); this.weide = new Float32Array(NN); this.feld = new Float32Array(NN);
+    this.regrowList = null;
     this.fish = new Float32Array(NN); this.fishCap = new Float32Array(NN);
     const dist = landAbstand(this.tiles, N, 6);
     const r = rng(seed + 501);
@@ -870,7 +876,8 @@ export class Game {
     this.buildVersion++;
     this.popCache.clear();
     // Besitz: Kontore/Marktplätze beanspruchen Land ihrer Insel (wer zuerst baut, dem gehört es)
-    this.own = new Int8Array(N * N).fill(-1);
+    const NN = N * N;
+    if (this.own.length === NN) this.own.fill(-1); else this.own = new Int8Array(NN).fill(-1);
     this.cap.clear();
     const claimers = this.buildings.filter((b) => LAGER.includes(b.type)).sort((a, b) => a.id - b.id);
     for (const b of claimers) {
@@ -887,14 +894,18 @@ export class Game {
         if ((x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2 <= r * r) this.own[k] = b.owner;
       }
     }
-    this.area = new Uint8Array(N * N);
-    for (let k = 0; k < N * N; k++) if (this.own[k] === HUMAN) this.area[k] = 1;
+    if (this.area.length === NN) this.area.fill(0); else this.area = new Uint8Array(NN);
+    for (let k = 0; k < NN; k++) if (this.own[k] === HUMAN) this.area[k] = 1;
     // Wegnetz je Besitzer ab Kontor/Markt: über Wege und durch die eigenen Tore (fremde Tore sperren)
-    this.roadLinked = new Uint8Array(N * N);
+    if (this.roadLinked.length === NN) this.roadLinked.fill(0); else this.roadLinked = new Uint8Array(NN);
     const nets = new Map<number, Uint8Array>();
     for (const b of claimers) {
       let net = nets.get(b.owner);
-      if (!net) { net = new Uint8Array(N * N); nets.set(b.owner, net); }
+      if (!net) {
+        net = this.netPool.get(b.owner);
+        if (net && net.length === NN) net.fill(0); else { net = new Uint8Array(NN); this.netPool.set(b.owner, net); }
+        nets.set(b.owner, net);
+      }
       const stack: number[] = [];
       for (const [x, y] of this.ring(b)) {
         if (!this.inMap(x, y)) continue;
@@ -944,7 +955,12 @@ export class Game {
     for (const o of this.buildings) {
       const res = BUILDINGS[o.type].harvest?.res;
       if (!res) continue;
-      const arr = (this.share[res] ??= new Uint8Array(N * N));
+      let arr = this.share[res];
+      if (!arr) {
+        arr = this.sharePool[res];
+        if (arr && arr.length === NN) arr.fill(0); else arr = this.sharePool[res] = new Uint8Array(NN);
+        this.share[res] = arr;
+      }
       for (const k of this.workTiles(o.type, o.x, o.y)) if (arr[k] < 255) arr[k]++;
     }
     for (const b of this.buildings) b.eff = this.siteEfficiency(b.type, b.x, b.y, b.id);
@@ -2174,9 +2190,17 @@ export class Game {
   }
 
   private regrow(dt: number) {
-    const NN = this.trees.length;
     const rb = REGEN.baum * dt, rf = REGEN.fisch * dt, rw = REGEN.wild * dt, rg = REGEN.weide * dt, rl = REGEN.feld * dt;
-    for (let k = 0; k < NN; k++) {
+    // nur Felder, auf denen etwas nachwachsen kann: Land und Fischgründe (das tiefe Meer – in großen Welten der
+    // größte Teil – wird übersprungen). Land bleibt Land und Wasser Wasser, die Liste gilt also das ganze Spiel.
+    if (!this.regrowList || this.regrowList.n !== this.tiles.length) {
+      const list: number[] = [];
+      for (let k = 0; k < this.tiles.length; k++) if (this.tiles[k] !== T.Wasser || this.fishCap[k] > 0) list.push(k);
+      this.regrowList = { n: this.tiles.length, k: Int32Array.from(list) };
+    }
+    const ks = this.regrowList.k;
+    for (let i = 0; i < ks.length; i++) {
+      const k = ks[i];
       const t = this.tiles[k];
       if (t === T.Wald) {
         if (this.trees[k] < 1) this.trees[k] = Math.min(1, this.trees[k] + rb);
