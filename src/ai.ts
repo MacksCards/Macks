@@ -130,7 +130,7 @@ const DICHTE = 12;
 /** Material, das das Schiff für ein neues Kontor und die ersten Betriebe mitnimmt */
 /** TEMP (KI2f): Schalter für Versuche – wird vor dem Schluss entfernt */
 const KI2F_ENV = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
-const KI2F: Record<string, boolean> = { e1: KI2F_ENV.KI2F_E1 === '1', e2: KI2F_ENV.KI2F_E2 === '1', e3: KI2F_ENV.KI2F_E3 === '1', e4: KI2F_ENV.KI2F_E4 === '1', e5: KI2F_ENV.KI2F_E5 === '1', e6: KI2F_ENV.KI2F_E6 === '1' };
+const KI2F: Record<string, boolean> = { e1: KI2F_ENV.KI2F_E1 === '1', e2: KI2F_ENV.KI2F_E2 === '1', e3: KI2F_ENV.KI2F_E3 === '1', e4: KI2F_ENV.KI2F_E4 === '1', e5: KI2F_ENV.KI2F_E5 === '1', e6: KI2F_ENV.KI2F_E6 === '1', e7: KI2F_ENV.KI2F_E7 === '1', e8: KI2F_ENV.KI2F_E8 === '1' };
 const COLONY_LOAD: [GoodId, number][] = [['holz', 30], ['werkzeug', 8], ['stein', 16]];
 const INF = 1 << 29;
 /** Baustoffe: brauchen jeder Bau und jeder Aufstieg (beim Händler schon mit wenig Geld in der Kasse) */
@@ -304,6 +304,8 @@ export interface Brain extends AIState {
   routeFahrt?: { ship: number; route: [number, number][] };
   /** (KI2f) zweites Handelsschiff auf einer Kolonie-Route (Nummer des Schiffs); gibt es für eine Gründung wieder frei */
   route2?: number;
+  /** (KI2f) warum der Schalter am Kontor die Aufstiege gerade sperrt (nur zur Auswertung) */
+  sperrGrund?: string;
   /** (KI2b) Nahrung im Lager der Heimat: letzte Messung (Spielzeit t, Menge l) und geglättete Änderung je Minute (d) */
   essenTrend?: { t: number; l: number; d: number };
 }
@@ -2064,12 +2066,21 @@ function assess(g: Game, p: Player, c: City) {
   for (let t = 0; t < lim; t++) {
     if (!c.houses.some((h) => h.tier === t)) continue;
     const nx = TIERS[t + 1];
-    for (const gd of nx.core) if (t === 0 || gd === 'nahrung') next.set(gd, (next.get(gd) ?? use[gd] ?? 0) + 3 * nx.maxResidents * (nx.consumes[gd] ?? 0));
+    // (KI2f) nur so viele Aufstiege (höchstens 3), wie Häuser dieser Stufe gerade bereitstehen (voll, zufrieden, Dienste des
+    // nächsten Aufstiegs in der Nähe), und nur der Mehrverbrauch des Aufstiegs. Vorher rechnete die KI für jede Stufe immer
+    // mit 3 Aufstiegen und dem vollen Verbrauch der neuen Bewohner – auch für Bürger, die ohne Kirche und Badehaus gar
+    // nicht aufsteigen können (7,5 t Nahrung je Minute zusätzlich): Die Nahrung reichte so fast nie, und der Schalter
+    // sperrte die Aufstiege der Siedler zu Bürgern in den meisten Entscheidungen („Badehaus erst ab 210 Bürgern“ kam nie).
+    const n = KI2F.e8 ? Math.min(3, c.houses.filter((h) => h.tier === t && h.residents >= TIERS[t].maxResidents && h.happy >= 0.85
+      && (TIERS[t].next?.services ?? []).every((sv) => g.coverage.get(h.id)?.has(sv))).length) : 3;
+    if (!n) continue;
+    const mehr = (gd: GoodId) => nx.maxResidents * (nx.consumes[gd] ?? 0) - (KI2F.e8 ? TIERS[t].maxResidents * (TIERS[t].consumes[gd] ?? 0) : 0);
+    for (const gd of nx.core) if (t === 0 || gd === 'nahrung') next.set(gd, (next.get(gd) ?? use[gd] ?? 0) + n * mehr(gd));
     // (KI2b) Alkohol sperrt den Aufstieg der Pioniere erst ab 120 Siedlern (je erreicht; Schule, Werft und Brot sind dann
     // frei): Danach werden nur so viele Siedler, wie Alkohol bekommen – sonst tränken sie jeden Vorrat aus, und für die
     // ersten Bürger (sie brauchen 2 Minuten Alkohol im Lager) bliebe nie etwas übrig. Vorher galt die Sperre schon ab
     // 75 Siedlern und blieb ohne Alkohol-Kette für immer an (85–90 % aller Entscheidungen) – kein Haus stieg auf.
-    if (t === 0 && g.reached({ tier: 1, n: WERFT_SETTLERS }, p.id)) next.set('alkohol', (use.alkohol ?? 0) + 3 * nx.maxResidents * (nx.consumes.alkohol ?? 0));
+    if (t === 0 && g.reached({ tier: 1, n: WERFT_SETTLERS }, p.id)) next.set('alkohol', (use.alkohol ?? 0) + n * mehr('alkohol'));
   }
   // (KI2b) Der Schalter am Kontor sperrt alle Aufstiege der Insel zugleich. Steht schon ein Siedlerhaus bereit, Bürger zu
   // werden (voll, zufrieden, Wirtshaus und Schule, Aufstiegswaren im Lager), sperren nur noch fehlende Nahrung – sonst
@@ -2110,7 +2121,7 @@ function assess(g: Game, p: Player, c: City) {
       if (lack > 0.3 && c.lager[gd] < lack * 15) bereit = false;
     }
   }
-  let short = false, knapp = false;
+  let short = false, knapp = false, grund: string | undefined;
   for (const [gd, soon] of next) {
     if (bereit && gd !== 'nahrung') { if (grow) add(gd, soon); continue; }
     // Nahrung: die Schätzung, höchstens aber etwas mehr, als gerade wirklich entsteht
@@ -2129,11 +2140,11 @@ function assess(g: Game, p: Player, c: City) {
     // (KI2c) Nahrung: 12 statt 8 Minuten und erst ab 95 % statt 80 % Lager – jeder Aufstieg zu Bürgern verdoppelt die Esser
     // im Haus (7 → 15), und mit dem kürzeren Puffer hungerten danach bis zu 40 % der Häuser
     const buffer = gd === 'nahrung' ? Math.min(c.cap * 0.95, Math.max(12, (soon - have) * 12)) : Math.max(Math.min(4 * soon, c.cap * 0.5), (soon - have) * 15);
-    if (have < soon && c.lager[gd] < buffer) short = true;
+    if (have < soon && c.lager[gd] < buffer) { short = true; grund ??= `bald ${gd}`; }
     // (KI2e) Nahrung: sinkt der Vorrat wirklich (gemessen) und ist das Lager nicht mehr halb voll, steigt keines mehr auf – die
     // Schätzung zählt auch Betriebe, deren Waren die Karren nicht abholen (vorher stiegen so 13 Häuser in 5 Minuten zu Bürgern
     // auf, und danach hungerte die halbe Stadt)
-    if (gd === 'nahrung' && tr.d < -1 && c.lager.nahrung < Math.min(c.cap * 0.5, -tr.d * 10)) short = true;
+    if (gd === 'nahrung' && tr.d < -1 && c.lager.nahrung < Math.min(c.cap * 0.5, -tr.d * 10)) { short = true; grund ??= 'Nahrung sinkt'; }
     // die Betriebe dafür schon jetzt planen (sonst bliebe die Sperre für immer)
     if (gd !== 'nahrung' && grow) add(gd, soon);
   }
@@ -2143,7 +2154,7 @@ function assess(g: Game, p: Player, c: City) {
     // Grundbedarf zu knapp, dazu kaum Vorrat: keine weiteren Aufstiege
     const u = use[gd] ?? 0;
     // (KI2c) knapp auch, wenn der Vorrat die Lücke keine 10 Minuten mehr füllt (vorher erst unter 2 Minuten Verbrauch)
-    if (core.has(gd) && u > 0.3 && have + (rich ? Math.min(u, 8) : 0) < u * 1.05 && c.lager[gd] < Math.max(2 * u, (u - have) * 10)) { knapp = true; if (!bereit) short = true; }
+    if (core.has(gd) && u > 0.3 && have + (rich ? Math.min(u, 8) : 0) < u * 1.05 && c.lager[gd] < Math.max(2 * u, (u - have) * 10)) { knapp = true; if (!bereit) { short = true; grund ??= `knapp ${gd}`; } }
     const lack = need * 1.1 + 0.2 - have;
     // (KI2c) ein volles Lager deckt den Mangel nur, wenn es ihn 20 Minuten lang füllt – sonst fehlte die Ware erst, wenn das
     // Lager leer war, und die neuen Betriebe kamen zu spät
@@ -2157,10 +2168,11 @@ function assess(g: Game, p: Player, c: City) {
   b.mangel = mangel;
   b.knapp = knapp;
   // (KI2b) hungern schon Häuser, steigt keines mehr auf (Aufsteiger essen mehr) – erst muss die Nahrung reichen
-  if (c.hungry >= Math.max(2, c.houses.length * 0.03)) short = true;
+  if (c.hungry >= Math.max(2, c.houses.length * 0.03)) { short = true; grund ??= 'Hunger'; }
   // Tempo: an der Einwohnergrenze steigen keine Häuser mehr auf (sonst wüchse die Stadt über die Grenze)
-  if (!grow) short = true;
+  if (!grow) { short = true; grund ??= 'Grenze'; }
   g.setMatLock(c.kontor, short);
+  b.sperrGrund = short ? grund : undefined;
 }
 
 /** Wächst diese Ware auf der Insel gut? Alkohol nur aus Getreide (Brauerei) zählt nicht – das braucht viel Land;
@@ -2571,6 +2583,18 @@ function trotzSparen(g: Game, p: Player, type: BuildingId): boolean {
   if (stauBau && type === 'markt') return true;
   const d = BUILDINGS[type];
   const out = d.prod?.output;
+  // (KI2f) Vorrang für Kirche oder Badehaus: dann wirklich nur das Ziel – Nahrung nur bei Hunger oder fast leerem Lager, Holz nur
+  // bei fast leerem Lager. Vorher baute die KI auch beim strengen Sparen weiter Schaffarmen, Weingüter, Getreidefarmen und
+  // Webereien (jede mit Werkzeug für 126 Taler je Tonne am Kontor): Bei einem Gegner mit 25 fertigen Bürgerhäusern gingen
+  // so in 25 Minuten über 10 000 Taler in Betriebe und Werkzeug, und die Kirche (2 700 Taler) kam nie zustande.
+  const bv = p.brain as Brain;
+  if (KI2F.e7 && bv.vorrang && bv.sparZweck === 'kirche' && streng(g, p)) {
+    if (type === 'kirche' || type === 'badehaus') return true;
+    const l = g.lagerOf(p.id, bv.island), cap = g.capOf(p.id, bv.island);
+    if (out === 'nahrung' || out === 'schweine' || out === 'getreide' || out === 'mehl') return hungerHeimat(g, p) || (l?.nahrung ?? 0) < cap * 0.25;
+    if (out === 'holz') return (l?.holz ?? 0) < 10;
+    return false;
+  }
   // (KI2e) dazu Alkohol und Zuckerrohr: Grundbedarf der Bürger – beim Sparen der Eroberin für ihr Kriegsschiff blieb sonst die
   // Alkohol-Kette der Kolonie liegen, und 16 fertige Siedlerhäuser warteten 50 Minuten (Baumaterial gesperrt)
   const leben = type === 'haus' || out === 'nahrung' || out === 'schweine' || out === 'getreide' || out === 'mehl' || out === 'holz' || out === 'wolle' || out === 'stoff'
