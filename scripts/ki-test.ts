@@ -14,6 +14,8 @@
 // Dazu (KI2e): bei Hunger keine Kriegskasse und keine fehlende Werft, Nahrung und halbe Ketten (Fleischerei zur Schweinezucht)
 // auf der Kolonie schon mit kleiner Kasse, kein Vorrang für eine Kirche ohne Bauplatz, Platz schaffen durch Abriss eines
 // Pionierhauses, Pionier-Bremse (keine neuen Wohnhäuser, solange Aufstiege gesperrt sind und viele Pioniere wohnen).
+// Dazu (KI2f): Krieg aus eigenem Antrieb oder gereizt erst, wenn sich der Spieler wehren kann (200 Siedler, dann 15 Minuten
+// Frist) – vorher nie, auch nicht nach Minute 90; danach mit Vorwarnung; erklärt der Spieler selbst Krieg, gilt die Sperre nicht.
 // Ausführen im Projektordner:
 //   npx esbuild scripts/ki-test.ts --bundle --platform=node --outfile=/tmp/ki-test.cjs && node /tmp/ki-test.cjs
 // Beendet sich mit Fehlercode 1, wenn eine Prüfung fehlschlägt.
@@ -227,6 +229,12 @@ const run = (g: Game, sec: number, dt = 0.25) => { for (let i = 0; i < sec / dt;
   const [ux, uy] = g.center(k);
   spawnUnit(g, 'infanterie', p.id, Math.floor(ux) + 3, Math.floor(uy) + 3);
   p.money = 20000;
+  // (KI2f) solange sich der Spieler nicht wehren kann (unter 200 Siedlern), warnt niemand – auch gereizt nicht
+  g.players[HUMAN].defendAt = undefined;
+  let early = false;
+  for (let i = 0; i < 40 && !early; i++) { reizung(g, p, 5, () => false); tickAIMilitary(g); early = p.warnAt !== undefined || atWar(g, p.id, HUMAN); }
+  check('gereizt, aber der Spieler kann sich noch nicht wehren: keine Vorwarnung, kein Krieg', !early);
+  g.players[HUMAN].defendAt = g.time;
   let warned = false;
   for (let i = 0; i < 40 && !warned; i++) { reizung(g, p, 5, () => false); tickAIMilitary(g); warned = p.warnAt !== undefined; }
   check('nach anhaltender Reizung warnt auch der Händler vor dem Krieg', warned, msgs.filter((t) => t.includes('⚠️')).join(' | '));
@@ -999,6 +1007,59 @@ const zubauen = (g: Game, p: Player, island: number, frei: Set<number>) => {
     if (k.matLock) { gesperrt++; if (zaehle(g, p, 'haus') > h0) neu++; }
   }
   check('… im Ablauf: in Entscheidungen mit Sperre und über 40 % Pionieren kommt kein neues Wohnhaus', gesperrt >= 2 && neu === 0, `${gesperrt} Entscheidungen gesperrt, darin ${neu} neue Häuser`);
+}
+
+// ---------- 22. KI2f: Krieg von sich aus erst, wenn sich der Spieler wehren kann ----------
+{
+  /** Eroberin mit Stadt, 8 Soldaten und voller Kasse in Minute 150 – sie wäre klar stärker als der Spieler */
+  const stark = () => {
+    const { g, p, k } = aufbau(5, 2);
+    wohnhaeuser(g, p, k, 20, 1, 7);
+    const [ux, uy] = g.center(k);
+    for (let i = 0; i < 8; i++) spawnUnit(g, 'infanterie', p.id, Math.floor(ux) + 3 + (i % 3), Math.floor(uy) + 3 + Math.floor(i / 3));
+    g.time = 150 * 60;
+    for (const o of g.players) if (o.brain) brain(o).kriegT = 0;
+    g.players[HUMAN].graceUntil = 0;
+    g.players[HUMAN].defendAt = undefined;
+    return { g, p, k };
+  };
+  const { g, p } = stark();
+  check('Testaufbau: Eroberin, stärker als der Spieler, Bilanz positiv', persoenlichkeit(p).id === 'eroberin' && g.incomePerMinute(p.id).tax > g.incomePerMinute(p.id).upkeep, JSON.stringify(g.incomePerMinute(p.id)));
+  const ais = g.players.filter((o) => o.ai && o.brain);
+  let warn = 0, war = 0;
+  // 40 Minuten, davon die zweite Hälfte gereizt (Ärger über der Geduld): der Spieler kann sich nicht wehren (180 Pioniere)
+  for (let i = 0; i < 480; i++) {
+    g.time += 5;
+    for (const o of ais) { o.money = 20000; if (i >= 240) brain(o).aerger = 100; }
+    tickAIMilitary(g);
+    if (ais.some((o) => o.warnAt !== undefined)) warn++;
+    if (ais.some((o) => atWar(g, o.id, HUMAN))) war++;
+  }
+  check('Spieler ohne 200 Siedler (kann keine Soldaten ausbilden): 40 Minuten ab Minute 150 weder Vorwarnung noch Krieg, auch gereizt nicht', warn === 0 && war === 0, `${warn} Schritte mit Vorwarnung, ${war} im Krieg`);
+  check('… die Eroberin behält ihre Soldaten zur Verteidigung', g.units.some((u) => u.owner === p.id));
+  // jetzt kann sich der Spieler wehren (seit über 15 Minuten): nach einer Vorwarnung greift die Eroberin an
+  for (const o of ais) brain(o).aerger = 0;
+  g.players[HUMAN].defendAt = g.time - 901;
+  let warnT: number | undefined, warT: number | undefined;
+  for (let i = 0; i < 720 && warT === undefined; i++) {
+    g.time += 5;
+    for (const o of ais) o.money = 20000;
+    tickAIMilitary(g);
+    if (warnT === undefined && ais.some((o) => o.warnAt !== undefined)) warnT = g.time;
+    if (ais.some((o) => atWar(g, o.id, HUMAN))) warT = g.time;
+  }
+  check('Spieler kann sich wehren: ein Gegner erklärt Krieg – erst nach einer Vorwarnung, mindestens 3 Minuten vorher', warnT !== undefined && warT !== undefined && warT - warnT >= 180, `Vorwarnung ${warnT}, Krieg ${warT}`);
+  // kann sich der Spieler erst seit 5 Minuten wehren, wartet der Gegner noch
+  const s2 = stark();
+  s2.g.players[HUMAN].defendAt = s2.g.time - 300;
+  let w2 = 0;
+  for (let i = 0; i < 100; i++) { s2.g.time += 5; for (const o of s2.g.players) if (o.ai) o.money = 20000; s2.g.players[HUMAN].defendAt = s2.g.time - 300; tickAIMilitary(s2.g); if (s2.g.players.some((o) => o.ai && o.warnAt !== undefined)) w2++; }
+  check('… erst 15 Minuten, nachdem der Spieler sich wehren kann (vorher keine Vorwarnung aus eigenem Antrieb)', w2 === 0, `${w2}`);
+  // erklärt der Spieler selbst den Krieg, gilt die Sperre nicht: der Gegner kämpft (Söldner, Angriffe)
+  const s3 = stark();
+  declareWar(s3.g, HUMAN, s3.p.id);
+  for (let i = 0; i < 24; i++) { s3.g.time += 5; s3.p.money = 20000; tickAIMilitary(s3.g); }
+  check('erklärt der Spieler selbst Krieg, bleibt der Krieg bestehen und der Gegner rüstet (Sperre gilt nicht)', atWar(s3.g, s3.p.id, HUMAN) && sollTruppen(s3.g, s3.p) > 0, `${sollTruppen(s3.g, s3.p)}`);
 }
 
 // ---------- 11. Rechenzeit ----------
