@@ -271,8 +271,6 @@ function hindernis(g: Game, p: Player): { grund: string; text: string } | undefi
   return { grund, text };
 }
 const hindernisse = new Map<number, Map<string, number>>(); // Zeitpunkt → Grund → Zahl der Gegner
-const handelSumme = new Map<string, number>(); // TEMP KI2f: Handel der Gegner je Ware und Art (Taler, alle Welten)
-if (HINDERNIS) (globalThis as { __handel?: (o: number, g: string, t: number, art: string) => void }).__handel = (o, gd, t, a) => { if (o !== HUMAN) handelSumme.set(`${a}:${gd}`, (handelSumme.get(`${a}:${gd}`) ?? 0) + t); };
 /** (KI2f) Kassenbuch der letzten 30 Minuten je Zeitpunkt, über alle Gegner summiert (Taler je Minute und Gegner) */
 const kasse = new Map<number, { n: number; v: Record<string, number> }>();
 /** (KI2f) Zustand der Betriebe je Zeitpunkt über alle Gegner (Art:Zustand → Zahl) */
@@ -555,7 +553,6 @@ if (HINDERNIS) {
     const kauf = rows.get(m)!.filter((x) => x.stufen.slice(3).some((v) => v > 0)).length;
     console.log(`  nach ${m} min: mit Kaufleuten ${kauf}, betroffen ${n} – ${[...h].sort((a, b) => b[1] - a[1]).map(([a, v]) => `${a}: ${v}`).join(' · ') || '-'}`);
   }
-  console.log(`Handel der Gegner je Ware (Taler je Minute und Gegner, ganze Zeit): ${[...handelSumme].sort((a, b) => a[1] - b[1]).map(([k, v]) => `${k} ${de(v / (WORLDS * 3 * MINUTES))}`).join(' · ')}`);
   console.log('Kassenbuch der Gegner (Mittel der letzten 30 Minuten, Taler je Minute und Gegner):');
   for (const [m, z] of zustand) console.log(`  Betriebe nach ${m} min: ${[...z].filter(([k]) => k.startsWith('*')).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k.slice(2)} ${v}`).join(' · ')} | nicht ok: ${[...z].filter(([k]) => !k.startsWith('*') && !k.endsWith(':ok')).sort((a, b) => b[1] - a[1]).slice(0, 14).map(([k, v]) => `${k} ${v}`).join(' · ')}`);
   for (const [m, k] of kasse) console.log(`  bis ${m} min: ${Object.entries(k.v).map(([a, v]) => `${a} ${de(v / k.n)}`).join(' · ')} · Summe ${de(Object.values(k.v).reduce((a, v) => a + v, 0) / k.n)}`);

@@ -351,7 +351,6 @@ export function visit(g: Game, kontor: Building, prices?: PriceTable): VisitResu
     res.tons += n; res.taler += taler;
     res.deals!.push({ g: o.g, tons: o.buy ? n : -n, taler });
     book(g, kontor.owner, 'handel', taler);
-    (globalThis as { __handel?: (o: number, g: string, t: number, art: string) => void }).__handel?.(kontor.owner, o.g, taler, 'haendler'); // TEMP KI2f
   }
   return res;
 }
@@ -765,7 +764,6 @@ export function sofort(g: Game, owner: number, island: number, good: GoodId, n: 
     const t = Math.max(0, Math.floor(Math.min(n, room, p.money / pr.kaufen)));
     l[good] += t; p.money -= t * pr.kaufen;
     if (t) book(g, owner, 'handel', -t * pr.kaufen);
-    if (t) (globalThis as { __handel?: (o: number, g: string, t: number, art: string) => void }).__handel?.(owner, good, -t * pr.kaufen, 'sofort'); // TEMP KI2f
     return t;
   }
   const t = Math.max(0, Math.floor(Math.min(-n, l[good])));
