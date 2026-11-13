@@ -23,7 +23,8 @@ import { Builder, ModelDef } from './kit';
 import { Level, Quality, QualityMode } from './quality';
 import { Cloth, MarkDef, OwnerMarks, Pole, POLE_H, POLE_H_SMALL } from './marks';
 import { Smoke } from './smoke';
-import { SignLayer, paintCluster, paintIsland, paintUnit, paintWarn } from './signs';
+import { SignLayer, paintBerg, paintCluster, paintIsland, paintUnit, paintWarn } from './signs';
+import { BERG_BIS, bergZeichen, erkundet } from '../erkunden';
 import { BuildAnims } from './buildanim';
 import { GroundRing, PlaceHelp } from './placehelp';
 import type { RenderLayer } from './layers';
@@ -1031,10 +1032,28 @@ export class View {
       // und nah an der eigenen Stadt kaum stören
       const alpha = Math.min(1, (r.dist - ISLAND_DIST) / 10);
       for (const id of this.seenIslands) {
-        const il = this.g.islands[id], syms = this.islandSyms.get(id);
+        const il = this.g.islands[id];
+        let syms = this.islandSyms.get(id);
         if (!il || !syms?.length) continue;
+        // (L5) Erz und Gold stehen dann schon als Zeichen am Berg – in der Mitte nur noch die Pflanzen
+        if (r.dist < BERG_BIS && erkundet(this.g, id) && bergZeichen(this.g, id).length) syms = syms.filter((s) => s.icon !== '⛏️' && s.icon !== '🥇');
         const w = 40;
         syms.forEach((sym, i) => sl.add(il.cx + 0.5, LAND_Y + 3, il.cy + 0.5, `i${sym.icon}${sym.text}`, paintIsland(sym.icon, sym.text), 38, (i - (syms.length - 1) / 2) * w, 0, alpha));
+      }
+    }
+    // (L5) Zeichen für Erz und Gold am Berg erkundeter Inseln: nah klar lesbar, weiter weg kleiner,
+    // ganz weit draußen ausgeblendet (dann stehen Erz und Gold wieder in der Inselmitte)
+    if (r.dist < BERG_BIS) {
+      const px = Math.round(Math.max(30, Math.min(44, 44 - (r.dist - 20) * 0.4)));
+      const alpha = Math.min(1, (BERG_BIS - r.dist) / 12) * (r.dist < 12 ? 0.7 : 1);
+      for (const id of this.seenIslands) {
+        if (!erkundet(this.g, id)) continue;
+        for (const z of bergZeichen(this.g, id)) {
+          if (!this.g.seen[this.g.idx(Math.floor(z.x), Math.floor(z.y))]) continue; // Berg noch im Nebel
+          const gold = z.art === 'gold';
+          const y = Math.max(LAND_Y, this.terrain?.heightAt(z.x, z.y) ?? LAND_Y) + 0.4;
+          sl.add(z.x, y, z.y, gold ? 'bGold' : 'bErz', paintBerg(gold ? '🥇' : '⛏️', gold ? 'Gold' : 'Erz', gold), px, 0, px * 0.47, alpha);
+        }
       }
     }
     if (r.dist < CLUSTER_DIST) {

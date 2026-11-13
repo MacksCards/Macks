@@ -291,7 +291,9 @@ const WATER_OUT = /* glsl */ `
  */
 export function createWater(g: Game, terrain: Terrain, uni: Record<string, THREE.IUniform>): { mesh: THREE.Mesh; seenTex: THREE.DataTexture } {
   const N = g.size;
-  const geo = new THREE.PlaneGeometry(N * 5, N * 5, 160, 160).rotateX(-Math.PI / 2);
+  // Unterteilung wächst mit der Welt mit (gleich feine Wellen wie in der alten 240er-Welt)
+  const seg = Math.round(160 * Math.max(1, N / 240));
+  const geo = new THREE.PlaneGeometry(N * 5, N * 5, seg, seg).rotateX(-Math.PI / 2);
   const mat = new THREE.MeshStandardMaterial({
     color: 0xffffff, transparent: true, roughness: 0.2, metalness: 0.0, envMapIntensity: 0.85,
   });

@@ -7,7 +7,7 @@ import './info.css';
 import { BUILDINGS, BuildingId, GOOD, GOODS, GoodId, KONTOR_LEVELS, PRICES, SHIPS, ShipType, TIERS, UNITS, UnitType } from '../data';
 import { atWar, canTrain, train } from '../combat';
 import { Building, Game, HUMAN } from '../game';
-import { GROESSE_NAME, PFLANZEN, Pflanze, depositText } from '../world';
+import { inselHtml } from './inselkarte';
 import { infoLines as eventLines } from '../events';
 import { flows, ledger } from '../stats';
 import { sound } from '../audio';
@@ -531,16 +531,8 @@ export class InfoPanel {
     return { body: h, foot };
   }
 
-  /** Inselinfo: Größe, Klima, Besitzer, Fruchtbarkeit, Vorkommen im Berg */
+  /** Inselinfo: Größe, Klima, Besitzer, Fruchtbarkeit, Vorkommen im Berg – derselbe Inhalt wie die Inselkarte (ui/inselkarte.ts) */
   islandHtml(id: number): string {
-    const g = this.ui.g, isl = g.islands[id];
-    const fr = (Object.keys(PFLANZEN) as Pflanze[]).filter((p) => isl.frucht[p]).map((p) =>
-      `<div class="row"><span>${PFLANZEN[p].icon} ${PFLANZEN[p].name}</span><b>${isl.frucht[p]} %</b></div>`).join('');
-    const owner = g.kontor(HUMAN, id) ? 'Deine Insel' : g.buildings.some((b) => b.island === id && b.type === 'kontor') ? 'Besetzt' : 'Unbesiedelt';
-    const gr = GROESSE_NAME[isl.groesse];
-    return `<h3>🏝️ ${isl.name}</h3><p class="sub">${gr} · ${isl.klima === 'nord' ? 'Nördliches' : 'Südliches'} Klima · ${owner}</p>
-      <h4>Fruchtbarkeit</h4>${fr || '<p class="sub">Keine Plantagenpflanzen</p>'}
-      <p class="sub">Holz, Getreide, Schafe und Schweine gehen überall.</p>
-      <h4>Im Berg</h4><div class="row"><span>⛰️ Vorkommen</span><b>${depositText(isl)}</b></div>`;
+    return inselHtml(this.ui.g, id, 'info');
   }
 }
