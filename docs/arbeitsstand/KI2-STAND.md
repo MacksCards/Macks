@@ -1,4 +1,124 @@
-# Arbeitsstand KI2 (Computergegner) – Stand 13.11.2026 (KI2e)
+# Arbeitsstand KI2 (Computergegner) – Stand 13.11.2026 (KI2f)
+
+## KI2f (13.11.2026) – Krieg erst, wenn sich der Spieler wehren kann; Gegner auf dem Weg zu den Kaufleuten
+
+### A – Entscheidung des Nutzers: Krieg erst, wenn sich der Spieler wehren kann
+- Ein Computergegner erklärt von sich aus – auch gereizt (Kontor auf seiner Insel …) – erst Krieg, wenn der Spieler selbst
+  Soldaten ausbilden kann (Burg, Schwertkämpfer und Türme ab 200 Siedlern; das Spiel setzt dann `defendAt`), und auch dann erst
+  15 Minuten später (bei „leicht“ 30). Die feste Grenze „spätestens ab Minute 90“ in `src/combat.ts` ist weg (`kannSichWehren`).
+- Bis dahin dienen Soldaten und Söldner der Gegner nur der Verteidigung: Überfälle, Angriffe der Kriegsschiffe und die Jagd auf
+  Schiffe gibt es nur im Krieg. Erklärt der Spieler selbst Krieg, gilt die Sperre nicht. Die Vorwarnung (3 Minuten) bleibt.
+- Gegner untereinander führen keinen Krieg (gab es auch vorher nicht) – unverändert.
+- Damit die Eroberin danach wirklich angreifen kann, hält sie, sobald sich der Spieler wehren kann, auch beim Sparen für
+  Kirche und Badehaus zwei Söldner (mit nur einem ist sie nie „deutlich stärker“).
+- `docs/ANFORDERUNGEN.md` K6 angepasst; `scripts/ki-test.ts` Abschnitt 22 (darf nicht angreifen / darf angreifen, 15-Minuten-Frist,
+  Spieler erklärt selbst Krieg) und Abschnitt 8 (gereizt, aber der Spieler kann sich nicht wehren: keine Vorwarnung).
+- **Fairness-Probe** (Prüfer-Probe `fair.ts`, erweitert um „ab Minute N kann sich der Spieler wehren“; 8 Welten, 150 min, „normal“):
+  | | vorher (KI2e) | nachher |
+  |---|---|---|
+  | Spieler bleibt bei 180 Pionieren (kann sich nie wehren): Welten mit Krieg | 7 von 8 (11 Kriege, 11 × Kontor verloren) | **0 von 8**, keine Vorwarnung |
+  | Spieler kann sich ab Minute 60 wehren: Eroberin warnt / erklärt Krieg | – | warnt in 8 von 8 Welten (Minute 76–94), Krieg in 6 von 8 (frühestens Minute 79); 2 Vorwarnungen verfielen, weil ihre Bilanz kippte |
+  | Krieg vor der Wehrhaftigkeit / ohne Vorwarnung | – | 0 / 0 |
+
+### B – Kaufleute: Diagnose
+Neues Messwerkzeug `ki-sim --hindernis` (dazu Zeitpunkte 150 und 180 min): Für jeden Gegner ohne Kaufleute, aber mit mindestens
+10 Bürgerhäusern auf der Heimatinsel, steht der erste fehlende Schritt (Kirche/Badehaus freigeschaltet? gebaut? erreicht?
+volle und zufriedene Häuser? Kakao? Baumaterial?), dazu Kassenbuch der Gegner (Mittel der letzten 30 Minuten) und der Zustand
+aller Betriebe. Der Grund einer Sperre am Kontor steht jetzt in `Brain.sperrGrund`.
+
+Hindernis-Histogramm vorher (16 Welten, „normal“, Frieden; Gegner ohne Kaufleute mit ≥ 10 Bürgerhäusern):
+| Zeitpunkt | mit Kaufleuten | betroffen | Kirche nicht gebaut | Badehaus gesperrt (< 210 Bürger) | sonst |
+|---|---|---|---|---|---|
+| 120 min | 3 | 17 | 6 | 5 | Baumaterial gesperrt 2, Badehaus nicht gebaut 1, unzufrieden 2, Kirche gesperrt 1 |
+| 180 min | 7 | 23 | 8 | 6 | Baumaterial gesperrt 2, Kirche gesperrt 2, unzufrieden 3, Kirche erreicht nicht alle 1 … |
+
+Gefundene Ursachen (Einzelfälle mit Kassenbuch je 5 Minuten):
+1. **Geld für die Kirche kam nie zusammen.** Ein Gegner nimmt im Mittel ≈ 760–830 Taler je Minute Steuern ein und gibt fast
+   alles gleich wieder aus (Unterhalt ≈ 560, Handel ≈ −200, Bauen ≈ −80). Der Handel ist fast nur Sofort-Kauf von Baumaterial am
+   Kontor (Messung: Werkzeug 120, Holz 47, Eisen 46 Taler je Minute und Gegner; Verbrauchswaren zusammen ≈ 15). Auch beim
+   strengen Sparen für die Kirche baute die KI weiter Schaffarmen, Weingüter, Getreidefarmen, Webereien – samt Werkzeug zum
+   Sofort-Preis (ein Gegner mit 25 fertigen Bürgerhäusern: über 10 000 Taler in 25 Minuten, die Kirche kam nie).
+2. **Die Eroberin hatte nie Vorrang für die Kirche:** Sie führt in der Simulation ab etwa Minute 60 Krieg (der Spieler kann sich
+   ab Minute 40 wehren) und spart für Werft und Kriegsschiff – Vorrang gab es nur im Frieden und ohne Kriegskasse. Bis zu 22
+   fertige Bürgerhäuser warteten bis zum Ende.
+3. **Die Aufstiegs-Vorschau sperrte fast immer über die Nahrung** („bald nahrung“): Für jede Stufe rechnete die KI mit
+   3 Aufstiegen – auch für Bürger, die ohne Kirche und Badehaus gar nicht aufsteigen können (7,5 t Nahrung je Minute zusätzlich).
+   So kamen die Bürger kaum über 10–12 Häuser (Badehaus erst ab 210 Bürgern = 14 volle Häuser), und neue Nahrungsbetriebe kamen
+   nur für die heutigen Bewohner – die Sperre blieb.
+4. **Waren der Kolonien kamen zu langsam:** ein Routenschiff mit 4 Laderäumen für 2 Kolonien und 6 Waren; ein zweites
+   Handelsschiff lag oft ohne Aufgabe im Hafen.
+5. Weitere (nicht behoben, siehe „offen“): Weide und Felder erschöpft (nach 120 min ≈ 40 % der Betriebe „erschöpft“ oder
+   „ohne Rohstoff“, z. B. Webereien ohne Wolle), Tabakwaren fehlen vielen Bürgern dauerhaft, große Aufstiegswellen von Siedlern.
+
+### B – Änderungen (nur Computergegner, keine Sonderrechte, Spielerseite unverändert, SAVE_VERSION 6, neue Felder optional)
+- **Zweites Routenschiff** (`zweiteRoute`): Ein freies Handelsschiff fährt mit; bei mehreren Kolonien teilen sich die Schiffe die
+  Kolonien. Für eine Gründung wird es wieder frei (`freeShip(…, true)`, Ladung zuerst ins Heimatlager). Neues Feld `Brain.route2`.
+- **Vorrang für Kirche/Badehaus** auch im Krieg, sobald die halbe Soll-Zahl an Soldaten da ist (Werft und Kriegsschiff der
+  Eroberin warten); einmal 10 Minuten Verlängerung, wenn schon die Hälfte des Geldes da ist; während des Vorrangs keine weiteren
+  Söldner/Rekruten über die halbe Soll-Zahl.
+- **Strenges Sparen für die Kirche** (`trotzSparen`): nur noch Kirche/Badehaus, Nahrung bei Hunger oder fast leerem Lager, Holz
+  bei fast leerem Lager (keine Betriebe, keine Wohnhäuser, kein Wirtshaus/Schule in dieser Zeit).
+- **Kakao** beim Händler erst, wenn Kirche und Badehaus ein Bürgerhaus erreichen.
+- **Aufstiegs-Vorschau** (`assess`): je Stufe nur so viele Aufstiege (höchstens 3), wie Häuser gerade bereitstehen (voll,
+  zufrieden, Dienste des nächsten Aufstiegs), und nur deren Mehrverbrauch.
+- **Nahrung für Aufstiege** (`decide`): Gibt es schon Bürger und sperrt die Nahrung die Aufstiege, baut die KI weitere
+  Nahrungsbetriebe (bis 16 t je Minute über dem heutigen Bedarf).
+- Ausprobiert und verworfen (Messläufe mit 8 bzw. 16 Welten): Aufstieg erst bei gesicherter Stoff/Alkohol-Versorgung aller
+  bereiten Häuser (Bürger nach 90 min 67 %, Kaufleute 0); dasselbe mit Gewürzen/Tabakwaren (ohne Wirkung); Vorschau mit dem
+  vollen statt dem Mehrverbrauch (Bürger nach 90 min 65 %, Kaufleute nach 180 min 27 %); Nahrung für Aufstiege schon vor den
+  ersten Bürgern (Kaufleute nach 120 min 17 %, aber Bürger nach 90 min 63 % ✗).
+- `scripts/ki-test.ts` Abschnitt 23 (zweites Routenschiff, Vorschau ohne Kirche, strenges Sparen, Vorrang im Krieg).
+
+### Messung KI2f (16 Welten × 3 = 48 Gegner; „vorher“ = Stand KI2e – dieselbe Messung mit dem Code vom Beginn von KI2f)
+Frieden „normal“ 180 min (`--hindernis`), Krieg ab Minute 60 120 min (`--krieg`), „leicht“ 120 min, „schwer“ 180 min, `--passiv`
+8 Welten 120 min. In der Simulation kann sich der Spieler ab Minute 40 wehren – die Kriegssperre (A) ändert dort also nichts.
+| Ziel | vorher | nachher | |
+|---|---|---|---|
+| Z1 Soldaten nach 30 min Krieg / jede Eroberin | 98 % / ja | 98 % / ja | ✓ |
+| Z1 Welten mit Angriffswelle | 14/16 | 14/16 | ✓ |
+| Z1 Kriegsschiffe je Welt | 1,6 | 1,3 | ✓ (≥ 1) |
+| Z1 hungernde Häuser im Krieg ≤ 10 % | 5 % | 5 % | ✓ |
+| Z2 Eroberin ab Minute 60 mit Soldaten | 16/16 | 16/16 (alle Zeitpunkte bis 180 min) | ✓ |
+| Z2 Eroberin mit Werft hat ein Kriegsschiff | nein | nein (13 von 14 nach 180 min) | ✗ wie vorher |
+| Z2 kein Angriff ohne Vorwarnung | 0 | 0 | ✓ |
+| Z3 Ø Einwohner nach 60 min | 329 | 335 | ✓ |
+| Z3 Bürger nach 90 min ≥ 2/3 | 75 % (Krieg 73 %) | **77 %** (Krieg 71 %) | ✓ |
+| **Kaufleute nach 120 min ≥ 1/4** | **6 %** (3/48; Krieg 0 %) | **13 %** (6/48; Krieg 4 %) | ✗ |
+| **Kaufleute nach 180 min ≥ 1/2** | **15 %** (7/48) | **35 %** (17/48) | ✗ |
+| Z3 festgefahren | 0 bis 120 min, 2 bis 180 min (Krieg 1) | 1 bis 120 min, 3 bis 180 min (Krieg 2) | ✗ |
+| Z3 Hunger ≤ 10 % (höchster Anteil ab Minute 60) | 5 % | 3 % | ✓ |
+| Z3 keine Pleite (im Minus) | nach 120 min 1, nach 180 min 5 (tiefster −3 821); Krieg 3 | nach 120 min **0**, nach 180 min 3 (tiefster −7 766); Krieg 3 (tiefster −137) | ✗ |
+| Z4 Schiffe Ø ≥ 1,8 | 2,00 (Krieg 2,06) | 2,04 (Krieg 1,96) | ✓ |
+| Z5 `--passiv` 135–165 | 164 | 159 | ✓ |
+| Z5 Bürger nach 90 min leicht < normal < schwer | 67 % / 75 % / 77 % | 60 % / 77 % / 69 % | ✗ (schwer < normal) |
+| Z5 Kaufleute leicht < normal < schwer, nach 120 min | 0 / 6 % / 4 % | 0 / 13 % / **21 %** | ✓ |
+| Z5 Kaufleute nach 180 min | – / 15 % / 10 % | – / 35 % / 23 % | ✗ (schwer < normal) |
+| Z5 Einwohner nach 120 min leicht < normal < schwer | 311 / 370 / 368 | 299 / 383 / 392 | ✓ (knapp) |
+| Z6 KI je Spielschritt Ø / Spitze (8 Welten, `--wdh 3`, allein) | 0,130 / 14,8 ms | Z6WERT | Z6OK |
+
+Hindernisse nachher (Frieden, „normal“): nach 120 min 6 mit Kaufleuten, 22 betroffen – Kirche nicht gebaut 10, Badehaus gesperrt
+(< 210 Bürger) 4, Werkzeug zum Ausbau 2, Baumaterial gesperrt 2, Kakao 1, unzufrieden 2 …; nach 180 min 17 mit Kaufleuten,
+18 betroffen – Badehaus gesperrt 7, Kirche nicht gebaut 5, sonst je 1. Kassenbuch nach 120 min (Taler je Minute und Gegner):
+Steuern 800 (vorher 762), Betriebe −311, Dienste −239, Militär −29, Handel +53/−189 (vorher −200), Bauen −78.
+Messprotokolle (nicht im Projekt): Arbeitsordner der Sitzung, `ki2f/` (b0-* = vorher, G-* = nachher, fair*.log, diag3.ts).
+
+### Was offen bleibt (ehrlich, mit Zahlen)
+- **Kaufleute verfehlt:** nach 120 min 13 % statt 25 %, nach 180 min 35 % statt 50 % (vorher 6 % / 15 %). Die verbleibenden
+  Hindernisse: Die Gegner haben nach 120 min im Mittel 9 Bürgerhäuser; für das Badehaus braucht es 14 volle (210 Bürger), und
+  die Nahrung, Stoffe und Tabakwaren für mehr Bürger liefern die Betriebe nicht (nach 120 min sind ≈ 40 % aller Betriebe
+  „erschöpft“ oder „ohne Rohstoff“: Weide, Felder und Wild nachgewachsen zu langsam, Webereien ohne Wolle). Die Kirche kostet mit
+  Material ≈ 2 700 Taler – bei ≈ 800 Talern Steuern und ≈ 580 Unterhalt je Minute bleibt wenig; Werkzeug zum Sofort-Preis frisst
+  ≈ 120 Taler je Minute. Ein weiterer Schritt wäre eine eigene Werkzeug-Kette mit Eisen vom Händler als Pflicht und Betriebe mit
+  freiem Weideland – das ist mehr als eine Nachbesserung.
+- **„schwer“:** liegt bei den Kaufleuten nach 120 min vor „normal“ (21 % gegen 13 %), nach 180 min dahinter (23 % gegen 35 %) und
+  bei den Bürgern nach 90 min dahinter (69 % gegen 77 %). „schwer“ hat bei 180 min mehr festgefahrene Städte (8: 3 × Hunger,
+  2 × Abstieg, 3 × viel Geld ohne Bau) und 9 Gegner im Minus (tiefster −8 926); vorher 2 bzw. 1. Ursache nicht abschließend
+  geklärt (mehr Häuser je Insel und höhere Einwohnergrenze bei gleichen Engpässen).
+- **Pleite und festgefahren:** bei „normal“ bis 120 min 0 im Minus, danach einzelne Gegner nach Hunger mit großer Stadt (180 min:
+  3, tiefster −7 766); festgefahren 1 bis 120 min (Hunger), 3 bis 180 min.
+- **Z2 Kriegsschiff der Eroberin mit Werft:** wie vorher nicht in allen Welten (13 von 14 nach 180 min).
+- **Fairness-Probe:** In 2 von 8 Welten verfiel die Vorwarnung der Eroberin (ihre Bilanz kippte), dort kam kein Krieg.
+
 
 ## KI2e (13.11.2026) – Behebungen aus der Prüfung von KI2d
 Die unabhängige Prüfung von KI2d fand vier Fehler (Kriegskasse/Werft, Nahrung der Kolonie, Kirche ohne Bauplatz, zu viele
@@ -78,7 +198,7 @@ p1 = passiv, z6 = Rechenzeit, basis-f = alter Code mit neuer Erkennung, diag2.ts
   Ein erster KI2d-Lauf brach durch einen Neustart ab; seine zwei Zwischenstände sind übernommen. Danach am Wachstum
   weitergearbeitet (Ursachen und Änderungen: `docs/OFFEN.md`, Abschnitt „Nachbesserung KI2d“). Diagnose und Umbauplan
   von KI2b: `ki2-diagnose-plan.md` (bleibt als Nachschlagewerk).
-- KI2d wurde unabhängig geprüft (Befund siehe KI2e oben); KI2e ist noch nicht geprüft und noch nicht mit dem Hauptzweig zusammengeführt.
+- KI2d wurde unabhängig geprüft (Befund siehe KI2e oben). 13.11.2026 (KI2f): Kriegssperre nach der Entscheidung des Nutzers und Arbeit an den Kaufleuten (oben); KI2e und KI2f sind noch nicht geprüft und noch nicht mit dem Hauptzweig zusammengeführt.
 
 ## Ausgangsstand nach dem Einspielen (eigene Messung, 8 Welten × 3 Gegner, „normal“, 120 min)
 - Frieden: Einwohner nach 60 min Ø 334, Bürger nach 90 min 33 %, Kaufleute 0 %, im Minus 2, Spitze 14,1 ms (ruhig).
@@ -118,10 +238,9 @@ Messprotokolle (nicht im Projekt): Arbeitsordner der Sitzung, `ki2d/f1-*.log`.
 - Wo es klappt (5 von 48), kommen die ersten Kaufleute zwischen Minute 90 und 120.
 
 ## Nächste Schritte
-1. Unabhängige Prüfung von KI2e (Ziele oben, Regeln in CLAUDE.md).
-2. Offene Punkte: Kaufleute (Tabakwaren/Gewürze und Alkohol in Menge – Kolonien mit mehr Karren und Schiffen), Kosten
-   senken bei dauerhaft negativer Bilanz, Hausgrenze nach dem Vorbild, „schwer“ klar vor „normal“. Danach die Frage des
-   Nutzers zum Krieg (wann ein Gegner von sich aus angreift) – in KI2e bewusst nicht angefasst.
+1. Unabhängige Prüfung von KI2f (Ziele oben, Regeln in CLAUDE.md, vor allem die Kriegssperre).
+2. Offene Punkte: Kaufleute (Badehaus braucht 14 volle Bürgerhäuser – Nahrung, Stoffe, Tabakwaren für mehr Bürger; Werkzeug-Kette
+   statt Sofort-Kauf; Betriebe mit freiem Weideland), „schwer“ stabil vor „normal“, einzelne Pleiten nach Hunger.
 3. Danach ins Spiel übernehmen und veröffentlichen.
 
 ## Frühere Prüfung (KI2b, vor KI2c – nur noch zur Geschichte)

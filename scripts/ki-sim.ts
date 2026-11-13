@@ -488,8 +488,9 @@ for (const m of MARKS) {
   if (m >= 60) Z.minus = Math.max(Z.minus, minus);
   if (m === 120) Z.kauf = kauf / r.length;
   if (m === 180) Z.kauf180 = kauf / r.length;
+  // (KI2f) Schiffe wie im Ziel nach 120 min (bei längeren Läufen nicht am Ende)
+  if (m === Math.min(120, MINUTES)) Z.schiffe = avg(r.map((x) => x.schiffe));
   if (m === MINUTES) {
-    Z.schiffe = avg(r.map((x) => x.schiffe));
     Z.navy = r.reduce((a, x) => a + x.kriegsschiffe, 0) / WORLDS;
     Z.eroNavy = ero.every((x) => !x.werft || x.kriegsschiffe > 0);
     Z.einwEnd = avg(pop);
