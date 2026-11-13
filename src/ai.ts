@@ -265,7 +265,7 @@ export interface Brain extends AIState {
   /** (KI2d) nur Vorsparen (das Ziel ist noch nicht erlaubt) – dann nicht streng */
   sparVor?: boolean;
   /** (KI2d) Vorrang für Kirche oder Badehaus: viele fertige Bürgerhäuser warten nur darauf (Dienst, seit wann) */
-  vorrang?: { s: BuildingId; t: number };
+  vorrang?: { s: BuildingId; t: number; verl?: boolean };
   /** (KI2d) bis dahin (Spielzeit) kein neuer Vorrang – der letzte kam in 15 Minuten nicht zustande */
   vorrangPause?: number;
   /** Grundbedarf der heutigen Bewohner gerade zu knapp (dann keine neuen Häuser) */
@@ -2089,6 +2089,27 @@ function assess(g: Game, p: Player, c: City) {
     if ((TIERS[h.tier].next?.services ?? []).some((sv) => !cov?.has(sv))) continue;
     if (g.upgradeGoods(h).every((r) => r.ok)) { bereit = true; break; }
   }
+  // (KI2f) Der Schalter gibt die Aufstiege der ganzen Insel frei – auch die aller Pionier- und Siedlerhäuser, die gerade bereit
+  // sind. Steht ein Haus bereit, Bürger (Kaufmann) zu werden, rechnet die KI darum vorher, was alle dann aufsteigenden Häuser
+  // zusätzlich verbrauchen: Reichen eigene Betriebe, Kolonien und der Vorrat (15 Minuten) für Stoffe und Alkohol nicht, bleibt
+  // gesperrt. Vorher stiegen so in 15 Minuten 26 Pionierhäuser zu Siedlern auf, weil ein einziges Siedlerhaus Bürger werden
+  // sollte – danach fehlten 14 t Stoffe und 13 t Alkohol je Minute, die Steuern fielen auf die Hälfte, und die Stadt kam nie
+  // wieder auf die Beine.
+  if (bereit && KI2F.e3) {
+    const PRUEF: GoodId[] = KI2F.e4 ? ['stoff', 'alkohol', 'gewuerze', 'tabakwaren'] : ['stoff', 'alkohol'];
+    const extra: Partial<Record<GoodId, number>> = {};
+    for (const h of c.houses) {
+      if (h.tier >= lim || h.residents < TIERS[h.tier].maxResidents || h.happy < 0.85) continue;
+      const cov = g.coverage.get(h.id);
+      if ((TIERS[h.tier].next?.services ?? []).some((sv) => !cov?.has(sv)) || !g.upgradeGoods(h).every((r) => r.ok)) continue;
+      const nx = TIERS[h.tier + 1];
+      for (const gd of PRUEF) extra[gd] = (extra[gd] ?? 0) + nx.maxResidents * (nx.consumes[gd] ?? 0) - h.residents * (TIERS[h.tier].consumes[gd] ?? 0);
+    }
+    for (const gd of PRUEF) {
+      const lack = (use[gd] ?? 0) + (extra[gd] ?? 0) - (c.out[gd] ?? 0) - (kol[gd] ?? 0);
+      if (lack > 0.3 && c.lager[gd] < lack * 15) bereit = false;
+    }
+  }
   let short = false, knapp = false;
   for (const [gd, soon] of next) {
     if (bereit && gd !== 'nahrung') { if (grow) add(gd, soon); continue; }
@@ -2525,6 +2546,9 @@ function vorrang(g: Game, p: Player, c: City): BuildingId | undefined {
     const pl = dienstPlatz(g, p, c, 2, s);
     if (!pl.frei && !pl.abriss) continue;
     if (b.vorrang?.s !== s) b.vorrang = { s, t: g.time };
+    // (KI2f) ist schon die Hälfte des Geldes beisammen, einmal 10 Minuten Verlängerung (vorher verfiel der Vorrang oft kurz vor
+    // dem Ziel, und in der Pause ging das Geld wieder in andere Bauten)
+    if (KI2F.e6 && g.time - b.vorrang.t > VORRANG_MAX && !b.vorrang.verl && p.money >= (b.sparziel ?? 0) * 0.5) { b.vorrang.t += 600; b.vorrang.verl = true; }
     if (g.time - b.vorrang.t > VORRANG_MAX) { b.vorrangPause = g.time + 600; return ende(); }
     return s;
   }
@@ -2718,7 +2742,9 @@ function tradeOrders(g: Game, p: Player, c: City, home: boolean) {
   if (home && c.top >= 1 && (mg.alkohol ?? 0) > 0.3) want('alkohol', (mg.alkohol ?? 0) * 5 + 6);
   // (KI2c) Waren für den nächsten Aufstieg und die Bürger (Gewürze, Tabakwaren, Kakao) ebenso, sobald es Siedler gibt –
   // bis eine Kolonie sie liefert (vorher nur mit Reserve + 2 000 Talern in der Kasse – die Siedler blieben Siedler)
-  if (home && c.top >= 1 && !b.sparen && !b.werftSparen) for (const gd of LUXUS) if ((mg[gd] ?? 0) > 0.3) want(gd, (mg[gd] ?? 0) * 4 + 4);
+  // (KI2f) Kakao erst, wenn Kirche und Badehaus ein Bürgerhaus erreichen (vorher ist er nur Vorrat, den niemand braucht)
+  const kakaoJetzt = !KI2F.e5 || c.top >= 3 || c.houses.some((h) => h.tier === 2 && g.coverage.get(h.id)?.has('kirche') && g.coverage.get(h.id)?.has('badehaus'));
+  if (home && c.top >= 1 && !b.sparen && !b.werftSparen) for (const gd of LUXUS) if ((mg[gd] ?? 0) > 0.3 && (gd !== 'kakao' || kakaoJetzt)) want(gd, (mg[gd] ?? 0) * 4 + 4);
   // (KI2d) Wohnen schon Bürger (Kaufleute) dort, verbrauchen sie Gewürze und Tabakwaren (Kakao) laufend: die gibt es auch
   // während die KI spart – ein Bürgerhaus zahlt etwa 39 Taler Steuern je Minute, seine Gewürze kosten beim Händler etwa
   // 23. Ohne sie blieben die Bürger unzufrieden (die Häuser füllten sich nicht, und 210 Bürger für das Badehaus kamen nie
