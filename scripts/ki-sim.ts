@@ -37,6 +37,8 @@
 //   npx esbuild scripts/ki-sim.ts --bundle --platform=node --outfile=dist/ki-sim.cjs && node --expose-gc dist/ki-sim.cjs
 // Optionen: --welten 12   --minuten 120   --wdh 3 (Wiederholungen der Startmessung)   --stufe leicht|normal|schwer
 //           --passiv (Spieler ohne Einwohner)   --schnell (4 Welten, 60 min)   --liste (jede KI einzeln)
+//           --hindernis (KI2f: je Zeitpunkt ab 90 min für jeden Gegner ohne Kaufleute, aber mit mindestens 10 Bürgerhäusern,
+//                        was dem nächsten Schritt fehlt – als Tabelle über alle Welten; dazu je Gegner eine Zeile)
 //           --krieg (R2-Fix2: in Minute 60 erklärt der Spieler allen Gegnern den Krieg – zeigt, wie sie dann rüsten:
 //                    Soldaten und Kriegsschiffe nach 90 und 120 min)
 // Der Zufall ist je Welt fest eingestellt: gleiche Optionen ergeben gleiche Zahlen (bis auf die Zeiten).
@@ -74,8 +76,9 @@ const LIST = flag('liste');
 const PASSIV = flag('passiv');
 const KRIEG = flag('krieg');
 const STUFE = sarg('stufe', 'normal') as Schwierigkeit;
+const HINDERNIS = flag('hindernis');
 const DT = 0.25; // wie im Spiel: Sekunden Spielzeit je Rechenschritt
-const MARKS = [20, 60, 90, 120].filter((m) => m <= MINUTES);
+const MARKS = [20, 60, 90, 120, 150, 180].filter((m) => m <= MINUTES);
 if (!MARKS.includes(MINUTES)) MARKS.push(MINUTES);
 const SEEDS = [1, 2, 3, 42, 99, 123, 777, 2024, 31337, 4711, 5555, 8080, 9999, 12345, 54321, 65432, 70000, 99999, 815657, 871090];
 const seedOf = (i: number) => (i < SEEDS.length ? SEEDS[i] : 1000003 + i * 7919);
@@ -226,6 +229,48 @@ function lacking(g: Game, owner: number, island: number, good: string): number {
   return n;
 }
 
+/** (KI2f) Was einem Gegner ohne Kaufleute, aber mit mindestens 10 Bürgerhäusern auf seiner Heimatinsel zum ersten
+ *  Kaufmann fehlt – in der Reihenfolge, in der das Spiel prüft: Kirche/Badehaus (freigeschaltet? gebaut? erreicht die
+ *  Häuser?), volle und zufriedene Häuser (sonst: was fehlt), Kakao, Baumaterial, Geld. Ergebnis: Hauptgrund und Einzelheiten
+ *  (undefined = Gegner gehört nicht dazu). */
+function hindernis(g: Game, p: Player): { grund: string; text: string } | undefined {
+  const isl = (p.brain as Brain).island;
+  const hs = g.buildings.filter((b) => b.owner === p.id && b.type === 'haus');
+  if (hs.some((h) => h.tier >= 3)) return undefined;
+  const bu = hs.filter((h) => h.island === isl && h.tier === 2);
+  if (bu.length < 10) return undefined;
+  const bs = g.buildings.filter((b) => b.owner === p.id && b.island === isl);
+  const buerger = bu.reduce((a, h) => a + h.residents, 0), pop = g.maxPop(2, p.id);
+  const l = g.lagerOf(p.id, isl) as Record<string, number> | null;
+  const cnt = (f: (h: typeof bu[number]) => boolean) => bu.filter(f).length;
+  const cov = (s: string) => cnt((h) => !!g.coverage.get(h.id)?.has(s as never));
+  const voll = bu.filter((h) => h.residents >= TIERS[2].maxResidents), froh = voll.filter((h) => h.happy >= 0.85);
+  // was den Häusern fehlt (Waren der heutigen Stufe, Dienste, Steuern), je Haus der Hauptgrund
+  const lack = new Map<string, number>();
+  for (const h of bu) if (h.happy < 0.85 || h.residents < TIERS[2].maxResidents) { const w = g.houseLack(h).replace(/ in der Nähe fehlt| fehlt/, ''); lack.set(w, (lack.get(w) ?? 0) + 1); }
+  const lackTxt = [...lack].sort((a, b) => b[1] - a[1]).map(([a, n]) => `${a} ${n}`).join(', ');
+  const block = new Map<string, number>();
+  for (const h of bu) { const r = (g.upgradeBlocker(h) ?? 'bereit').replace(/\s*\(.*\)/, '').replace(/\d+/g, '#'); block.set(r, (block.get(r) ?? 0) + 1); }
+  const kirchen = bs.filter((b) => b.type === 'kirche').length, baeder = bs.filter((b) => b.type === 'badehaus').length;
+  const b = p.brain as Brain;
+  const text = `Bürgerhäuser ${bu.length} (voll ${voll.length}, voll+froh ${froh.length}) · Bürger ${buerger}/${pop} · Kirche ${kirchen} (erreicht ${cov('kirche')}) · Badehaus ${baeder} (erreicht ${cov('badehaus')}) · Geld ${Math.round(p.money)} · Lager kakao ${Math.round(l?.kakao ?? 0)} stein ${Math.round(l?.stein ?? 0)} werkz ${Math.round(l?.werkzeug ?? 0)} holz ${Math.round(l?.holz ?? 0)} · Sperre ${g.kontor(p.id, isl)?.matLock ? 'ja' : 'nein'} · sparen ${b.sparZweck ?? '-'}/${b.sparziel ?? '-'} vorrang ${b.vorrang?.s ?? '-'} · fehlt den Häusern: ${lackTxt || '-'} · Aufstieg: ${[...block].sort((a, c) => c[1] - a[1]).map(([a, n]) => `${a} ${n}`).join(' | ')}`;
+  let grund: string;
+  const svc = (id: 'kirche' | 'badehaus', ab: number) => (pop < ab ? `${id === 'kirche' ? 'Kirche' : 'Badehaus'} noch gesperrt (unter ${ab} Bürgern)` : (id === 'kirche' ? kirchen : baeder) === 0 ? `${id === 'kirche' ? 'Kirche' : 'Badehaus'} nicht gebaut` : `${id === 'kirche' ? 'Kirche' : 'Badehaus'} erreicht nicht alle`);
+  if (!froh.length) grund = `kein Haus voll und zufrieden (${[...lack].sort((a, c) => c[1] - a[1])[0]?.[0] ?? '?'})`;
+  else if (!froh.some((h) => g.coverage.get(h.id)?.has('kirche'))) grund = svc('kirche', 150);
+  else if (!froh.some((h) => g.coverage.get(h.id)?.has('kirche') && g.coverage.get(h.id)?.has('badehaus'))) grund = svc('badehaus', 210);
+  else {
+    const ready = froh.filter((h) => g.coverage.get(h.id)?.has('kirche') && g.coverage.get(h.id)?.has('badehaus'));
+    const r = ready.map((h) => g.upgradeBlocker(h) ?? 'bereit');
+    if (r.some((x) => /Kakao/.test(x))) grund = (l?.kakao ?? 0) < 1 ? 'Kakao fehlt' : 'zu wenig Kakao';
+    else if (r.some((x) => /gesperrt/.test(x))) grund = 'Baumaterial gesperrt';
+    else if (r.some((x) => /zum Ausbau/.test(x))) grund = `Material zum Ausbau (${r.find((x) => /zum Ausbau/.test(x))!.replace(/ zum Ausbau/, '').slice(0, 30)})`;
+    else grund = 'Aufstieg läuft gerade';
+  }
+  return { grund, text };
+}
+const hindernisse = new Map<number, Map<string, number>>(); // Zeitpunkt → Grund → Zahl der Gegner
+
 // ---------- 1. Anfangsstoß: Start jeder Welt mehrmals, je Denkschritt die kürzeste Zeit ----------
 const startMax: number[] = [];
 const startMaxAll: number[] = [];
@@ -357,6 +402,15 @@ for (let w = 0; w < WORLDS; w++) {
       for (const p of world.ais) {
         const r = snapshot(world.g, w, p);
         rows.get(MARKS[mark])!.push(r);
+        if (HINDERNIS && MARKS[mark] >= 90) {
+          const h = hindernis(world.g, p);
+          if (h) {
+            const m = hindernisse.get(MARKS[mark]) ?? new Map<string, number>();
+            hindernisse.set(MARKS[mark], m);
+            m.set(h.grund, (m.get(h.grund) ?? 0) + 1);
+            console.log(`  HINDERNIS Welt ${w} nach ${MARKS[mark]} min ${persoenlichkeit(p).titel}: ${h.grund} – ${h.text}`);
+          }
+        }
         if (MARKS[mark] >= 60) maxOver = Math.max(maxOver, r.einw / r.grenze - 1);
       }
       mark++;
@@ -380,7 +434,7 @@ const avg = (a: number[]) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length
 const q = (a: number[], p: number) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.min(s.length - 1, Math.floor(p * s.length))] : 0; };
 const goals: [string, boolean][] = [];
 /** Messwerte für die Ziele Z1–Z6 (KI2b) */
-const Z = { einw60: 0, buerger90: 0, kauf: 0, sold90: 0, ero90: false, eroFrieden: 1, eroNavy: false, hunger: 0, minus: 0, schiffe: 0, navy: 0, einwEnd: 0 };
+const Z = { einw60: 0, buerger90: 0, kauf: 0, kauf180: -1, sold90: 0, ero90: false, eroFrieden: 1, eroNavy: false, hunger: 0, minus: 0, schiffe: 0, navy: 0, einwEnd: 0 };
 
 console.log(`\nComputergegner-Simulation: ${WORLDS} Welten × 3 Gegner, ${MINUTES} Spielminuten, Schwierigkeit „${STUFE}“, Spieler ${PASSIV ? 'passiv (0 Einwohner)' : 'nach der Kurve'}${KRIEG ? ', Krieg ab Minute 60' : ''}`);
 for (const m of MARKS) {
@@ -409,8 +463,9 @@ for (const m of MARKS) {
   if (m >= 60 && !KRIEG) Z.eroFrieden = Math.min(Z.eroFrieden, ero.length ? ero.filter((x) => x.soldaten > 0).length / ero.length : 1);
   if (m >= 60) Z.hunger = Math.max(Z.hunger, hungry);
   if (m >= 60) Z.minus = Math.max(Z.minus, minus);
+  if (m === 120) Z.kauf = kauf / r.length;
+  if (m === 180) Z.kauf180 = kauf / r.length;
   if (m === MINUTES) {
-    Z.kauf = kauf / r.length;
     Z.schiffe = avg(r.map((x) => x.schiffe));
     Z.navy = r.reduce((a, x) => a + x.kriegsschiffe, 0) / WORLDS;
     Z.eroNavy = ero.every((x) => !x.werft || x.kriegsschiffe > 0);
@@ -468,6 +523,14 @@ console.log(`Spieler-Kontor als Angriffsziel ab Minute 40: ${humanKontor}/${WORL
 console.log(`Angriffe ohne vorherige Vorwarnung: ${ohneWarnung.size}`);
 console.log(`Städte mit über 20 % hungernden Häusern (ab Minute 60, zu einem der Zeitpunkte): ${hungerStaedte.size}${hungerStaedte.size ? ' – ' + [...hungerStaedte].join(', ') : ''}`);
 console.log(`Festgefahrene Städte: ${stuck.size}${stuck.size ? ' – ' + [...stuck].map(([k, v]) => `${k}: ${v}`).join(' · ') : ''}`);
+if (HINDERNIS) {
+  console.log('\nHindernisse zum ersten Kaufmann (Gegner ohne Kaufleute, aber mit mindestens 10 Bürgerhäusern auf der Heimatinsel):');
+  for (const m of MARKS.filter((x) => x >= 90)) {
+    const h = hindernisse.get(m) ?? new Map<string, number>(), n = [...h.values()].reduce((a, v) => a + v, 0);
+    const kauf = rows.get(m)!.filter((x) => x.stufen.slice(3).some((v) => v > 0)).length;
+    console.log(`  nach ${m} min: mit Kaufleuten ${kauf}, betroffen ${n} – ${[...h].sort((a, b) => b[1] - a[1]).map(([a, v]) => `${a}: ${v}`).join(' · ') || '-'}`);
+  }
+}
 const zielZ: [string, boolean][] = [];
 const aiAvg = avg(aiMs), aiMax = q(aiMs, 1);
 if (STUFE === 'normal' && !PASSIV) {
@@ -484,6 +547,7 @@ if (STUFE === 'normal' && !PASSIV) {
   zielZ.push([`Z3 Ø ≥ 300 Einwohner nach 60 min (${de(Z.einw60)})`, Z.einw60 >= 300]);
   if (MINUTES >= 90) zielZ.push([`Z3 Bürger nach 90 min bei ≥ 2/3 (${de(Z.buerger90 * 100)} %)`, Z.buerger90 >= 2 / 3]);
   if (MINUTES >= 120) zielZ.push([`Z3 Kaufleute nach 120 min bei ≥ 1/4 (${de(Z.kauf * 100)} %)`, Z.kauf >= 0.25]);
+  if (MINUTES >= 180) zielZ.push([`Z3 Kaufleute nach 180 min bei ≥ 1/2 (${de(Z.kauf180 * 100)} %)`, Z.kauf180 >= 0.5]);
   zielZ.push([`Z3 keine festgefahrene Stadt (${stuck.size})`, stuck.size === 0]);
   zielZ.push([`Z3 hungernde Häuser ab Minute 60 ≤ 10 % (höchstens ${de(Z.hunger * 100)} %)`, Z.hunger <= 0.1]);
   zielZ.push([`Z3 keine Pleite (im Minus ab Minute 60 höchstens ${Z.minus})`, Z.minus === 0]);

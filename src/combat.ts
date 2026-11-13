@@ -1238,13 +1238,16 @@ export function tickAIMilitary(g: Game) {
     const me = g.players[HUMAN];
     const spaet = kiGrenzen(g).angriff === 'spaet';
     b.kriegT ??= per.kriegAb * (spaet ? 1.5 : 1) + rng(g.seed * 13 + p.id * 71)() * 900;
-    const canDefend = me.defendAt;
     const fair = g.time > (me.graceUntil ?? 0) && g.time - (p.peaceAt?.[HUMAN] ?? -9999) > 900;
-    // aus eigenem Antrieb erst, wenn sich der Spieler wehren kann (Burg/Türme ab 200 Siedlern) oder sehr spät
-    const gate = (canDefend !== undefined && g.time - canDefend > (spaet ? 1800 : 900)) || g.time > (spaet ? 7200 : 5400);
+    // (KI2f, Entscheidung des Nutzers vom 13.11.2026) Krieg von sich aus erst, wenn sich der Spieler wehren kann –
+    // also selbst Soldaten ausbilden und Burg/Türme bauen kann (ab 200 Siedlern, defendAt) – und auch dann erst 15
+    // (bei „leicht“ 30) Minuten später. Die frühere feste Grenze (spätestens ab Minute 90) gibt es nicht mehr.
+    const gate = kannSichWehren(g, spaet ? 1800 : 900);
     const mineStr = strength(g, p.id), hisStr = strength(g, HUMAN);
     const own = per.krieg > 0 && g.time > b.kriegT && gate && mineStr > hisStr * per.mut + 3;
-    const provoked = (b.aerger ?? 0) >= per.geduld && mineStr > 0;
+    // gereizt (Kontor auf seiner Insel …) ebenfalls nur gegen einen Spieler, der sich wehren kann – bis dahin dienen
+    // Soldaten und Söldner des Gegners nur der Verteidigung
+    const provoked = (b.aerger ?? 0) >= per.geduld && mineStr > 0 && kannSichWehren(g, 0);
     const ready = !war && fair && plus > 0 && (own || provoked);
     if (!ready) {
       // Lage hat sich geändert: Vorwarnung verfällt
@@ -1281,6 +1284,14 @@ export function tickAIMilitary(g: Game) {
     raid(g, p.id, mine, sollTruppen(g, p));
     seaAttack(g, p);
   }
+}
+
+/** (KI2f) Kann sich der Spieler wehren – also selbst Soldaten ausbilden (Burg, Schwertkämpfer und Türme ab 200
+ *  Siedlern, dann setzt das Spiel defendAt) – und das seit mindestens `seit` Sekunden? Erst dann erklärt ein
+ *  Computergegner von sich aus Krieg. Erklärt der Spieler selbst Krieg, gilt die Sperre nicht (declareWar). */
+export function kannSichWehren(g: Game, seit = 0): boolean {
+  const at = g.players[HUMAN]?.defendAt;
+  return at !== undefined && g.time - at >= seit;
 }
 
 /** Abstand zwischen zwei Angriffen der Kriegsschiffe (Sekunden) */
