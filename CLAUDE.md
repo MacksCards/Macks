@@ -36,6 +36,7 @@ Arbeitstitel: **Neue Ufer** – ein Aufbau-Strategiespiel, inhaltlich so nah wie
 - **Felder:** Farm/Plantage legt beim Bau automatisch sichtbare Felder an (5 Taler je Feld, sie reifen erst); Feld-Werkzeug zum Nachbessern.
 - **Grafik:** sichtbare Fehler sofort im Code beheben, dann Meshy-Probe mit 3 Modellen (Wohnhaus, Kontor, Schaf); nach Freigabe alle Modelle mit Meshy, im Code nur nachbauen, was Meshy nicht liefert. Schlüssel MESHY_API_KEY legt der Nutzer in den Umgebungs-Einstellungen an (nie im Chat).
 - **Schwierigkeit wählbar** (leicht/normal/schwer, Startgeld 20 000/15 000/10 000); Standard „normal“: Gegner wachsen bis Kaufleute, besiedeln 2–3 Inseln, greifen nach Vorwarnung an; Katastrophen standardmäßig „mild“.
+- **Gegner greifen nur an, wenn der Spieler sich wehren kann** *(Entscheidung vom 13.11.2026)*: Ein Computergegner erklärt von sich aus erst Krieg, wenn der Spieler selbst Soldaten bauen kann (keine feste 90-Minuten-Grenze). Söldner der Gegner dienen bis dahin nur der Verteidigung.
 - **Inselgrößen wie 1602** (fünf Größenklassen, größere Welt, beim Start wählbar) – erst nach der Grafik-Leistungsarbeit und einem Test auf dem iPhone des Nutzers.
 
 ## Arbeitsweise
