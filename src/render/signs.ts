@@ -205,24 +205,30 @@ export function paintIsland(icon: string, text: string): Painter {
 
 /**
  * (L5) Zeichen am Berg für ein Vorkommen: kleines Schild mit Symbol und Wort („Erz“, „Gold“) und einer Spitze nach
- * unten, die auf den Berg zeigt. Gold mit goldenem Rand, Erz mit grauem. Die Spitze liegt am unteren Rand der Zelle.
+ * unten, die auf den Berg zeigt. Gold mit goldenem Rand, Erz mit dunklem. blass = Erz oben abgebaut, nur die tiefe
+ * Erzmine fördert noch (graues Schild, gestrichelter Rand). Die Spitze liegt am unteren Rand der Zelle.
  */
-export function paintBerg(icon: string, text: string, gold: boolean): Painter {
+export function paintBerg(icon: string, text: string, gold: boolean, blass = false): Painter {
   return (ctx, s) => {
     const x0 = s * 0.1, x1 = s * 0.9, y0 = s * 0.05, y1 = s * 0.8;
     // helles Schild (Pergament): hebt sich vom grauen Fels und vom grünen Wald gut ab
     ctx.shadowColor = 'rgba(0,0,0,0.55)'; ctx.shadowBlur = s * 0.06; ctx.shadowOffsetY = s * 0.02;
-    ctx.fillStyle = gold ? '#fbe7a6' : '#f4ead4';
+    ctx.fillStyle = gold ? '#fbe7a6' : blass ? '#cfc8bb' : '#f4ead4';
     rrect(ctx, x0, y0, x1 - x0, y1 - y0, s * 0.14); ctx.fill();
     ctx.beginPath(); ctx.moveTo(s * 0.39, y1 - 1); ctx.lineTo(s * 0.5, s * 0.98); ctx.lineTo(s * 0.61, y1 - 1); ctx.closePath(); ctx.fill();
     ctx.shadowColor = 'transparent'; ctx.shadowOffsetY = 0;
     ctx.strokeStyle = gold ? '#b8861c' : '#5d4a32'; ctx.lineWidth = s * 0.04;
+    if (blass) ctx.setLineDash([s * 0.07, s * 0.05]);
     rrect(ctx, x0, y0, x1 - x0, y1 - y0, s * 0.14); ctx.stroke();
+    ctx.setLineDash([]);
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.font = `${Math.round(s * 0.31)}px ${EMOJI}`;
-    ctx.fillText(icon, s / 2, s * 0.26);
+    ctx.font = `${Math.round(s * 0.3)}px ${EMOJI}`;
+    ctx.fillText(icon, s / 2, s * 0.25);
     ctx.fillStyle = gold ? '#7a5208' : '#3a2c1f';
-    ctx.font = `800 ${Math.round(s * 0.27)}px ${TEXT}`;
+    // möglichst große Schrift (30 % der Zelle), bei längerem Wort („Erz tief“) so klein, dass es ins Schild passt
+    let fs = Math.round(s * 0.3);
+    ctx.font = `800 ${fs}px ${TEXT}`;
+    while (fs > s * 0.18 && ctx.measureText(text).width > (x1 - x0) * 0.92) { fs--; ctx.font = `800 ${fs}px ${TEXT}`; }
     ctx.fillText(text, s / 2, s * 0.6);
   };
 }

@@ -542,10 +542,11 @@ export class Hud {
       const lr = document.querySelector<HTMLElement>('#hud .left')?.getBoundingClientRect();
       // freier Bereich: nicht unter dem Infofenster, den Kartenknöpfen oder der Aufgabe
       const box = (sel: string) => { const e = document.querySelector<HTMLElement>(sel); const b = e && e.offsetParent !== null ? e.getBoundingClientRect() : null; return b && b.width ? b : null; };
-      const ir = box('#info'), nr = box('#nav'), qr = box('#quest');
+      const ir = box('#info'), nr = box('#nav'), qr = box('#quest'), kr = box('#inselkarte');
       const left = (lr && lr.width ? lr.right : rc.left) + 30;
       const right = Math.min(rc.right, ir ? ir.left : rc.right, nr ? nr.left : rc.right) - 30;
-      const bottom = Math.min(rc.bottom - 30, qr ? qr.top - 34 : rc.bottom);
+      // (L5) auch nicht unter der Inselkarte unten
+      const bottom = Math.min(rc.bottom - 30, qr ? qr.top - 34 : rc.bottom, kr ? kr.top - 34 : rc.bottom);
       const cx = (left + right) / 2, cy = (top + bottom) / 2;
       let x = p.x, y = p.y, ang = Math.PI / 2;
       const inside = !p.behind && x > left && x < right && y > top && y < bottom;

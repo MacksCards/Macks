@@ -196,6 +196,22 @@ const avg = (a: number[]) => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length
   }
   check('Zeichen am Berg: Erz bzw. Gold stehen auf einem Bergfeld der Insel', okMarks === withDep && withDep > 0, `${okMarks}/${withDep}`);
   check('Zeichen am Berg: Inseln ohne Vorkommen haben keins', badNoDep === 0, `${badNoDep}/${noDep}`);
+  // Erz ehrlich (Regel 16): Restmenge oben, „oben abgebaut“ mit Rest für die tiefe Erzmine, ganz erschöpft
+  {
+    const ore = g.islands.find((i) => i.erz > 0 && !i.erzEndlos && !i.gold && hasBerg(g, i))!;
+    const save = { erz: ore.erz, deep: ore.erzDeep };
+    ore.erz = 120;
+    const a = inselInfo(g, ore.id)!;
+    ore.erz = 0; ore.erzDeep = 300;
+    const b = inselInfo(g, ore.id)!, zb = bergZeichen(g, ore.id);
+    ore.erzDeep = 0;
+    const c = inselInfo(g, ore.id)!, zc = bergZeichen(g, ore.id);
+    ore.erz = save.erz; ore.erzDeep = save.deep;
+    check('Erz: Restmenge oben („noch 120 t“)', a.erzStand === 'voll' && /noch 120 t/.test(a.erz ?? ''), a.erz ?? '');
+    check('Erz: oben abgebaut, tiefe Erzmine fördert noch („tief noch 300 t“), Schild am Berg als „tief“', b.erzStand === 'tief' && /oben abgebaut, tief noch 300 t/.test(b.erz ?? '')
+      && zb.some((z) => z.art === 'erz' && z.tief), b.erz ?? '');
+    check('Erz: ganz erschöpft – grau, kein Schild am Berg', c.erzStand === 'leer' && c.erz === 'erschöpft' && !zc.some((z) => z.art === 'erz'));
+  }
   // Spielstand: erkundete Inseln bleiben erkundet
   markErkundet(g, other.id);
   const saved = JSON.parse(JSON.stringify(g.serialize())) as SaveData;

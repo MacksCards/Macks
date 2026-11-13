@@ -50,3 +50,17 @@ body:has(#inselkarte:not(.hidden)) #logToasts { bottom: calc(var(--in-b) + 8px +
 
 /* derselbe Inhalt im Infofenster und auf der Weltkarte */
 .info .ikpfl, .wcard .ikpfl { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); }
+
+/* schmal (neben dem Schiffsfenster auf dem kleinen iPhone): kleinerer Kopf, zwei enge Spalten, ohne Symbole in der
+   Zeile „Wächst hier nicht“ – so bleibt die Karte niedrig und deckt wenig Spielfeld ab */
+.ikarte.eng { padding: 4px 6px 5px 8px; font-size: 12px; line-height: 1.2; }
+.ikarte.eng .ikname { font-size: 15px; }
+.ikarte.eng .iksub { font-size: 12px; }
+.ikarte.eng .ikpfl { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px 8px; margin: 3px 0 1px; }
+.ikarte.eng .ikp { grid-template-rows: auto 4px; column-gap: 3px; }
+.ikarte.eng .ikp i { font-size: 13px; }
+.ikarte.eng .ikb { height: 4px; }
+.ikarte.eng .ni { display: none; }
+.ikarte.eng .ikberg { gap: 0 8px; }
+.ikarte.eng .ikl { display: none; }
+.ikarte.eng .ikberg::before { content: '⛰️'; }

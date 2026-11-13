@@ -117,7 +117,9 @@ export interface InselInfo {
   pflanzen: PflanzeInfo[];
   /** Vorkommen im Berg */
   berg: boolean;
+  /** Erz als ehrlicher Kurztext mit Restmenge (null = kein Erz); erzStand sagt, welche Mine noch fördert */
   erz: string | null;
+  erzStand: ErzStand | null;
   gold: boolean;
   /** Kurztext wie im Infofenster (Erz mit Menge, erschöpft …) */
   vorkommen: string;
@@ -140,6 +142,22 @@ function besitzerText(g: Game, id: number): { text: string; eigen: boolean } {
   return { text: 'Unbesiedelt', eigen: false };
 }
 
+/** Stand des Erzvorkommens: voll = die Erzmine fördert, tief = oben abgebaut, nur die tiefe Erzmine fördert noch,
+ *  endlos = unerschöpflich, leer = ganz erschöpft */
+export type ErzStand = 'voll' | 'tief' | 'endlos' | 'leer';
+
+/**
+ * Erz ehrlich beschrieben – wie die Minen wirklich fördern (game.depositLeft): Menge oben und, wenn oben abgebaut,
+ * was die tiefe Erzmine noch holen kann. null = die Insel hatte nie Erz.
+ */
+export function erzLage(isl: Island): { stand: ErzStand; text: string } | null {
+  if (!isl.erzStart && !isl.erz) return null;
+  if (isl.erzEndlos) return { stand: 'endlos', text: 'unerschöpflich' };
+  if (isl.erz > 0) return { stand: 'voll', text: `${(isl.erzStart || isl.erz) >= 200 ? 'groß' : 'klein'}, noch ${Math.floor(isl.erz)} t` };
+  if (isl.erzDeep > 0) return { stand: 'tief', text: `oben abgebaut, tief noch ${Math.floor(isl.erzDeep)} t` };
+  return { stand: 'leer', text: 'erschöpft' };
+}
+
 /** alles, was die Inselkarte zeigt */
 export function inselInfo(g: Game, id: number): InselInfo | null {
   const isl = g.islands[id];
@@ -148,18 +166,18 @@ export function inselInfo(g: Game, id: number): InselInfo | null {
   const pflanzen: PflanzeInfo[] = [{ id: 'getreide', name: 'Getreide', icon: '🌾', prozent: 100 }];
   for (const p of Object.keys(PFLANZEN) as Pflanze[]) pflanzen.push({ id: p, name: PFLANZEN[p].name, icon: PFLANZEN[p].icon, prozent: isl.frucht[p] ?? 0, klima: PFLANZEN[p].klima });
   const berg = hatBerg(g, isl);
-  const erzDa = isl.erz > 0 || isl.erzStart > 0 || !!isl.erzEndlos;
-  const erz = !erzDa ? null : isl.erzEndlos ? 'unerschöpflich' : isl.erz > 0 ? ((isl.erzStart || isl.erz) >= 200 ? 'groß' : 'klein') : 'erschöpft';
+  const lage = erzLage(isl);
   return {
     id, name: isl.name, groesse: GROESSE_NAME[isl.groesse] ?? isl.groesse, land: isl.land,
     klima: isl.klima === 'nord' ? 'nördlich' : 'südlich', besitzer: own.text, eigen: own.eigen,
-    pflanzen, berg, erz, gold: isl.gold > 0, vorkommen: depositText(isl),
+    pflanzen, berg, erz: lage?.text ?? null, erzStand: lage?.stand ?? null, gold: isl.gold > 0, vorkommen: depositText(isl),
   };
 }
 
 // ---------- Zeichen am Berg ----------
 
-export interface BergZeichen { x: number; y: number; art: 'erz' | 'gold' }
+/** tief = Erz nur noch für die tiefe Erzmine (Schild „Erz tief“) */
+export interface BergZeichen { x: number; y: number; art: 'erz' | 'gold'; tief?: boolean }
 
 /**
  * Wo am Berg die Zeichen für Erz und Gold stehen: Mitte der größten Bergstücke (höchstens zwei; ein zweites nur,
@@ -170,10 +188,13 @@ export function bergZeichen(g: Game, id: number): BergZeichen[] {
   const s = st(g);
   const isl = g.islands[id];
   if (!isl) return [];
-  const erzDa = isl.erz > 0 || isl.erzDeep > 0 || !!isl.erzEndlos;
+  // Erz-Schild nur, solange eine Mine noch fördern kann (gleiche Regel wie game.depositLeft)
+  const lage = erzLage(isl);
+  const erzDa = !!lage && lage.stand !== 'leer';
+  const tief = lage?.stand === 'tief';
   const goldDa = isl.gold > 0;
-  const key = (erzDa ? 1 : 0) + (goldDa ? 2 : 0);
-  const hit = s.berg.get(id * 4 + key);
+  const key = (erzDa ? 1 : 0) + (goldDa ? 2 : 0) + (tief ? 4 : 0);
+  const hit = s.berg.get(id * 8 + key);
   if (hit) return hit;
   const out: BergZeichen[] = [];
   if (erzDa || goldDa) {
@@ -226,7 +247,8 @@ export function bergZeichen(g: Game, id: number): BergZeichen[] {
       }
     }
   }
-  s.berg.set(id * 4 + key, out);
+  for (const z of out) if (z.art === 'erz' && tief) z.tief = true;
+  s.berg.set(id * 8 + key, out);
   return out;
 }
 

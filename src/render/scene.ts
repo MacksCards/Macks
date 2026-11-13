@@ -1044,7 +1044,8 @@ export class View {
     // (L5) Zeichen für Erz und Gold am Berg erkundeter Inseln: nah klar lesbar, weiter weg kleiner,
     // ganz weit draußen ausgeblendet (dann stehen Erz und Gold wieder in der Inselmitte)
     if (r.dist < BERG_BIS) {
-      const px = Math.round(Math.max(30, Math.min(44, 44 - (r.dist - 20) * 0.4)));
+      // nah 50 px, weiter weg bis 40 px – die Schrift auf dem Schild bleibt so mindestens 12 px hoch
+      const px = Math.round(Math.max(40, Math.min(50, 50 - (r.dist - 20) * 0.3)));
       const alpha = Math.min(1, (BERG_BIS - r.dist) / 12) * (r.dist < 12 ? 0.7 : 1);
       for (const id of this.seenIslands) {
         if (!erkundet(this.g, id)) continue;
@@ -1052,7 +1053,9 @@ export class View {
           if (!this.g.seen[this.g.idx(Math.floor(z.x), Math.floor(z.y))]) continue; // Berg noch im Nebel
           const gold = z.art === 'gold';
           const y = Math.max(LAND_Y, this.terrain?.heightAt(z.x, z.y) ?? LAND_Y) + 0.4;
-          sl.add(z.x, y, z.y, gold ? 'bGold' : 'bErz', paintBerg(gold ? '🥇' : '⛏️', gold ? 'Gold' : 'Erz', gold), px, 0, px * 0.47, alpha);
+          // oben abgebautes Erz (nur noch die tiefe Erzmine fördert): gleiches Wort, blasses Schild mit gestricheltem Rand
+          const text = gold ? 'Gold' : 'Erz', tief = !gold && !!z.tief;
+          sl.add(z.x, y, z.y, `b${text}${tief ? 't' : ''}`, paintBerg(gold ? '🥇' : '⛏️', text, gold, tief), px, 0, px * 0.47, alpha);
         }
       }
     }

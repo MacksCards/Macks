@@ -23,14 +23,14 @@ function pflanzeHtml(p: InselInfo['pflanzen'][number]): string {
 function pflanzenHtml(i: InselInfo): string {
   const ja = i.pflanzen.filter((p) => p.prozent > 0), nein = i.pflanzen.filter((p) => p.prozent <= 0);
   return `<div class="ikpfl">${ja.map(pflanzeHtml).join('')}</div>`
-    + (nein.length ? `<div class="iknein">Wächst hier nicht: ${nein.map((p) => `${p.icon} ${p.name}`).join(' · ')}</div>` : '');
+    + (nein.length ? `<div class="iknein">Wächst hier nicht: ${nein.map((p) => `<span class="ni">${p.icon} </span>${p.name}`).join(' · ')}</div>` : '');
 }
 
 /** Vorkommen im Berg als kurze, klare Zeile */
 function bergHtml(i: InselInfo): string {
   if (!i.berg) return '<span class="ikv nein">kein Berg – kein Stein, kein Erz, kein Gold</span>';
   const parts = ['<span class="ikv">🪨 Stein</span>'];
-  if (i.erz) parts.push(`<span class="ikv ${i.erz === 'erschöpft' ? 'nein' : ''}">⛏️ Erz <small>(${i.erz})</small></span>`);
+  if (i.erz) parts.push(`<span class="ikv ${i.erzStand === 'leer' ? 'nein' : ''}">⛏️ Erz <small>(${i.erz})</small></span>`);
   if (i.gold) parts.push('<span class="ikv gold">🥇 Gold</span>');
   if (!i.erz && !i.gold) parts.push('<span class="ikv nein">kein Erz, kein Gold</span>');
   return parts.join('');
@@ -87,8 +87,8 @@ export class Inselkarte {
     box.classList.remove('hidden', 'out');
     box.classList.toggle('neu', anfahrt);
     this.shown = id;
-    // Platz für die Meldungen darüber (sie rücken nach oben, solange die Karte steht)
-    requestAnimationFrame(() => { if (this.box && this.shown === id) document.getElementById('hud')?.style.setProperty('--ik-h', `${this.box.offsetHeight + 8}px`); });
+    this.fit();
+    requestAnimationFrame(() => this.fit());
     clearTimeout(this.timer);
     this.timer = window.setTimeout(() => this.hide(), anfahrt ? ZEIT_ANFAHRT : ZEIT_TIPP);
     if (anfahrt) sound.play('nachricht');
@@ -119,8 +119,20 @@ export class Inselkarte {
     this.box?.classList.add('hidden');
   }
 
+  /**
+   * Schmal (z. B. neben dem Schiffsfenster auf dem kleinen iPhone): kompakte Form mit kleinerem Kopf und zwei
+   * Spalten; dazu Platz für die Meldungen darüber (sie rücken nach oben, solange die Karte steht)
+   */
+  private fit() {
+    const box = this.box;
+    if (!box || this.shown < 0 || box.classList.contains('hidden')) return;
+    box.classList.toggle('eng', box.clientWidth < 330);
+    document.getElementById('hud')?.style.setProperty('--ik-h', `${box.offsetHeight + 8}px`);
+  }
+
   /** regelmäßig (HUD-Takt): eben erkundete Inseln abholen und ihre Karte zeigen */
   update() {
+    this.fit();
     const ids = neuErkundet(this.ui.g);
     if (!ids.length) return;
     for (const id of ids) if (id !== this.shown && !this.queue.includes(id)) this.queue.push(id);
