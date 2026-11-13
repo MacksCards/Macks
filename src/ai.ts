@@ -3090,6 +3090,8 @@ export function ensureRoute(g: Game, p: Player, b: Brain, now = false) {
 function zweiteRoute(g: Game, p: Player, b: Brain, home: Building, kols: Building[]) {
   let s2 = b.route2 !== undefined ? g.ships.find((s) => s.id === b.route2 && s.owner === p.id) : undefined;
   if (s2 && (s2.troops?.length || s2.id === b.erw?.ship)) s2 = undefined;
+  // fährt sonst kein Schiff (das erste ging verloren), wird das zweite zum ersten (ensureRoute gibt ihm alle Kolonien)
+  if (s2 && !g.ships.some((s) => s.owner === p.id && s.id !== s2!.id && route(g, s))) { b.route2 = undefined; return; }
   if (!s2) {
     b.route2 = undefined;
     // nur ohne anstehende Gründung (dafür bleibt ein freies Schiff) und erst, wenn das erste Schiff schon fährt
