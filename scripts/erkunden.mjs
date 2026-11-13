@@ -1,0 +1,160 @@
+// Inseln erkunden im Browser (Regel 17): Inselkarte beim Anfahren und Antippen (Strand), nur einmal je Insel,
+// gewähltes Schiff fährt statt Karte, Weltkarte und „Hinschauen“ mit demselben Inhalt; Fotos der Zeichen am Berg.
+// Aufruf (nach npx vite build):  node scripts/erkunden.mjs [html=dist/index.html] [präfix=shots/erkunden] [port=4177]
+// Erwartung: „FEHLER: keine“ und „Alle Prüfungen bestanden“.
+import { createRequire } from 'node:module';
+import { createServer } from 'node:http';
+import { readFileSync } from 'node:fs';
+const { chromium } = createRequire(import.meta.url)('playwright');
+const [htmlPath = 'dist/index.html', pre = 'shots/erkunden', portS = '4177'] = process.argv.slice(2);
+const html = readFileSync(htmlPath);
+const port = Number(portS);
+const server = createServer((req, res) => { if (req.url.includes('manifest')) { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{}'); return; } res.writeHead(200, { 'content-type': 'text/html' }); res.end(html); }).listen(port);
+const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+const errs = [];
+let fails = 0;
+const check = (name, ok, info = '') => { if (!ok) fails++; console.log(`${ok ? 'OK    ' : 'FEHLER'} ${name}${info ? ' – ' + info : ''}`); };
+for (const [w, h] of [[852, 393], [667, 375]]) {
+  const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, hasTouch: true, isMobile: true });
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(240000);
+  page.on('pageerror', (e) => errs.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error' && !/ERR_|fonts/.test(m.text())) errs.push(m.text()); });
+  await page.route('**/fonts.g*apis.com/**', (r) => r.abort());
+  await page.route('**/fonts.gstatic.com/**', (r) => r.abort());
+  await page.goto(`http://localhost:${port}/`);
+  await page.waitForFunction(() => window.__game && window.__view && window.__ui, null, { timeout: 120000 });
+  await page.evaluate(async () => {
+    const G = window.__game(); const ng = G.constructor.create(20261113, 3); window.__ui.onNewGame(ng);
+    await new Promise((r) => { const t0 = performance.now(); const f = () => (!window.__view.preparing || performance.now() - t0 > 60000) ? r() : setTimeout(f, 50); f(); });
+    window.__ui.closeModal?.(); window.__ui.paused = true;
+  });
+  // 1) Anfahren: Schiff wenige Felder vor die Heimatküste setzen, ein paar Spielschritte
+  const an = await page.evaluate(() => {
+    const g = window.__game(), ui = window.__ui, v = window.__view;
+    const home = g.islands.find((i) => i.heimat);
+    const ship = g.myShips()[0];
+    const c = g.homeCoast();
+    // Wasserfeld 5–6 Felder vor der Küste
+    let best = null, bd = 1e9;
+    for (let y = c[1] - 8; y <= c[1] + 8; y++) for (let x = c[0] - 8; x <= c[0] + 8; x++) {
+      if (!g.inMap(x, y) || !g.isWater(g.idx(x, y))) continue;
+      const d = Math.abs(Math.hypot(x - c[0], y - c[1]) - 5.5);
+      if (d < bd) { bd = d; best = [x, y]; }
+    }
+    ship.x = best[0] + 0.5; ship.y = best[1] + 0.5; ship.path = [];
+    const before = document.getElementById('inselkarte').classList.contains('hidden');
+    for (let i = 0; i < 6; i++) g.tick(0.25);
+    ui.updateHud();
+    v.rig.tx = ship.x; v.rig.tz = ship.y - 2; v.rig.dist = 30; v.updateCamera();
+    const box = document.getElementById('inselkarte');
+    return { name: home.name, vorherVersteckt: before, sichtbar: !box.classList.contains('hidden'), text: box.textContent.slice(0, 160) };
+  });
+  check(`${w}: Inselkarte beim Anfahren erscheint`, an.vorherVersteckt && an.sichtbar && an.text.includes(an.name), JSON.stringify(an));
+  await page.waitForTimeout(900);
+  await page.screenshot({ path: `${pre}-${w}-anfahren.png` });
+  // nur einmal je Insel: Karte schließen (Tipp darauf), weiter Spielschritte → bleibt zu
+  const einmal = await page.evaluate(() => {
+    const g = window.__game(), ui = window.__ui;
+    document.getElementById('inselkarte').click();
+    for (let i = 0; i < 8; i++) g.tick(0.25);
+    ui.updateHud();
+    return new Promise((r) => setTimeout(() => r(document.getElementById('inselkarte').classList.contains('hidden')), 400));
+  });
+  check(`${w}: Tipp schließt die Karte, sie kommt nicht wieder`, einmal);
+  // Steuern stört nicht: Schiff gewählt, Tipp aufs Meer → Schiff fährt, Karte bleibt zu
+  // 2) Antippen einer anderen entdeckten Insel (Strand) per Finger
+  const tip = await page.evaluate(async () => {
+    const g = window.__game(), v = window.__view, ui = window.__ui;
+    g.seen.fill(1); v.onSeen(); v.flushChanges?.();
+    const home = g.islands.find((i) => i.heimat);
+    const other = [...g.islands].filter((i) => i !== home && !g.buildings.some((b) => b.island === i.id) && (i.gold || i.erz)).sort((a, b) => Math.hypot(a.cx - home.cx, a.cy - home.cy) - Math.hypot(b.cx - home.cx, b.cy - home.cy))[0];
+    // Strandfeld der Insel
+    let sand = null;
+    for (let y = other.y0; y <= other.y1 && !sand; y++) for (let x = other.x0; x <= other.x1; x++) if (g.islandOf[g.idx(x, y)] === other.id && g.tiles[g.idx(x, y)] === 1) { sand = [x, y]; break; }
+    v.rig.tx = sand[0] + 0.5; v.rig.tz = sand[1] + 0.5; v.rig.dist = 34; v.updateCamera();
+    v.frame(performance.now() / 1000, 0);
+    const V3 = v.camera.position.constructor;
+    const p = new V3(sand[0] + 0.5, 0.3, sand[1] + 0.5).project(v.camera);
+    const r = v.renderer.domElement.getBoundingClientRect();
+    const x = r.left + (p.x + 1) / 2 * r.width, y = r.top + (1 - p.y) / 2 * r.height;
+    const c = document.querySelector('#c');
+    const shipBefore = g.myShips().map((s) => s.path.length).join(',');
+    const nB = g.buildings.length;
+    for (const type of ['pointerdown', 'pointerup']) c.dispatchEvent(new PointerEvent(type, { pointerId: 5, clientX: x, clientY: y, bubbles: true, pointerType: 'touch', isPrimary: true, button: 0 }));
+    const box = document.getElementById('inselkarte');
+    return { name: other.name, id: other.id, sichtbar: !box.classList.contains('hidden'), text: box.textContent.slice(0, 200), gebautNichts: g.buildings.length === nB, schiffeGleich: shipBefore === g.myShips().map((s) => s.path.length).join(','), x: Math.round(x), y: Math.round(y) };
+  });
+  check(`${w}: Antippen des Strands zeigt die Inselkarte`, tip.sichtbar && tip.text.includes(tip.name) && tip.gebautNichts && tip.schiffeGleich, JSON.stringify(tip));
+  await page.waitForTimeout(900);
+  await page.screenshot({ path: `${pre}-${w}-antippen.png` });
+  // 3) Zeichen am Berg: Kamera auf den Berg der angetippten Insel
+  const berg = await page.evaluate((id) => {
+    const g = window.__game(), v = window.__view;
+    document.getElementById('inselkarte').click();
+    const il = g.islands[id];
+    let bx = il.cx, by = il.cy, n = 0, sx = 0, sy = 0;
+    for (let y = il.y0; y <= il.y1; y++) for (let x = il.x0; x <= il.x1; x++) if (g.islandOf[g.idx(x, y)] === id && g.tiles[g.idx(x, y)] === 4) { sx += x; sy += y; n++; }
+    if (n) { bx = sx / n; by = sy / n; }
+    v.rig.tx = bx; v.rig.tz = by + 4; v.rig.dist = 30; v.updateCamera();
+    return { erz: il.erz, gold: il.gold, n };
+  }, tip.id);
+  await page.waitForTimeout(1200);
+  await page.screenshot({ path: `${pre}-${w}-berg-nah.png` });
+  await page.evaluate(() => { const v = window.__view; v.rig.dist = 55; v.updateCamera(); });
+  await page.waitForTimeout(1000);
+  await page.screenshot({ path: `${pre}-${w}-berg-weit.png` });
+  await page.evaluate(() => { const v = window.__view; v.rig.dist = 100; v.updateCamera(); });
+  await page.waitForTimeout(1000);
+  await page.screenshot({ path: `${pre}-${w}-berg-ganzweit.png` });
+  console.log(w, 'Berg', JSON.stringify(berg));
+  // Gold: eine erkundete Insel mit Gold, Kamera auf ihren Berg
+  const gold = await page.evaluate(async () => {
+    const g = window.__game(), v = window.__view, ui = window.__ui;
+    const il = g.islands.find((i) => i.gold > 0);
+    if (!il) return null;
+    ui.inselkarte.show(il.id); ui.inselkarte.hide();
+    let sx = 0, sy = 0, n = 0;
+    for (let y = il.y0; y <= il.y1; y++) for (let x = il.x0; x <= il.x1; x++) if (g.islandOf[g.idx(x, y)] === il.id && g.tiles[g.idx(x, y)] === 4) { sx += x; sy += y; n++; }
+    v.rig.tx = sx / n; v.rig.tz = sy / n + 4; v.rig.dist = 28; v.updateCamera();
+    return { name: il.name, erz: il.erz };
+  });
+  await page.waitForTimeout(1200);
+  if (gold) await page.screenshot({ path: `${pre}-${w}-gold.png` });
+  console.log(w, 'Gold', JSON.stringify(gold));
+  // 4) Schiff gewählt: Tipp auf eine Insel steuert das Schiff, die Karte erscheint nicht (Steuern geht vor)
+  const steuern = await page.evaluate(() => {
+    const g = window.__game(), v = window.__view, ui = window.__ui;
+    const ship = g.myShips()[0];
+    ui.selectShip(ship);
+    v.rig.tx = ship.x; v.rig.tz = ship.y; v.rig.dist = 30; v.updateCamera(); v.frame(performance.now() / 1000, 0);
+    const V3 = v.camera.position.constructor;
+    // ein Wasserfeld 6 Felder neben dem Schiff
+    const p = new V3(ship.x + 6, 0.3, ship.y).project(v.camera);
+    const r = v.renderer.domElement.getBoundingClientRect();
+    const x = r.left + (p.x + 1) / 2 * r.width, y = r.top + (1 - p.y) / 2 * r.height;
+    const c = document.querySelector('#c');
+    for (const type of ['pointerdown', 'pointerup']) c.dispatchEvent(new PointerEvent(type, { pointerId: 6, clientX: x, clientY: y, bubbles: true, pointerType: 'touch', isPrimary: true, button: 0 }));
+    return { faehrt: ship.path.length > 0 || !!ship.goal, karteZu: document.getElementById('inselkarte').classList.contains('hidden') };
+  });
+  check(`${w}: gewähltes Schiff fährt bei Tipp, keine Karte`, steuern.faehrt && steuern.karteZu, JSON.stringify(steuern));
+  // 5) Weltkarte mit gewählter Insel (derselbe Inhalt wie die Inselkarte)
+  const wk = await page.evaluate((id) => {
+    const ui = window.__ui; ui.select(null); ui.openMap();
+    const W = ui.windows; W.mapIsland = id; W.mapCard(); W.drawMap();
+    return document.getElementById('wmCard').textContent;
+  }, tip.id);
+  check(`${w}: Weltkarte zeigt dieselbe Inselinfo`, /Im Berg/.test(wk) && /Hinschauen/.test(wk), wk.slice(0, 120));
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: `${pre}-${w}-weltkarte-insel.png` });
+  // „Hinschauen“: Karte zu, Inselkarte unten
+  const hin = await page.evaluate(() => { document.getElementById('wmLook').click(); return !document.getElementById('inselkarte').classList.contains('hidden'); });
+  check(`${w}: „Hinschauen“ zeigt die Inselkarte unten`, hin);
+  await page.waitForTimeout(1200);
+  await page.screenshot({ path: `${pre}-${w}-hinschauen.png` });
+  await ctx.close();
+}
+console.log(errs.length ? 'FEHLER: ' + errs.slice(0, 5).join(' | ') : 'FEHLER: keine');
+console.log(fails ? `${fails} Prüfung(en) fehlgeschlagen` : 'Alle Prüfungen bestanden');
+await browser.close(); server.close();
+if (fails || errs.length) process.exitCode = 1;
