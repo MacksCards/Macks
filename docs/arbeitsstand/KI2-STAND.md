@@ -88,7 +88,7 @@ Frieden „normal“ 180 min (`--hindernis`), Krieg ab Minute 60 120 min (`--kri
 | Z3 festgefahren | 0 bis 120 min, 2 bis 180 min (Krieg 1) | 1 bis 120 min, 3 bis 180 min (Krieg 2) | ✗ |
 | Z3 Hunger ≤ 10 % (höchster Anteil ab Minute 60) | 5 % | 3 % | ✓ |
 | Z3 keine Pleite (im Minus) | nach 120 min 1, nach 180 min 5 (tiefster −3 821); Krieg 3 | nach 120 min **0**, nach 180 min 3 (tiefster −7 766); Krieg 3 (tiefster −137) | ✗ |
-| Z4 Schiffe Ø ≥ 1,8 | 2,00 (Krieg 2,06) | 2,04 (Krieg 1,96) | ✓ |
+| Z4 Schiffe Ø ≥ 1,8 nach 120 min | 2,00 (Krieg 2,06) | 1,85 (Krieg 1,96) | ✓ |
 | Z5 `--passiv` 135–165 | 164 | 159 | ✓ |
 | Z5 Bürger nach 90 min leicht < normal < schwer | 67 % / 75 % / 77 % | 60 % / 77 % / 69 % | ✗ (schwer < normal) |
 | Z5 Kaufleute leicht < normal < schwer, nach 120 min | 0 / 6 % / 4 % | 0 / 13 % / **21 %** | ✓ |
