@@ -5,7 +5,7 @@ import {
   START_CARGO, START_MONEY, ShipType, TIERS, UnitType,
 } from './data';
 import { findSeaPath, seaNodes, seaPass, seaReach } from './path';
-import { thinkAI } from './ai';
+import { seeVorbereiten, thinkAI } from './ai';
 import { tickCombat, unitUpkeep } from './combat';
 import { SYSTEMS } from './systems';
 import { Island, LEGACY_SIZE, PFLANZEN, T, WORLD_SIZE, WORLD_SIZES, generateWorld, generateWorldV1, landAbstand, rng } from './world';
@@ -315,6 +315,8 @@ export const UNDO_SECONDS = 10;
 export const HUMAN = 0;
 const SHIP_SPEED = 3.2; // Kacheln pro Spielsekunde
 const SHIP_SIGHT = 9;
+/** so viele Seewege merkt sich das Spiel höchstens (siehe seaWay) */
+const SEA_WAYS = 200;
 /** Nachwachsen je Sekunde (voller Bestand = 1): Baum ~5 min, Fischgrund ~2,5 min, Wild ~6,5 min, Weide ~1,5 min */
 const REGEN: Record<Res, number> = { baum: 1 / 300, fisch: 1 / 150, wild: 1 / 400, weide: 1 / 90, feld: 1 / 100 };
 const CART_SPEED = 1.8; // Felder pro Spielsekunde
@@ -594,6 +596,7 @@ export class Game {
     g.checkUnlocks(true);
     for (const s of SYSTEMS) s.load?.(g, undefined);
     landVorbereiten(g); // (KL) Küstenrechnung beim Erzeugen statt im ersten Denkschritt der Gegner
+    g.seaLabel(); seeVorbereiten(g); // ebenso Gewässer und grobe Seekarte (sonst ruckelt die erste Abfahrt)
     return g;
   }
 
@@ -669,6 +672,7 @@ export class Game {
     g.checkUnlocks(true);
     for (const s of SYSTEMS) s.load?.(g, d.ext?.[s.id]);
     landVorbereiten(g); // (KL) wie in create
+    g.seaLabel(); seeVorbereiten(g);
     return g;
   }
 
@@ -1359,12 +1363,12 @@ export class Game {
     // nicht erst suchen – die Suche liefe sonst über das ganze Meer, bevor sie aufgibt
     const lab = fog ? null : this.seaLabel();
     const same = (x: number, y: number) => !lab || lab[this.idx(x, y)] === lab[this.idx(sx, sy)];
-    if (pass(gk)) { if (same(gx, gy)) path = findSeaPath(N, this.isWater, sx, sy, gx, gy, seaNodes(N), fog); }
+    if (pass(gk)) { if (same(gx, gy)) path = this.seaWay(sx, sy, gx, gy, fog); }
     else {
       const stop = this.lineToCoast(s.x, s.y, tx, ty, this.islandOf[gk], pass);
       if (stop && (stop[0] !== sx || stop[1] !== sy) && same(stop[0], stop[1])) path = findSeaPath(N, this.isWater, sx, sy, stop[0], stop[1], seaNodes(N), fog);
     }
-    path ??= seaReach(N, this.isWater, sx, sy, tx, ty, { seen: fog, w: 0.5 });
+    if (!path) { this.seaRuns++; path = seaReach(N, this.isWater, sx, sy, tx, ty, { seen: fog, w: 0.5 }); }
     if (!path) { s.goal = undefined; return false; }
     s.path = path;
     s.goal = path.length ? [tx, ty] : undefined;
@@ -1375,9 +1379,38 @@ export class Game {
     return true;
   }
 
+  /** Zähler: so viele Seewege wurden bisher wirklich gesucht (gemerkte zählen nicht) */
+  seaRuns = 0;
+  /**
+   * Gemerkte Seewege der Schiffe ohne Nebel (Händler, Computergegner): Sie fahren dieselben Strecken immer wieder,
+   * und Wasser ändert sich nie. Schlüssel = Startfeld und Zielfeld, die am längsten nicht gebrauchten fallen heraus.
+   * Nicht gespeichert.
+   */
+  private seaWays = new Map<number, [number, number][] | null>();
+
+  private seaWay(sx: number, sy: number, gx: number, gy: number, fog?: Uint8Array): [number, number][] | null {
+    const N = this.size;
+    const key = this.idx(sx, sy) * N * N + this.idx(gx, gy);
+    let way = fog ? undefined : this.seaWays.get(key);
+    if (way === undefined) {
+      this.seaRuns++;
+      way = findSeaPath(N, this.isWater, sx, sy, gx, gy, seaNodes(N), fog);
+      if (fog) return way;
+    } else this.seaWays.delete(key); // hinten neu einreihen: gerade gebraucht
+    this.seaWays.set(key, way);
+    if (this.seaWays.size > SEA_WAYS) this.seaWays.delete(this.seaWays.keys().next().value!);
+    return way && way.map(([x, y]): [number, number] => [x, y]); // Kopie: Schiffe streichen erreichte Punkte
+  }
+
+  /** Ist der Seeweg für ein Schiff ohne Nebel schon gemerkt (Abfahrt ohne neue Suche)? */
+  seaWayKnown(s: { x: number; y: number; owner: number }, tx: number, ty: number): boolean {
+    const N = this.size;
+    return s.owner !== HUMAN && this.seaWays.has(this.idx(Math.floor(s.x), Math.floor(s.y)) * N * N + this.idx(Math.floor(tx), Math.floor(ty)));
+  }
+
   /** Nummer des Gewässers je Feld (4er-Nachbarschaft; -1 = Land). Wasser und Land ändern sich nie: einmal je Spiel. */
   private seaLab: Int32Array | null = null;
-  private seaLabel(): Int32Array {
+  seaLabel(): Int32Array {
     const N = this.size, NN = N * N;
     if (this.seaLab && this.seaLab.length === NN) return this.seaLab;
     const lab = new Int32Array(NN).fill(-1), q = new Int32Array(NN);
