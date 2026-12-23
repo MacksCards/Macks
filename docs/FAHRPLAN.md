@@ -12,7 +12,7 @@ Akt 2 und 3 werden **erst nach Akt 1** gebaut. Vorher gibt es dafür ein eigenes
 | Teil des Spiels | Stand |
 |---|---|
 | Start mit Schiff, zufällige Inselwelt, Nebel, Erkunden | ✅ drin |
-| Fünf Inselgrößen, Inselkarte beim Anfahren, Schilder für Erz und Gold | 🔧 fertig, in letzter Prüfung |
+| Fünf Inselgrößen, Inselkarte beim Anfahren, Schilder für Erz und Gold | ✅ drin (Version 11) |
 | Kontor, Einflussgebiet, Marktplätze, Wege, Marktkarren | ✅ drin |
 | Bis zu vier Mitspieler (du und bis zu drei Computergegner) | ✅ drin, 🔧 Wachstum der Gegner bis zu den Kaufleuten in Arbeit |
 | Alle Waren und Ketten (Nahrung, Stoffe, Alkohol, Tabak, Gewürze, Kakao, Kleidung, Schmuck, Holz, Stein, Erz, Eisen, Gold, Waffen) | ✅ drin |
@@ -33,7 +33,7 @@ Akt 2 und 3 werden **erst nach Akt 1** gebaut. Vorher gibt es dafür ein eigenes
 | Test auf dem iPhone des Nutzers | offen |
 
 ### Reihenfolge
-1. Große Inseln ausliefern, Gegner fertigstellen.
+1. Gegner fertigstellen (große Inseln sind ausgeliefert).
 2. Figuren-Probe zeigen; nach Freigabe alle Figuren, Soldaten und Tiere, dann die 16 fehlenden Gebäude.
 3. Felder und Weiden (L4), Leben in der Stadt (G3b).
 4. Ureinwohner (S4), Kampf-Feinheiten (M2).
