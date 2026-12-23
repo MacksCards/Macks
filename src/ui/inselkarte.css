@@ -1,0 +1,66 @@
+/* ---------- Inselkarte unten in der Mitte (Regel 17) ---------- */
+/* steht an der Stelle der Aufgabenleiste (die so lange ausgeblendet ist), zwischen Baumenü und Minikarte;
+   ist das Infofenster offen (z. B. beim Steuern eines Schiffs), bleibt sie links davon */
+.ikarte {
+  position: absolute; z-index: 5; bottom: calc(8px + var(--in-b));
+  left: calc(var(--in-l) + var(--left-w) + 18px); right: calc(var(--in-r) + var(--mm) + 18px);
+  margin: 0 auto; width: auto; max-width: 420px;
+  padding: 6px 8px 7px 10px; border: 1px solid var(--rand); border-left: 4px solid var(--gold); border-radius: 10px;
+  background: rgba(43, 33, 24, .95); color: var(--pergament); font-size: 13px; line-height: 1.25;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, .45); cursor: pointer; touch-action: manipulation;
+  transition: opacity .25s, transform .25s;
+}
+.ikarte.hidden { display: none; }
+.ikarte.out { opacity: 0; transform: translateY(8px); }
+.ikarte.neu { animation: ikIn .35s ease-out; }
+@keyframes ikIn { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+.info:not(.hidden):not(.folded) ~ .ikarte { right: calc(var(--in-r) + var(--info-w) + var(--nav-w) + 24px); }
+.info.slim:not(.hidden):not(.folded) ~ .ikarte { right: calc(var(--in-r) + 220px + var(--nav-w) + 24px); }
+/* solange die Karte steht: Aufgabenleiste ausblenden, Meldungen links unten rücken darüber */
+body:has(#inselkarte:not(.hidden)) #hud > .quest { visibility: hidden; }
+body:has(#inselkarte:not(.hidden)) #logToasts { bottom: calc(var(--in-b) + 8px + var(--ik-h, 150px)); }
+
+.ikk { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: 8px; padding-right: 30px; position: relative; }
+.ikname { font: 17px var(--display); color: var(--gold); white-space: nowrap; }
+.iksub { color: var(--pergament-2); font-size: 13px; }
+.ikeig { color: #9fc8ff; }
+.ikarte .ikx { position: absolute; right: -4px; top: -3px; width: 28px; height: 28px; min-width: 0; min-height: 0; padding: 0; font-size: 14px; }
+
+/* Pflanzen: Name und Prozent, darunter der Balken (grün = 100 %, gelb = 50 %) */
+.ikpfl { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 2px 12px; margin: 4px 0 2px; }
+.ikp { display: grid; grid-template-columns: auto 1fr auto; grid-template-rows: auto 5px; column-gap: 4px; align-items: center; min-width: 0; }
+.ikp i { grid-column: 1; grid-row: 1 / span 2; font-style: normal; font-size: 15px; }
+.ikp .ikn { grid-column: 2; grid-row: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ikp small { grid-column: 3; grid-row: 1; font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; }
+.ikb { grid-column: 2 / span 2; grid-row: 2; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, .13); overflow: hidden; display: block; }
+.ikb u { display: block; height: 100%; border-radius: 3px; text-decoration: none; }
+.ikp.voll .ikb u { background: #7cc95a; }
+.ikp.voll small { color: var(--gut); font-weight: 700; }
+.ikp.halb .ikb u { background: #e8b93a; }
+.ikp.halb small { color: var(--warn); }
+.iknein { font-size: 12px; color: var(--pergament-2); margin: 1px 0 2px; }
+
+/* Vorkommen im Berg */
+.ikberg { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.ikl { color: var(--pergament-2); }
+.ikv { white-space: nowrap; }
+.ikv small { color: var(--pergament-2); }
+.ikv.gold { color: var(--gold); font-weight: 700; }
+.ikv.nein { color: var(--pergament-2); opacity: .8; }
+
+/* derselbe Inhalt im Infofenster und auf der Weltkarte */
+.info .ikpfl, .wcard .ikpfl { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); }
+
+/* schmal (neben dem Schiffsfenster auf dem kleinen iPhone): kleinerer Kopf, zwei enge Spalten, ohne Symbole in der
+   Zeile „Wächst hier nicht“ – so bleibt die Karte niedrig und deckt wenig Spielfeld ab */
+.ikarte.eng { padding: 4px 6px 5px 8px; font-size: 12px; line-height: 1.2; }
+.ikarte.eng .ikname { font-size: 15px; }
+.ikarte.eng .iksub { font-size: 12px; }
+.ikarte.eng .ikpfl { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px 8px; margin: 3px 0 1px; }
+.ikarte.eng .ikp { grid-template-rows: auto 4px; column-gap: 3px; }
+.ikarte.eng .ikp i { font-size: 13px; }
+.ikarte.eng .ikb { height: 4px; }
+.ikarte.eng .ni { display: none; }
+.ikarte.eng .ikberg { gap: 0 8px; }
+.ikarte.eng .ikl { display: none; }
+.ikarte.eng .ikberg::before { content: '⛰️'; }

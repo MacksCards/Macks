@@ -42,8 +42,9 @@ export interface SaveMeta {
   seed: number;
   /** Version der Spieldaten (SaveData.v) */
   v: number;
-  /** gz = gepackt (Uint8Array), json = ungepackter Text */
-  format: 'gz' | 'json';
+  /** gz = gepackt (Uint8Array), rle = sofort gepackter Text (Wiederholungen gekürzt, beim Schließen der App),
+   *  json = ungepackter Text (ältere Stände) */
+  format: 'gz' | 'rle' | 'json';
   /** Größe der gespeicherten Daten in Bytes */
   bytes: number;
   /** nur Auto-Plätze: seit wann dieser Platz der laufende ist (für den Wechsel alle 5 Minuten) */
@@ -89,8 +90,41 @@ export function fromBase64(text: string): Uint8Array {
   return out;
 }
 
+// Sofort-Packen ohne Warten: Ein Spielstand besteht großteils aus langen Folgen gleicher Zeichen (Meer, Nebel, keine
+// Wege …). Jede Folge von mindestens 6 gleichen Zeichen wird zu „\u0001 Zeichen Anzahl \u0001“ (Anzahl in Basis 36).
+// JSON-Text enthält das Zeichen \u0001 nie (JSON.stringify schreibt Steuerzeichen als \u0001-Folge aus).
+// Das läuft ohne Warten durch – wichtig beim Schließen der App, wo gzip (wartet auf den Browser) zu spät käme.
+const RLE = '\u0001';
+export function rlePack(text: string): string {
+  const parts: string[] = [];
+  let start = 0, i = 0;
+  const n = text.length;
+  while (i < n) {
+    const c = text.charCodeAt(i);
+    let j = i + 1;
+    while (j < n && text.charCodeAt(j) === c) j++;
+    if (j - i >= 6) { parts.push(text.slice(start, i), RLE, text[i], (j - i).toString(36), RLE); start = j; }
+    i = j;
+  }
+  parts.push(text.slice(start));
+  return parts.join('');
+}
+export function rleUnpack(packed: string): string {
+  const p = packed.split(RLE);
+  if (p.length % 2 === 0) throw new Error('beschädigt');
+  const out: string[] = [];
+  for (let k = 0; k < p.length; k++) {
+    if (k % 2 === 0) { out.push(p[k]); continue; }
+    const cnt = parseInt(p[k].slice(1), 36);
+    if (!p[k] || !(cnt > 0)) throw new Error('beschädigt');
+    out.push(p[k][0].repeat(cnt));
+  }
+  return out.join('');
+}
+
 async function unpack(format: SaveMeta['format'], data: Data): Promise<string> {
   if (format === 'json') return typeof data === 'string' ? data : new TextDecoder().decode(data);
+  if (format === 'rle') return rleUnpack(typeof data === 'string' ? data : new TextDecoder().decode(data));
   return gunzip(typeof data === 'string' ? fromBase64(data) : data);
 }
 
@@ -248,8 +282,8 @@ export class SaveStore {
   }
 
   /**
-   * Stand auf einen Platz schreiben. pack = false: ungepackt, aber das Schreiben beginnt sofort
-   * (beim Schließen der App). Ergebnis: true = gespeichert.
+   * Stand auf einen Platz schreiben. pack = false: sofort gepackt (rle, ohne Warten), das Schreiben beginnt sofort
+   * (beim Schließen der App). Ohne gzip im Browser ebenfalls rle. Ergebnis: true = gespeichert.
    */
   async save(g: Game, slot: SlotId, pack = true): Promise<boolean> {
     const n = (this.seq.get(slot) ?? 0) + 1;
@@ -257,7 +291,8 @@ export class SaveStore {
     try {
       const json = JSON.stringify(g.serialize());
       if (!pack || !hasGzip()) {
-        await this.backend.write(this.meta(g, slot, 'json', json.length), json);
+        const text = rlePack(json);
+        await this.backend.write(this.meta(g, slot, 'rle', text.length), text);
         return true;
       }
       const bytes = await gzip(json);

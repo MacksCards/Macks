@@ -11,7 +11,7 @@ import type { UI } from '../ui';
 import { sound } from '../audio';
 import type { QualityMode } from '../render/quality';
 import { GOALS } from '../score';
-import { WORLD_SIZES } from '../world';
+import { WORLD_SIZE, WORLD_SIZES, WORLD_SIZE_NAMES } from '../world';
 import { SCHWIERIGKEIT, STUFEN, stufe } from '../schwierigkeit';
 import { OWN_SLOTS, SLOTS, type SaveMeta, type SlotId, datumText, saves, slotName, spielzeitText } from '../saves';
 import { $, Part, fmt } from './util';
@@ -61,7 +61,7 @@ export class SettingsWindow implements Part {
     const ui = this.ui, g = ui.g;
     const p = this.pick ??= {
       schwierigkeit: g.opts.schwierigkeit, gegner: rivals(g), piraten: g.opts.piraten, ereignisse: g.opts.ereignisse,
-      ziel: g.opts.ziel, welt: g.opts.weltgroesse, seed: String(newSeed()),
+      ziel: g.opts.ziel, welt: WORLD_SIZES.includes(g.opts.weltgroesse) ? g.opts.weltgroesse : WORLD_SIZE, seed: String(newSeed()),
     };
     const desc = (s: Schwierigkeit) => `💰 ${fmt(SCHWIERIGKEIT[s].startgeld)} Taler Startgeld · ${SCHWIERIGKEIT[s].text}`;
     const box = ui.dialog({
@@ -78,7 +78,8 @@ export class SettingsWindow implements Part {
           <div class="seed"><input id="ngSeed" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="9" value="${p.seed}" aria-label="Inselwelt-Nummer"><button class="btn sq" id="ngDice" aria-label="Neue Nummer würfeln">🎲</button></div>
           <small class="ndesc">Gleiche Nummer = gleiche Inseln (zum Teilen).</small></div>
         ${GOALS.length > 1 ? `<div class="ncell"><span class="nlab">Spielziel</span>${seg('ziel', GOALS.map((z) => [z.id, z.name]), p.ziel)}</div>` : ''}
-        ${WORLD_SIZES.length > 1 ? `<div class="ncell"><span class="nlab">Weltgröße</span>${seg('welt', WORLD_SIZES.map((n, i) => [String(n), ['Klein', 'Mittel', 'Groß', 'Riesig'][i] ?? String(n)]), String(p.welt))}</div>` : ''}
+        ${WORLD_SIZES.length > 1 ? `<div class="ncell"><span class="nlab">Weltgröße</span>${seg('welt', WORLD_SIZES.map((n, i) => [String(n), WORLD_SIZE_NAMES[i] ?? String(n)]), String(p.welt))}
+          <small class="ndesc">Normal: Platz für dich und drei Gegner. Größer = mehr Inseln und mehr Meer.</small></div>` : ''}
       </div>`,
       foot: `<div class="row2"><button class="btn" id="newX">Abbrechen</button><button class="btn ok" id="newGo">⛵ Los!</button></div>`,
     });

@@ -248,7 +248,7 @@ Statistik, Meldungen, Übersichtskarte, Schiffsliste und Spielstände stehen in 
 | Aufgaben | die Ziele lassen sich jederzeit anzeigen | 24 Aufgaben streng nacheinander, nur eine sichtbar; „Wehrhaft“ steht seit L2 hinter „Bürger“ und „Eisen und Werkzeug“ (game.ts:2399 ff.); Nebenaufgaben parallel gibt es noch nicht (U3) | 🟡 |
 | Erz, Gold, Fruchtbarkeit | Symbole auf entdeckten Inseln | Über entdeckten Inseln stehen ab Kameraabstand 20 Symbole für Erz, Gold und die Pflanzen mit Fruchtbarkeit in Prozent, dazu die Infos im Insel-Fenster (citysigns.ts:80–90, scene.ts:971–992, G3) | ✅ behoben (G3) |
 | Zeit | Pause, Tempo | Pause und 1x/2x/4x ✅; in der Pause zeigt der Knopf ▶️ und die Oberleiste bekommt eine goldene Kante (hud.css:12, hud.ts `updateSpeedBtn`); keine Anzeige der Spielzeit | 🟡 |
-| Insel prüfen | Schiff hinfahren, warten, bis der Balken am „Auge“ voll ist | einfach antippen | ⭐ (einfacher) |
+| Insel prüfen | Schiff hinfahren, warten, bis der Balken am „Auge“ voll ist | seit L5: beim ersten Anfahren erscheint die Inselkarte von selbst; danach jederzeit antippen (auch Strand und Küste); Erz und Gold mit Schild am Berg | ⭐ (einfacher) |
 | Beim Bauen | der Einflussbereich wird gezeigt | Begründung im Klartext, Radius, Skala für die Ergiebigkeit, fremdes Gebiet wird abgedunkelt | ⭐ |
 
 ### 2.9 Inselwelt, Computergegner, Ereignisse
@@ -256,7 +256,7 @@ Statistik, Meldungen, Übersichtskarte, Schiffsliste und Spielstände stehen in 
 | Punkt aus 1602 | 1602 | Neue Ufer | Status |
 |---|---|---|---|
 | Zufällige Inselwelt mit Nebel | ja | ja, sehr verlässlich: in 300 Testwelten immer alle Pflanzen und Erz, Gold in rund 96 %, keine Mini-Inseln | ⭐ |
-| Inselgrößen | 5 Größenklassen bis etwa 100 × 90 Felder | 3 Klassen, jede eine Klasse kleiner (die größte etwa 60 × 60) | 🟡 |
+| Inselgrößen | 5 Größenklassen bis etwa 100 × 90 Felder | seit L5 (13.11.2026) fünf Klassen von etwa 90 × 90 (sehr groß) bis 32 × 32 (sehr klein); Welt 320/384/448 Felder je Seite wählbar (Normal 384, 20 Inseln) | ✅ (L5) |
 | Inselformen und Gelände | viele Formen, Flüsse, Steppe, große Berge | rundliche Formen mit zufälligem Rand; keine Flüsse, keine Steppe; kleine Berge | 🟡 |
 | Klima Nord/Süd | eigene Fruchtbarkeit je Pflanze | gleich (zum Aussehen siehe 2.6) | ✅ |
 | Erste Insel | groß, mit Erz und einer Pflanze, die zu 100 % wächst | beim Abgleich nicht garantiert (in rund 10 % der Welten fehlte das Erz, in rund 20 % eine Pflanze mit 100 %, in knapp 4 % gab es gar kein Gold). Seit L1 gibt es eine Heimatinsel (nächste mittlere oder große Berginsel) mit sicherem Erz und einer Pflanze auf 100 %, dazu eine Gold-Garantie auf einer kleinen Berginsel; der Spielstart deckt ein Stück Küste der Heimatinsel auf | ✅ behoben (L1) |
@@ -270,7 +270,7 @@ Statistik, Meldungen, Übersichtskarte, Schiffsliste und Spielstände stehen in 
 | Feuer | Brände springen über, die Feuerwehr löscht | fehlt: events.ts ist ein leeres Gerüst (`ignite` tut nichts), die Feuerwehr ist nicht baubar | ❌ |
 | Pest, Kriminalität | Arzt, Galgen | fehlen (Gerüst events.ts; Arzt und Galgen nicht baubar) | ❌ |
 | Dürre, Schatz, Vulkan | ja (Vulkan in der Erweiterung) | fehlen (`droughtOn` liefert immer „nein“); im Fenster „Neues Spiel“ gibt es die Wahl aus / mild / normal, sie wirkt aber noch nicht | ❌ |
-| Abwechslung | Kartengrößen, Optionen | Start immer unten links, die Mischung der Inseln ist fast immer gleich (geplant sind 3 große, 6 mittlere und 5 kleine; 11 bis 14 bleiben übrig), und die Namen verraten die Inselgröße | 🟡 |
+| Abwechslung | Kartengrößen, Optionen | seit L5 drei Weltgrößen, fünf Inselklassen, Namen gemischt (sie verraten die Größe nicht mehr); Start weiterhin immer unten links | 🟡 |
 
 ---
 
@@ -340,6 +340,6 @@ Die sechs Fragen aus dem Abgleich hat der Nutzer am 31.10.2026 beantwortet (fest
 | 3 | **Felder automatisch** | Eine Farm oder Plantage legt beim Bau automatisch sichtbare Felder an (5 Taler je Feld); sie reifen erst. Ein Feld-Werkzeug dient zum Nachbessern. | L4, G3b | offen |
 | 4 | **Grafik** | Zuerst sichtbare Fehler im Code beheben (G1), dann eine Meshy-Probe mit 3 Modellen (Wohnhaus, Kontor, Schaf). Nach Freigabe werden alle Modelle mit Meshy erzeugt; im Code wird nur nachgebaut, was Meshy nicht liefert. Der Schlüssel `MESHY_API_KEY` kommt vom Nutzer in die Umgebungs-Einstellungen, nie in den Chat. | G1, G5a, G5b | Probe freigegeben; 34 Meshy-Modelle sind im Spiel, 16 Gebäude warten noch auf ein neues Modell (OFFEN.md, G5c) |
 | 5 | **Schwierigkeit wählbar** | leicht / normal / schwer mit Startgeld 20 000 / 15 000 / 10 000. Standard „normal“: Gegner wachsen bis Kaufleute, besiedeln 2 bis 3 Inseln und greifen nach Vorwarnung an. Katastrophen standardmäßig „mild“. | P1, KI2, S3 | Fenster und Startgeld erledigt (P1); Grenzen der Gegner wirken mit KI2, Katastrophen mit S3 |
-| 6 | **Inselgrößen wie 1602** | Fünf Größenklassen, größere Welt, beim Start wählbar. Erst nach der Arbeit an der Grafik-Leistung (R1, R2) und einem Test auf dem iPhone des Nutzers. | L5 | offen, zuletzt |
+| 6 | **Inselgrößen wie 1602** | Fünf Größenklassen, größere Welt, beim Start wählbar. | L5 | erledigt 13.11.2026 (Flüsse, Steppe offen; Test auf dem iPhone steht aus) |
 
-Bis zum Test auf dem iPhone bleibt die heutige Weltgröße (eine Größe, `WORLD_SIZES` in `src/world.ts`).
+Seit L5 (13.11.2026, Entscheidung des Nutzers „jetzt umsetzen“) gibt es drei Weltgrößen (`WORLD_SIZES` in `src/world.ts`: 320, 384 = Normal, 448). Der Test auf dem iPhone des Nutzers steht noch aus.

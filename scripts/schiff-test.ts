@@ -54,7 +54,12 @@ function lineStop(g: Game, x0: number, y0: number, x1: number, y1: number, isl: 
   for (const frac of [0.2, 0.4, 0.6, 0.8, 0.95]) {
     ship.x = wx + 0.5; ship.y = cy + 0.5; ship.path = []; ship.hp = undefined;
     const tx = Math.round(isl.x0 + (isl.x1 - isl.x0) * frac);
-    let ty = cy, tries = 0; while (g.islandOf[g.idx(tx, ty)] !== big && tries++ < 30) ty++;
+    // Tipp auf Land: in dieser Spalte das Inselfeld, das der Mitte am nächsten liegt (große Inseln haben Buchten)
+    let ty = cy;
+    for (let d = 0; d <= isl.y1 - isl.y0; d++) {
+      if (g.islandOf[g.idx(tx, cy + d)] === big) { ty = cy + d; break; }
+      if (g.islandOf[g.idx(tx, cy - d)] === big) { ty = cy - d; break; }
+    }
     const okMove = g.moveShip(ship, tx + 0.5, ty + 0.5);
     const e = end(ship);
     const stop = lineStop(g, ship.x, ship.y, tx + 0.5, ty + 0.5, big)!;

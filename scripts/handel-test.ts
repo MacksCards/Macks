@@ -128,6 +128,8 @@ check('Kaufen macht die Ware teurer (je 10 t etwa 8 %)', prAfter > prBefore, `${
 check('Händler liegt im Hafen', T.traderStatus(g, k1).includes('im Hafen'), T.traderStatus(g, k1));
 const left = run(g, 60, () => !!ts && ts.path.length > 0);
 check('nach etwa 40 s fährt er weiter', left >= 30 && left <= 45, `${left} s`);
+// (Auftrag weg: kommt der Händler in diesen 5 Minuten wieder, kauft er kein Werkzeug nach – sonst misst man seinen Kauf)
+T.removeOrder(g, k1, 'werkzeug');
 run(g, 300);
 const prLater = T.marketPrice(g, 'werkzeug')!.kaufen;
 check('Preis erholt sich in etwa 5 Minuten', prLater < prBefore + (prAfter - prBefore) * 0.15 + 2, `${prAfter} → ${prLater}`);
@@ -168,6 +170,8 @@ check('Preis erholt sich in etwa 5 Minuten', prLater < prBefore + (prAfter - prB
 // ---------- Blockade ----------
 {
   const at = T.dockAt(g, k1)!;
+  // liegt der Händler gerade im Hafen, erst abwarten, bis er weg ist (die Anzeige nennt sonst zuerst ihn)
+  run(g, 120, () => !T.traderStatus(g, k1).includes('im Hafen'));
   const p: Ship = { id: g.nextId++, type: 'pirat', owner: pir.id, name: 'Test-Pirat', x: at[0], y: at[1], dir: 0, path: [], slots: [], hp: 9999, guns: 10 };
   check('ohne Schiff keine Blockade', !T.blockade(g, k1));
   g.ships.push(p);
@@ -214,6 +218,35 @@ const ship = g.ships.find((s) => s.owner === HUMAN)!;
   g.moveShip(ship, ship.x > g.size / 2 ? 3 : g.size - 4, ship.y);
   run(g, 1);
   check('selbst gelenkt: Route pausiert', !T.route(g, ship)!.on && msgs.slice(n1).some((m) => m.includes('pausiert')));
+}
+
+// ---------- Seewege: gemerkt und höchstens eine Suche je Spielschritt ----------
+{
+  const w = g as unknown as { seaLab: Int32Array | null };
+  check('Gewässer sind schon nach dem Erzeugen berechnet', !!w.seaLab && w.seaLab.length === g.size * g.size);
+  const a1 = T.dockAt(g, k1)!, a2 = T.dockAt(g, k2)!;
+  const rot = g.ships.find((s) => g.players[s.owner]?.ai && !g.players[s.owner].pirate && s.id !== ship.id)!;
+  const alt = { x: rot.x, y: rot.y, path: rot.path, goal: rot.goal };
+  rot.x = a1[0]; rot.y = a1[1]; rot.path = [];
+  g.moveShip(rot, a2[0], a2[1]);
+  const weg = JSON.stringify(rot.path), n = g.seaRuns;
+  rot.path.length = 0; // das Schiff „verbraucht“ seinen Weg – der gemerkte bleibt ganz
+  g.moveShip(rot, a2[0], a2[1]);
+  check('gleiche Strecke noch einmal: derselbe Weg ohne neue Suche', weg.length > 4 && JSON.stringify(rot.path) === weg && g.seaRuns === n && g.seaWayKnown({ x: a1[0], y: a1[1], owner: rot.owner }, a2[0], a2[1]));
+  check('Schiffe des Spielers (mit Nebel) bekommen nie einen gemerkten Weg', !g.seaWayKnown({ x: a1[0], y: a1[1], owner: HUMAN }, a2[0], a2[1]));
+  Object.assign(rot, alt);
+  // vier Routenschiffe wollen im selben Augenblick los: je Spielschritt höchstens eine Suche, trotzdem fahren alle gleich
+  const vier = Array.from({ length: 4 }, () => {
+    const s = { ...ship, id: g.nextId++, x: a1[0], y: a1[1], path: [], goal: undefined, slots: ship.slots.map(() => ({ g: null, n: 0 })) } as Ship;
+    g.ships.push(s);
+    T.setRoute(g, s, { stops: [{ kontor: k2.id, laden: { holz: 1 }, entladen: {} }, { kontor: k1.id, laden: {}, entladen: { holz: 1 } }], on: true, next: 0 });
+    return s;
+  });
+  let meist = 0, schritte = 0;
+  while (schritte < 40 && vier.some((s) => !s.path.length)) { const v = g.seaRuns; T.system.tick!(g, 0.25); meist = Math.max(meist, g.seaRuns - v); schritte++; }
+  check('vier Routenschiffe zugleich: höchstens eine Suche je Spielschritt, nach einer Sekunde sind alle unterwegs', meist === 1 && schritte <= 5, `${meist} Suche(n) je Schritt, ${schritte} Schritte`);
+  for (const s of vier) T.setRoute(g, s, null);
+  g.ships = g.ships.filter((s) => !vier.includes(s));
 }
 
 // ---------- Speichern und Laden ----------

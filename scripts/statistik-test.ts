@@ -181,6 +181,8 @@ while (g.time < start + 185) {
   msgs.length = 0;
   houses.forEach((h) => { h.residents = TIERS[h.tier].maxResidents; h.happy = 1; });
   fl.active = 0; fl.eff = 0;
+  fl.stock = 0; // auch nichts mehr in der Fleischerei, das ein Marktkarren noch bringen könnte
+  for (const c of g.carts) c.n = 0;
   l.nahrung = 1.5; // reicht nicht mal eine Minute
   l.schweine = 0;
   for (let i = 0; i < 24; i++) g.tick(0.25);

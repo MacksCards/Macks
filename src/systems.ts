@@ -18,6 +18,8 @@ import { system as natives } from './natives';
 import { system as ueberblick } from './ueberblick';
 // (U4) Merkzettel der Bedienung: schon gebaute Arten („NEU“), Soldatengruppen, Aufstellung
 import { system as bedienung } from './bedienung';
+// (L5) Inseln erkunden: welche Inseln der Spieler schon kennt (Inselkarte, Zeichen für Erz und Gold am Berg)
+import { system as erkunden } from './erkunden';
 
 export interface GameSystem {
   /** eindeutiger Name, zugleich Schlüssel im Spielstand */
@@ -33,4 +35,4 @@ export interface GameSystem {
 }
 
 /** alle Spielteile in fester Reihenfolge */
-export const SYSTEMS: readonly GameSystem[] = [events, stats, trade, score, natives, ueberblick /* (U3) */, bedienung /* (U4) */];
+export const SYSTEMS: readonly GameSystem[] = [events, stats, trade, score, natives, ueberblick /* (U3) */, bedienung /* (U4) */, erkunden /* (L5) */];

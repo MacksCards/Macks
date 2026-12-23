@@ -18,7 +18,7 @@ await page.evaluate(() => {
   const g = window.__game(), v = window.__view;
   g.seen.fill(1); v.onSeen(); g.money = 1e6;
   const ship = g.myShips()[0];
-  const isl = [...g.islands].filter((i) => i.groesse !== 'klein').sort((a, b) => Math.hypot(a.cx - ship.x, a.cy - ship.y) - Math.hypot(b.cx - ship.x, b.cy - ship.y))[0];
+  const isl = [...g.islands].filter((i) => !['klein', 'sehrklein'].includes(i.groesse)).sort((a, b) => Math.hypot(a.cx - ship.x, a.cy - ship.y) - Math.hypot(b.cx - ship.x, b.cy - ship.y))[0];
   let site = null;
   for (let y = isl.y0; y <= isl.y1 && !site; y++) for (let x = isl.x0; x <= isl.x1 && !site; x++) if (g.canPlace('kontor', x, y, 0, true).ok) site = [x, y];
   for (const [rx, ry] of g.ring({ type: 'kontor', x: site[0], y: site[1] })) if (g.tiles[g.idx(rx, ry)] === 0) { ship.x = rx + 0.5; ship.y = ry + 0.5; break; }

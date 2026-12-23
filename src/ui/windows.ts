@@ -10,7 +10,9 @@ import { $, el } from './util';
 import { battles, discovered, markColor, paintWorld, seenCount, type MapLayer } from './minimap';
 import { GOOD } from '../data';
 import { metRival } from '../stats';
-import { PFLANZEN, depositText, type Pflanze } from '../world';
+import { PFLANZEN, type Pflanze } from '../world';
+import { inselHtml } from './inselkarte';
+import { markErkundet } from '../erkunden';
 import { SAIL_HINT } from './ship';
 
 export class Windows {
@@ -242,13 +244,9 @@ export class Windows {
         <p class="legend">${GOOD.erz.icon} Erz · ${GOOD.gold.icon} Gold · Pflanzen auf 100 %: ${(Object.keys(PFLANZEN) as Pflanze[]).map((p) => `${PFLANZEN[p].icon} ${PFLANZEN[p].name}`).join(' · ')}</p>`;
       return;
     }
-    const kon = g.buildings.find((b) => b.type === 'kontor' && b.island === isl.id && (b.owner === HUMAN || g.seen[g.idx(b.x, b.y)]));
-    const owner = g.kontor(HUMAN, isl.id) ? 'Deine Insel' : kon ? `Besiedelt von ${g.players[kon.owner]?.name ?? 'jemandem'}` : 'Unbesiedelt';
-    const gr = { klein: 'klein', mittel: 'mittelgroß', gross: 'groß' }[isl.groesse];
-    const fr = (Object.keys(PFLANZEN) as Pflanze[]).filter((p) => isl.frucht[p]).map((p) => `<span>${PFLANZEN[p].icon} ${PFLANZEN[p].name} <b>${isl.frucht[p]} %</b></span>`).join('');
-    card.innerHTML = `<h3>🏝️ ${isl.name}</h3><p class="sub">${gr} · ${isl.klima === 'nord' ? 'nördlich' : 'südlich'} · ${owner}</p>
-      <p class="wfr">${fr || '<span class="sub">keine Plantagenpflanzen</span>'}</p>
-      <p class="wdep">⛰️ Im Berg: <b>${depositText(isl)}</b></p>
+    // derselbe Inhalt wie die Inselkarte unten (ui/inselkarte.ts); Tipp auf der Weltkarte zählt als erkundet
+    markErkundet(g, isl.id);
+    card.innerHTML = `${inselHtml(g, isl.id, 'welt')}
       <div class="row2"><button class="btn" id="wmBack">◂ Zurück</button><button class="btn ok" id="wmLook">📍 Hinschauen</button></div>`;
     $('#wmBack').addEventListener('click', () => { this.mapIsland = -1; this.mapCard(); this.drawMap(); });
     $('#wmLook').addEventListener('click', () => {

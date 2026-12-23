@@ -36,6 +36,9 @@ import { TradePanel } from './ui/trade';
 import { SettingsWindow } from './ui/settings';
 import { ScoreWindow } from './ui/score';
 import { NativesWindow } from './ui/natives';
+// (L5) Inselkarte beim Anfahren und Antippen einer Insel
+import { Inselkarte } from './ui/inselkarte';
+import { inselAmPunkt } from './erkunden';
 
 export { costText };
 export type { Mode };
@@ -87,6 +90,7 @@ export class UI {
   readonly settings: SettingsWindow;
   readonly score: ScoreWindow;
   readonly natives: NativesWindow;
+  readonly inselkarte: Inselkarte;
 
   /** wofür das Infofenster gerade aufgebaut ist (andere Auswahl = neu aufbauen und aufklappen) */
   private infoKey = '';
@@ -111,6 +115,7 @@ export class UI {
     this.settings = new SettingsWindow(this);
     this.score = new ScoreWindow(this);
     this.natives = new NativesWindow(this);
+    this.inselkarte = new Inselkarte(this);
     this.buildDom();
     this.input = new Input($('#c'), view, {
       tap: (x, y) => this.tap(x, y),
@@ -171,6 +176,7 @@ export class UI {
     this.setMode({ kind: 'none' });
     this.select(null);
     this.view.ships.selected = null;
+    this.inselkarte.reset();
   }
 
   // ---------- DOM ----------
@@ -186,6 +192,8 @@ export class UI {
     $('#infoX').addEventListener('click', () => this.select(null));
     $('#infoFold').addEventListener('click', () => { this.infoFolded = !this.infoFolded; this.renderInfo(); });
     this.hud.buildBottom(hud);
+    // (L5) Inselkarte unten – nach dem Infofenster, damit sie ihm per CSS ausweicht
+    this.inselkarte.mount(hud);
     // oben in der Mitte: Bauhinweis (nicht antippbar) und darunter die Meldungen
     const topmid = el('div', 'topmid', '');
     topmid.id = 'topmid';
@@ -309,12 +317,18 @@ export class UI {
       this.select(b);
       return;
     }
-    // Land einer entdeckten Insel → Inselinfo
-    if (t) {
-      const k = this.g.idx(t[0], t[1]);
-      const isl = this.g.islandOf[k];
-      if (isl >= 0 && this.g.seen[k] && !this.g.area[k]) { this.showIsland(isl, t); return; }
+    // (L5) entdeckte Insel – Land, Strand oder das flache Wasser direkt an der Küste – zeigt die Inselkarte unten.
+    // Im eigenen Baugebiet schließt ein Tipp zuerst, was offen ist (Infofenster, Inselkarte); erst ein Tipp, wenn
+    // nichts offen ist, zeigt die Karte. Gebäude, Schiffe und Soldaten wurden oben schon behandelt (sie gehen vor).
+    const isl = t ? inselAmPunkt(g, t[0] + 0.5, t[1] + 0.5, 1.5) : -1;
+    if (isl >= 0) {
+      const open = this.selected || this.showStorage || this.islandInfo !== null || this.inselkarte.shown >= 0;
+      if (this.g.area[g.idx(t![0], t![1])] && open) { this.inselkarte.hide(); this.select(null); return; }
+      sound.play('klick');
+      this.showIsland(isl, t ?? undefined);
+      return;
     }
+    this.inselkarte.hide();
     this.select(null);
   }
 
@@ -476,12 +490,11 @@ export class UI {
     if (b) { const [cx, cy] = this.g.center(b); this.keepLeft(cx, cy); }
   }
 
-  /** Inselinfo zeigen (at = angetippte Stelle, die Kamera hält sie sichtbar) */
+  /** Inselinfo zeigen: die Inselkarte unten (at = angetippte Stelle; die Kamera bleibt, wo sie ist) */
   showIsland(isl: number, at?: [number, number]) {
+    void at;
     this.select(null);
-    this.islandInfo = isl;
-    this.renderInfo();
-    if (at) this.keepLeft(at[0] + 0.5, at[1] + 0.5);
+    this.inselkarte.show(isl);
   }
 
   /** Lager & Bilanz der Insel im Blick */
@@ -608,6 +621,7 @@ export class UI {
     this.build.refresh();
     if (this.selected || this.showStorage) this.renderInfo();
     this.hud.updateQuest();
+    this.inselkarte.update();
   }
 
   togglePause() {

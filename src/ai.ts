@@ -549,6 +549,9 @@ function seaCells(g: Game): Sea {
   return m.sea;
 }
 
+/** Grobe Seekarte schon beim Erzeugen bzw. Laden berechnen (statt mitten im Spiel bei der ersten Abfahrt) */
+export function seeVorbereiten(g: Game): void { seaCells(g); }
+
 /** Liegt der Ankerplatz am offenen Meer? (über kurzen Seeweg mit einer Meereszelle verbunden) */
 function reachesOcean(g: Game, near: (x: number, y: number) => boolean, tx: number, ty: number): boolean {
   const { w, ocean } = seaCells(g);

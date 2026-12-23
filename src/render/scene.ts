@@ -23,7 +23,8 @@ import { Builder, ModelDef } from './kit';
 import { Level, Quality, QualityMode } from './quality';
 import { Cloth, MarkDef, OwnerMarks, Pole, POLE_H, POLE_H_SMALL } from './marks';
 import { Smoke } from './smoke';
-import { SignLayer, paintCluster, paintIsland, paintUnit, paintWarn } from './signs';
+import { SignLayer, paintBerg, paintCluster, paintIsland, paintUnit, paintWarn } from './signs';
+import { inselZeichen } from '../erkunden';
 import { BuildAnims } from './buildanim';
 import { GroundRing, PlaceHelp } from './placehelp';
 import type { RenderLayer } from './layers';
@@ -34,6 +35,8 @@ import {
   buildingSign, clusterPins, effColor, islandSymbols, smokeStrength, tapRadius, working,
 } from './citysigns';
 
+/** Höhe der Symbolreihe über der Inselmitte und halbe Symbolgröße in Bildpunkten */
+export const MITTE_Y = LAND_Y + 3, MITTE_PX = 19;
 
 interface BView {
   mesh: THREE.Object3D; spin: { m: THREE.Mesh; axis: 'x' | 'z'; speed: number }[]; tier: number;
@@ -128,6 +131,10 @@ export class View {
   private layers: RenderLayer[] = [];
   /** entdeckte Inseln (für die Insel-Symbole) und deren Symbole */
   private seenIslands = new Set<number>();
+  /** Inseln mit gezeichneten Symbolen in der Mitte (Höhe MITTE_Y): linke und rechte Kante der Reihe in Bildpunkten */
+  readonly mitteSyms = new Map<number, { l: number; r: number }>();
+  /** gezeigte Stelle der Zeichen für Erz und Gold je Insel: sie gleiten zur neuen Stelle */
+  private bergPos = new Map<number, { x: number; y: number }>();
   private islandSyms = new Map<number, IslandSymbol[]>();
   /** Gebäude, deren Meshy-Modell mitten im Wachsen fertig geladen wurde: Zeit, ab der das neue Modell weiterwächst */
   private resumeRise = new Map<number, number>();
@@ -361,7 +368,7 @@ export class View {
     this.settingUp = true;
     try { for (const b of g.buildings) this.addBuilding(b); } finally { this.settingUp = false; }
     // entdeckte Inseln (für ihre Symbole)
-    this.seenIslands.clear(); this.islandSyms.clear();
+    this.seenIslands.clear(); this.islandSyms.clear(); this.bergPos.clear();
     for (const il of g.islands) if (g.islandSeen(il.id)) this.seenIslands.add(il.id);
     for (const l of this.layers) l.setGame(g, h);
     this.dirty = true;
@@ -1053,21 +1060,50 @@ export class View {
    * Alle Symbole für dieses Bild setzen (ein Zeichenaufruf): Warnsymbole bzw. – weit herausgezoomt –
    * Sammelmarken je 6 × 6 Felder, Insel-Symbole ab Abstand 20, Soldaten-Marken ab Abstand 45.
    */
-  private updateSigns() {
+  private updateSigns(dt: number) {
     const sl = this.signs, r = this.rig, el = this.renderer.domElement;
     sl.setView(el.clientWidth || el.width, el.clientHeight || el.height);
     sl.begin();
     // zuerst die Insel-Symbole: Warnungen und Soldaten-Marken liegen darüber (spätere Symbole decken frühere)
-    if (r.dist >= ISLAND_DIST) {
-      // sanft einblenden (Abstand 20 bis 30), damit die Symbole beim Zoomen nicht plötzlich aufspringen
-      // und nah an der eigenen Stadt kaum stören
-      const alpha = Math.min(1, (r.dist - ISLAND_DIST) / 10);
-      for (const id of this.seenIslands) {
-        const il = this.g.islands[id], syms = this.islandSyms.get(id);
-        if (!il || !syms?.length) continue;
-        const w = 40;
-        syms.forEach((sym, i) => sl.add(il.cx + 0.5, LAND_Y + 3, il.cy + 0.5, `i${sym.icon}${sym.text}`, paintIsland(sym.icon, sym.text), 38, (i - (syms.length - 1) / 2) * w, 0, alpha));
-      }
+    // Pflanzen sanft einblenden (Abstand 20 bis 30), damit die Symbole beim Zoomen nicht plötzlich aufspringen und
+    // nah an der eigenen Stadt kaum stören. (L5) Erz und Gold einer erkundeten Insel sind dagegen bei jedem Zoom genau
+    // einmal markiert: als Schild am Berg oder – weit weg bzw. solange der Berg im Nebel liegt – hier in der Mitte
+    // (was wo steht, entscheidet inselZeichen in erkunden.ts).
+    const alpha = Math.max(0, Math.min(1, (r.dist - ISLAND_DIST) / 10)), nah = r.dist < 12 ? 0.7 : 1;
+    // Schilder am Berg: nah 50 px, weiter weg bis 40 px – die Schrift auf dem Schild bleibt so mindestens 12 px hoch
+    const px = Math.round(Math.max(40, Math.min(50, 50 - (r.dist - 20) * 0.3)));
+    this.mitteSyms.clear();
+    const schilder: { id: number; x: number; y: number; gold: boolean; tief: boolean }[] = [];
+    for (const id of this.seenIslands) {
+      const il = this.g.islands[id];
+      if (!il) continue;
+      const z = inselZeichen(this.g, id, r.dist, ISLAND_DIST);
+      for (const b of z.berg) schilder.push({ id, x: b.x, y: b.y, gold: b.art === 'gold', tief: !!b.tief });
+      const syms = this.islandSyms.get(id) ?? [];
+      const w = 40;
+      let l = Infinity, rr = -Infinity;
+      syms.forEach((sym, i) => {
+        const erz = sym.icon === '⛏️', gold = sym.icon === '🥇';
+        if (erz ? !z.mitteErz : gold && !z.mitteGold) return;
+        const a = erz || gold ? (z.erkundet ? nah : alpha) : alpha;
+        if (a <= 0) return;
+        const off = (i - (syms.length - 1) / 2) * w;
+        l = Math.min(l, off - MITTE_PX); rr = Math.max(rr, off + MITTE_PX);
+        sl.add(il.cx + 0.5, MITTE_Y, il.cy + 0.5, `i${sym.icon}${sym.text}`, paintIsland(sym.icon, sym.text), 2 * MITTE_PX, off, 0, a);
+      });
+      if (rr > l) this.mitteSyms.set(id, { l, r: rr });
+    }
+    // (L5) Zeichen für Erz und Gold am Berg erkundeter Inseln
+    const gleit = 1 - Math.exp(-dt * 5);
+    for (const z of schilder) {
+      // wird mehr vom Berg entdeckt, rückt das Schild weiter hinein – gleitend statt springend
+      const p = this.bergPos.get(z.id);
+      if (!p) this.bergPos.set(z.id, { x: z.x, y: z.y });
+      else { p.x += (z.x - p.x) * gleit; p.y += (z.y - p.y) * gleit; z.x = p.x; z.y = p.y; }
+      const boden = Math.max(LAND_Y, this.terrain?.heightAt(z.x, z.y) ?? LAND_Y) + 0.4;
+      // oben abgebautes Erz (nur noch die tiefe Erzmine fördert): gleiches Wort, blasses Schild mit gestricheltem Rand
+      const text = z.gold ? 'Gold' : 'Erz';
+      sl.add(z.x, boden, z.y, `b${text}${z.tief ? 't' : ''}`, paintBerg(z.gold ? '🥇' : '⛏️', text, z.gold, z.tief), px, 0, px * 0.47, nah);
     }
     if (r.dist < CLUSTER_DIST) {
       for (const [id, v] of this.views) {
@@ -1523,7 +1559,7 @@ export class View {
     windTime.value = calmClock.value;
     this.spinParts(gameDt);
     this.updateCamera();
-    this.updateSigns();
+    this.updateSigns(dt);
     this.updateSelMarks(t);
     this.roadHandles.update(this.camera, vh);
     if (this.preparing) return; // Grafik-Programme werden noch vorbereitet: altes Bild bleibt stehen
