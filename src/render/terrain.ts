@@ -4,7 +4,7 @@
 // gezeichnet, und bei Änderungen (Roden, Entdecken) wird nur der betroffene Ausschnitt neu berechnet.
 import * as THREE from 'three';
 import { Game } from '../game';
-import { T } from '../world';
+import { T, landAbstand } from '../world';
 
 export const LAND_Y = 0.3;
 const RES = 2; // Gitterpunkte pro Kachel
@@ -383,22 +383,12 @@ export class Terrain {
     const N = (this.N = g.size);
     const W = (this.W = N * RES + 1);
     const land = new Float32Array(N * N), berg = new Float32Array(N * N);
-    const dist = new Float32Array(N * N).fill(99);
-    const q: number[] = [];
     for (let i = 0; i < N * N; i++) {
       land[i] = g.tiles[i] !== T.Wasser ? 1 : 0;
       berg[i] = g.tiles[i] === T.Berg ? 1 : 0;
-      if (land[i]) { dist[i] = 0; q.push(i); }
     }
-    for (let h = 0; h < q.length; h++) {
-      const i = q[h]; const x = i % N, y = (i / N) | 0;
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const nx = x + dx, ny = y + dy;
-        if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
-        const ni = ny * N + nx;
-        if (dist[ni] > dist[i] + 1) { dist[ni] = dist[i] + 1; q.push(ni); }
-      }
-    }
+    // Abstand zum Land zählt nur bis 8 Felder (siehe distF)
+    const dist = landAbstand(g.tiles, N, 8);
     const landB = blur(land, N, 1);
     this.bergB = blur(berg, N, 1);
     const distF = new Float32Array(N * N);

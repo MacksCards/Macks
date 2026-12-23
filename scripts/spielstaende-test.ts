@@ -12,7 +12,7 @@ g0.localStorage = {
 };
 import { Game, QUESTS, SAVE_VERSION } from '../src/game';
 import { SCHWIERIGKEIT, kiGrenzen } from '../src/schwierigkeit';
-import { MemoryBackend, SaveStore, AUTO_WECHSEL_MS, datumText, spielzeitText } from '../src/saves';
+import { MemoryBackend, SaveStore, AUTO_WECHSEL_MS, datumText, rlePack, rleUnpack, spielzeitText } from '../src/saves';
 import { START_MONEY } from '../src/data';
 
 let fails = 0;
@@ -114,8 +114,20 @@ async function main() {
   gn.money = 1; const pSlow = st.save(gn, 'platz1', true);
   gn.money = 2; const pFast = st.save(gn, 'platz1', false);
   await Promise.all([pSlow, pFast]);
-  check('neuerer Stand gewinnt', mem.map.get('platz1')!.meta.geld === 2 && mem.map.get('platz1')!.meta.format === 'json');
-  check('ungepackt lässt sich laden', (await st.load('platz1')).money === 2);
+  check('neuerer Stand gewinnt', mem.map.get('platz1')!.meta.geld === 2 && mem.map.get('platz1')!.meta.format === 'rle');
+  check('sofort gepackter Stand (beim Schließen) lässt sich laden', (await st.load('platz1')).money === 2);
+  // beim Schließen der App: sofort gepackt (ohne Warten), deutlich kleiner als ungepackt – passt so auch in localStorage
+  {
+    const e = mem.map.get('platz1')!, full = JSON.stringify(gn.serialize());
+    check('beim Schließen gepackt: unter einem Viertel der ungepackten Größe', typeof e.data === 'string' && e.data.length < full.length / 4 && e.meta.bytes === e.data.length,
+      `${(e.meta.bytes / 1024).toFixed(0)} KB statt ${(full.length / 1024).toFixed(0)} KB`);
+    const samples = ['', 'a', 'aaaaaa', 'abc' + 'x'.repeat(1000) + 'yy' + '0'.repeat(7) + '😀😀😀😀😀😀😀', full];
+    check('Sofort-Packen hin und zurück verlustfrei', samples.every((t) => rleUnpack(rlePack(t)) === t));
+    // alter ungepackter Stand (Format „json“) lädt weiter
+    mem.map.set('platz2', { meta: { ...e.meta, slot: 'platz2', format: 'json', bytes: full.length }, data: full });
+    check('ungepackter älterer Stand lässt sich laden', (await st.load('platz2')).money === 2);
+    mem.map.delete('platz2');
+  }
 
   // beschädigter Stand
   mem.map.set('platz3', { meta: { ...mem.map.get('platz1')!.meta, slot: 'platz3', format: 'gz' }, data: new Uint8Array([1, 2, 3]) });

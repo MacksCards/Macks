@@ -9,7 +9,7 @@
 //
 // WICHTIG: Ändert sich die Höhenrechnung in src/render/terrain.ts (Konstruktor, „Höhen für die ganze
 // Welt“), muss sie hier gleich mitgeändert werden. scripts/kueste-test.ts vergleicht beide.
-import { T } from './world';
+import { T, landAbstand } from './world';
 
 /** Höhe des flachen Landes (wie LAND_Y in terrain.ts) */
 const LAND_Y = 0.3;
@@ -86,22 +86,12 @@ class LandHoehe {
   constructor(private w: Welt) {
     const N = w.size;
     const land = new Float32Array(N * N), berg = new Float32Array(N * N);
-    const dist = new Float32Array(N * N).fill(99);
-    const q: number[] = [];
     for (let i = 0; i < N * N; i++) {
       land[i] = w.tiles[i] !== T.Wasser ? 1 : 0;
       berg[i] = w.tiles[i] === T.Berg ? 1 : 0;
-      if (land[i]) { dist[i] = 0; q.push(i); }
     }
-    for (let h = 0; h < q.length; h++) {
-      const i = q[h]; const x = i % N, y = (i / N) | 0;
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const nx = x + dx, ny = y + dy;
-        if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
-        const ni = ny * N + nx;
-        if (dist[ni] > dist[i] + 1) { dist[ni] = dist[i] + 1; q.push(ni); }
-      }
-    }
+    // Abstand zum Land zählt nur bis 8 Felder (siehe distF)
+    const dist = landAbstand(w.tiles, N, 8);
     this.landB = blur(land, N, 1);
     this.bergB = blur(berg, N, 1);
     const distF = new Float32Array(N * N);

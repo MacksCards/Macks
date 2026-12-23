@@ -14,6 +14,7 @@ import {
 import { SHIPS, UNITS } from '../src/data';
 import { Building, Game, HUMAN, MsgAt, Ship, Unit } from '../src/game';
 import { T } from '../src/world';
+import { burning } from '../src/events';
 
 let fails = 0;
 const check = (name: string, cond: boolean, info = '') => {
@@ -67,8 +68,12 @@ function world(seed = 4242): Game {
   // die zufällig auf derselben Insel stehen, zählten diese Schüsse sonst mit
   let target: Building | null = null;
   g.ev.shot = (kind, _fx, _fy, tx, ty) => { if (kind === 'kanone' && target && Math.hypot(tx - target.x - 0.5, ty - target.y - 0.5) < 1.5) shots++; };
-  for (let trial = 0; trial < 60; trial++) {
+  // (L5) Ein Holzturm kann durch die Kanonenkugel Feuer fangen (IGNITE_CHANCE) – der Brand nimmt ihm auf einen Schlag
+  // viel Zustand. Gemessen werden hier die Schüsse allein: Versuche, in denen der Turm brannte, zählen nicht
+  // (sonst hinge der Mittelwert davon ab, wie oft der Zufall gerade Feuer würfelt). Je Turmart 30 gültige Versuche.
+  for (let trial = 0; trial < 400 && (res.holzturm.length < 30 || res.wachturm.length < 30); trial++) {
     const type = trial % 2 ? 'wachturm' : 'holzturm';
+    if (res[type].length >= 30) continue;
     const [tx, ty] = landSpot(g, isl.cx, isl.cy, 0, isl.id);
     const tw = g.placeNeutral(type, tx, ty, ai)!;
     const [ux, uy] = landSpot(g, tx + 5, ty, 0, isl.id);
@@ -77,8 +82,9 @@ function world(seed = 4242): Game {
     orderAttack(g, [u], tw.id);
     target = tw;
     shots = 0;
-    for (let i = 0; i < 2000 && g.byId.has(tw.id); i++) { tw.cd = 99; g.tick(0.25); }
-    res[type].push(shots);
+    let fire = false;
+    for (let i = 0; i < 2000 && g.byId.has(tw.id); i++) { tw.cd = 99; g.tick(0.25); if (g.byId.has(tw.id) && burning(g, tw)) fire = true; }
+    if (!fire) res[type].push(shots);
     g.units = g.units.filter((o) => o !== u);
     if (g.byId.has(tw.id)) g.forceRemove(tw);
   }

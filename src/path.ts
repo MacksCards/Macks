@@ -8,58 +8,86 @@ export function seaPass(isWater: (k: number) => boolean, seen?: ArrayLike<number
   return seen ? (k) => !seen[k] || isWater(k) : isWater;
 }
 
+// ---------- gemeinsame Arbeitsfelder der Seewege-Suche ----------
+// Große Welten haben über 200 000 Felder: Statt bei jeder Suche neue Felder dieser Größe anzulegen und zu
+// füllen, werden sie wiederverwendet. Eine Zählnummer je Suche sagt, welche Einträge schon zu dieser Suche gehören.
+let bufSize = 0;
+let gBuf = new Float32Array(0);
+let fromBuf = new Int32Array(0);
+let stampBuf = new Uint32Array(0);
+let closedBuf = new Uint32Array(0);
+let run = 0;
+/** Vorrangliste (kleinster Wert zuerst) ohne Zwischen-Listen */
+let hk = new Int32Array(1024);
+let hp = new Float32Array(1024);
+let hn = 0;
+function hPush(k: number, p: number) {
+  if (hn === hk.length) {
+    const k2 = new Int32Array(hn * 2); k2.set(hk); hk = k2;
+    const p2 = new Float32Array(hn * 2); p2.set(hp); hp = p2;
+  }
+  let i = hn++;
+  while (i > 0) {
+    const pa = (i - 1) >> 1;
+    if (hp[pa] <= p) break;
+    hk[i] = hk[pa]; hp[i] = hp[pa]; i = pa;
+  }
+  hk[i] = k; hp[i] = p;
+}
+function hPop(): number {
+  const top = hk[0];
+  const lk = hk[--hn], lp = hp[hn];
+  let i = 0;
+  for (;;) {
+    const l = i * 2 + 1;
+    if (l >= hn) break;
+    const m = l + 1 < hn && hp[l + 1] < hp[l] ? l + 1 : l;
+    if (hp[m] >= lp) break;
+    hk[i] = hk[m]; hp[i] = hp[m]; i = m;
+  }
+  hk[i] = lk; hp[i] = lp;
+  return top;
+}
+/** Arbeitsfelder für eine neue Suche bereitstellen (Inhalt gilt erst, wenn die Zählnummer stimmt) */
+function begin(size: number) {
+  const NN = size * size;
+  if (bufSize !== NN) {
+    bufSize = NN;
+    gBuf = new Float32Array(NN); fromBuf = new Int32Array(NN); stampBuf = new Uint32Array(NN); closedBuf = new Uint32Array(NN);
+    run = 0;
+  }
+  if (++run >= 0xffffffff) { stampBuf.fill(0); closedBuf.fill(0); run = 1; }
+  hn = 0;
+}
+/** Kosten bis k in dieser Suche (Infinity = noch nicht erreicht) */
+const gOf = (k: number) => (stampBuf[k] === run ? gBuf[k] : Infinity);
+const setG = (k: number, v: number, from: number) => { gBuf[k] = v; fromBuf[k] = from; stampBuf[k] = run; };
+
+/** Höchstzahl der Schritte einer Seewege-Suche je nach Weltgröße (lange Wege um große Inseln herum) */
+export const seaNodes = (size: number): number => Math.max(40000, Math.round(size * size * 0.9));
+
 /**
  * Kürzester Seeweg von (sx, sy) nach (tx, ty), geglättet. null = nicht erreichbar.
  * seen: Nebel-Option (unentdeckte Felder gelten als befahrbar, siehe seaPass).
  */
 export function findSeaPath(
   size: number, isWater: (k: number) => boolean,
-  sx: number, sy: number, tx: number, ty: number, maxNodes = 40000, seen?: ArrayLike<number>,
+  sx: number, sy: number, tx: number, ty: number, maxNodes = seaNodes(size), seen?: ArrayLike<number>,
 ): [number, number][] | null {
   const start = sy * size + sx, goal = ty * size + tx;
   isWater = seaPass(isWater, seen);
   if (!isWater(goal)) return null;
-  const g = new Float32Array(size * size).fill(Infinity);
-  const from = new Int32Array(size * size).fill(-1);
-  const closed = new Uint8Array(size * size);
-  // einfacher Binärheap
-  const heap: number[] = [], prio: number[] = [];
-  const push = (k: number, p: number) => {
-    heap.push(k); prio.push(p);
-    let i = heap.length - 1;
-    while (i > 0) {
-      const pa = (i - 1) >> 1;
-      if (prio[pa] <= prio[i]) break;
-      [heap[pa], heap[i]] = [heap[i], heap[pa]]; [prio[pa], prio[i]] = [prio[i], prio[pa]]; i = pa;
-    }
-  };
-  const pop = () => {
-    const top = heap[0];
-    const lk = heap.pop()!, lp = prio.pop()!;
-    if (heap.length) {
-      heap[0] = lk; prio[0] = lp;
-      let i = 0;
-      for (;;) {
-        const l = i * 2 + 1, r = l + 1;
-        let m = i;
-        if (l < heap.length && prio[l] < prio[m]) m = l;
-        if (r < heap.length && prio[r] < prio[m]) m = r;
-        if (m === i) break;
-        [heap[m], heap[i]] = [heap[i], heap[m]]; [prio[m], prio[i]] = [prio[i], prio[m]]; i = m;
-      }
-    }
-    return top;
-  };
+  begin(size);
   const h = (k: number) => { const x = k % size, y = (k / size) | 0; const dx = Math.abs(x - tx), dy = Math.abs(y - ty); return Math.max(dx, dy) + 0.41 * Math.min(dx, dy); };
-  g[start] = 0;
-  push(start, h(start));
+  setG(start, 0, -1);
+  hPush(start, h(start));
   let n = 0;
-  while (heap.length && n++ < maxNodes) {
-    const k = pop();
+  while (hn && n++ < maxNodes) {
+    const k = hPop();
     if (k === goal) break;
-    if (closed[k]) continue;
-    closed[k] = 1;
-    const x = k % size, y = (k / size) | 0;
+    if (closedBuf[k] === run) continue;
+    closedBuf[k] = run;
+    const x = k % size, y = (k / size) | 0, gk = gBuf[k];
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
       if (!dx && !dy) continue;
       const nx = x + dx, ny = y + dy;
@@ -68,18 +96,19 @@ export function findSeaPath(
       if (!isWater(nk)) continue;
       // keine Abkürzung diagonal über Landecken
       if (dx && dy && (!isWater(y * size + nx) || !isWater(ny * size + x))) continue;
-      const cost = g[k] + (dx && dy ? 1.414 : 1);
-      if (cost < g[nk]) { g[nk] = cost; from[nk] = k; push(nk, cost + h(nk)); }
+      const cost = gk + (dx && dy ? 1.414 : 1);
+      if (cost < gOf(nk)) { setG(nk, cost, k); hPush(nk, cost + h(nk)); }
     }
   }
-  if (from[goal] < 0 && goal !== start) return null;
-  return smoothPath(size, isWater, sx, sy, trace(size, from, start, goal));
+  // Ziel nie erreicht (auch nicht als Nachbar eines untersuchten Feldes) = kein Weg
+  if (stampBuf[goal] !== run) return null;
+  return smoothPath(size, isWater, sx, sy, trace(size, start, goal));
 }
 
-/** Feldmitten von start bis goal aus der Vorgänger-Liste */
-function trace(size: number, from: Int32Array, start: number, goal: number): [number, number][] {
+/** Feldmitten von start bis goal aus den Vorgängern der letzten Suche */
+function trace(size: number, start: number, goal: number): [number, number][] {
   const path: [number, number][] = [];
-  for (let k = goal; k !== start && k >= 0; k = from[k]) path.push([k % size + 0.5, ((k / size) | 0) + 0.5]);
+  for (let k = goal; k !== start && k >= 0; k = fromBuf[k]) path.push([k % size + 0.5, ((k / size) | 0) + 0.5]);
   return path.reverse();
 }
 
@@ -107,48 +136,20 @@ export function seaReach(
   opts: { w?: number; seen?: ArrayLike<number>; maxNodes?: number } = {},
 ): [number, number][] | null {
   const pass = seaPass(isWater, opts.seen);
-  const w = opts.w ?? 0.5, maxNodes = opts.maxNodes ?? 60000;
+  const w = opts.w ?? 0.5, maxNodes = opts.maxNodes ?? Math.max(60000, seaNodes(size));
   const start = sy * size + sx;
-  const g = new Float32Array(size * size).fill(Infinity);
-  const from = new Int32Array(size * size).fill(-1);
-  const closed = new Uint8Array(size * size);
-  const heap: number[] = [], prio: number[] = [];
-  const push = (k: number, p: number) => {
-    heap.push(k); prio.push(p);
-    let i = heap.length - 1;
-    while (i > 0) {
-      const pa = (i - 1) >> 1;
-      if (prio[pa] <= prio[i]) break;
-      [heap[pa], heap[i]] = [heap[i], heap[pa]]; [prio[pa], prio[i]] = [prio[i], prio[pa]]; i = pa;
-    }
-  };
-  const pop = () => {
-    const top = heap[0];
-    const lk = heap.pop()!, lp = prio.pop()!;
-    if (heap.length) {
-      heap[0] = lk; prio[0] = lp;
-      let i = 0;
-      for (;;) {
-        const l = i * 2 + 1, r = l + 1;
-        let m = i;
-        if (l < heap.length && prio[l] < prio[m]) m = l;
-        if (r < heap.length && prio[r] < prio[m]) m = r;
-        if (m === i) break;
-        [heap[m], heap[i]] = [heap[i], heap[m]]; [prio[m], prio[i]] = [prio[i], prio[m]]; i = m;
-      }
-    }
-    return top;
-  };
-  const score = (k: number) => Math.hypot(k % size + 0.5 - tx, ((k / size) | 0) + 0.5 - ty) + w * g[k];
-  g[start] = 0;
-  push(start, 0);
+  begin(size);
+  const score = (k: number) => Math.hypot(k % size + 0.5 - tx, ((k / size) | 0) + 0.5 - ty) + w * gBuf[k];
+  setG(start, 0, -1);
+  hPush(start, 0);
   let best = start, bs = score(start), n = 0, moves = 0;
-  while (heap.length && n++ < maxNodes) {
-    const k = pop();
-    if (closed[k]) continue;
-    closed[k] = 1;
+  while (hn && n++ < maxNodes) {
+    const k = hPop();
+    if (closedBuf[k] === run) continue;
+    closedBuf[k] = run;
+    const gk = gBuf[k];
     // alles Weitere ist mindestens so weit gefahren, dass es nicht mehr besser werden kann
-    if (w * g[k] >= bs) break;
+    if (w * gk >= bs) break;
     const sk = score(k);
     if (sk < bs) { bs = sk; best = k; }
     const x = k % size, y = (k / size) | 0;
@@ -160,12 +161,12 @@ export function seaReach(
       if (!pass(nk)) continue;
       if (dx && dy && (!pass(y * size + nx) || !pass(ny * size + x))) continue;
       if (k === start) moves++;
-      const cost = g[k] + (dx && dy ? 1.414 : 1);
-      if (cost < g[nk]) { g[nk] = cost; from[nk] = k; push(nk, cost); }
+      const cost = gk + (dx && dy ? 1.414 : 1);
+      if (cost < gOf(nk)) { setG(nk, cost, k); hPush(nk, cost); }
     }
   }
   if (best === start) return moves ? [] : null;
-  return smoothPath(size, pass, sx, sy, trace(size, from, start, best));
+  return smoothPath(size, pass, sx, sy, trace(size, start, best));
 }
 
 /** Liegt die Strecke frei auf dem Wasser (mit etwas Abstand zur Küste)? */

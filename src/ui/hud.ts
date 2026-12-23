@@ -11,6 +11,7 @@ import { QUEST_INFO, currentSide, isSide, questLock, rewardOf, sideList } from '
 import type { UI } from '../ui';
 import { clock } from './log';
 import { Minimap } from './minimap';
+import { LAND_Y } from '../render/terrain';
 import { $, el, fmt } from './util';
 import * as THREE from 'three';
 
@@ -517,6 +518,31 @@ export class Hud {
     return best;
   }
 
+  /**
+   * (L5) Bildschirmbereiche, die der Pfeil „Unerkundet“ frei lassen muss: gewählte Schiffe (mit Ring und goldenem
+   * Auswahl-Dreieck darüber), gewählte Soldaten, das gewählte Gebäude und das Schiff mit dem Hilfsring.
+   */
+  selRects(rc: DOMRect): { l: number; t: number; r: number; b: number }[] {
+    const v = this.ui.view, cam = v.camera, out: { l: number; t: number; r: number; b: number }[] = [];
+    const sc = (x: number, y: number, z: number) => {
+      const p = this.pv.set(x, y, z).project(cam);
+      return { x: rc.left + ((p.x + 1) / 2) * rc.width, y: rc.top + ((1 - p.y) / 2) * rc.height, ok: p.z <= 1 };
+    };
+    const add = (x: number, foot: number, top: number, z: number) => {
+      const a = sc(x, foot, z), b = sc(x, top, z);
+      if (!a.ok || !b.ok) return;
+      // Ring um den Fuß (etwa 64 px) und das Dreieck über der Oberkante (etwa 40 px hoch)
+      out.push({ l: Math.min(a.x, b.x) - 40, r: Math.max(a.x, b.x) + 40, t: Math.min(a.y, b.y) - 50, b: Math.max(a.y, b.y) + 32 });
+    };
+    const ships = v.ships, sel = ships.selected, multi = ships.multi;
+    for (const s of ships.shown) if (s.s.id === sel || multi.has(s.s.id) || s.s === this.ringShip) add(s.x, LAND_Y, s.top, s.z);
+    const us = v.units.selected;
+    if (us.size) for (const s of v.units.shown) if (us.has(s.u.id)) add(s.x, s.y, s.top + 0.1, s.z);
+    const b = this.ui.selected;
+    if (b) { const [bx, by] = this.ui.g.center(b); add(bx, LAND_Y, LAND_Y + 2.5, by); }
+    return out;
+  }
+
   /** je Bild: Pfeil am Bildrand bzw. über der Insel, Ring über dem Schiff (nur solange nötig) */
   private helpFrame() {
     const arrow = $('#exploreArrow'), ring = $('#shipRing');
@@ -536,12 +562,14 @@ export class Hud {
       ring.style.transform = `translate(${p.x - 32}px, ${p.y - 32}px)`;
     } else ring.classList.add('hidden');
     // Pfeil: innerhalb des freien Bereichs über der Insel (zeigt nach unten), sonst am Rand in ihre Richtung
-    if (this.arrowTo) {
+    const box = (sel: string) => { const e = document.querySelector<HTMLElement>(sel); const b = e && e.offsetParent !== null ? e.getBoundingClientRect() : null; return b && b.width ? b : null; };
+    // (L5) solange die Inselkarte offen ist, kein Pfeil (sie zeigt gerade selbst eine Insel)
+    const kr = box('#inselkarte');
+    if (this.arrowTo && !kr) {
       const p = proj(this.arrowTo[0], this.arrowTo[1]);
       const top = (document.querySelector<HTMLElement>('#hud .top')?.getBoundingClientRect().bottom ?? 0) + 34;
       const lr = document.querySelector<HTMLElement>('#hud .left')?.getBoundingClientRect();
       // freier Bereich: nicht unter dem Infofenster, den Kartenknöpfen oder der Aufgabe
-      const box = (sel: string) => { const e = document.querySelector<HTMLElement>(sel); const b = e && e.offsetParent !== null ? e.getBoundingClientRect() : null; return b && b.width ? b : null; };
       const ir = box('#info'), nr = box('#nav'), qr = box('#quest');
       const left = (lr && lr.width ? lr.right : rc.left) + 30;
       const right = Math.min(rc.right, ir ? ir.left : rc.right, nr ? nr.left : rc.right) - 30;
@@ -559,9 +587,28 @@ export class Hud {
         const k = Math.min(Math.abs(kx), Math.abs(ky));
         x = cx + dx * k; y = cy + dy * k;
       }
-      arrow.classList.remove('hidden');
-      arrow.style.transform = `translate(${x - 22}px, ${y - 22}px)`;
-      arrow.querySelector<HTMLElement>('.ar')!.style.transform = `rotate(${ang}rad)`;
+      // (L5) dem gewählten Schiff, den gewählten Soldaten bzw. dem gewählten Gebäude (Ring und Auswahl-Dreieck) ausweichen –
+      // sonst sähe „Unerkundet“ aus wie eine Beschriftung des Schiffs. Bleibt kein freier Platz: Pfeil ausblenden.
+      const taken = this.selRects(rc);
+      const hits = (ax: number, ay: number) => taken.some((t) => ax - 44 < t.r && ax + 44 > t.l && ay - 24 < t.b && ay + 40 > t.t);
+      let pos: [number, number] | null = hits(x, y) ? null : [x, y];
+      if (!pos) {
+        const edgeH = !inside && (Math.abs(y - top) < 1 || Math.abs(y - bottom) < 1);
+        for (const d of [60, -60, 110, -110, 160, -160, 220, -220]) {
+          const c: [number, number] = inside ? (Math.abs(d) <= 110 ? [x, y - Math.abs(d) * Math.sign(d) * 1.2] : [x + d, y])
+            : edgeH ? [Math.min(right, Math.max(left, x + d)), y] : [x, Math.min(bottom, Math.max(top, y + d))];
+          if (c[1] < top || c[1] > bottom + 30 || c[0] < left - 30 || c[0] > right + 30) continue;
+          if (!hits(c[0], c[1])) { pos = c; break; }
+        }
+        // die Spitze zeigt weiter zur Insel
+        if (pos && !inside) ang = p.behind ? ang : Math.atan2(p.y - pos[1], p.x - pos[0]);
+      }
+      if (!pos) arrow.classList.add('hidden');
+      else {
+        arrow.classList.remove('hidden');
+        arrow.style.transform = `translate(${pos[0] - 22}px, ${pos[1] - 22}px)`;
+        arrow.querySelector<HTMLElement>('.ar')!.style.transform = `rotate(${ang}rad)`;
+      }
     } else arrow.classList.add('hidden');
   }
 

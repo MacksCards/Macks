@@ -4,11 +4,11 @@ import {
   BUILDINGS, BUILD_GOODS, BuildingDef, BuildingId, Cost, GOOD, GOODS, GoodId, KONTOR_LEVELS, PRICES, Res, SHIPS, SLOT_CAP,
   START_CARGO, START_MONEY, ShipType, TIERS, UnitType,
 } from './data';
-import { findSeaPath, seaPass, seaReach } from './path';
+import { findSeaPath, seaNodes, seaPass, seaReach } from './path';
 import { thinkAI } from './ai';
 import { tickCombat, unitUpkeep } from './combat';
 import { SYSTEMS } from './systems';
-import { Island, PFLANZEN, T, WORLD_SIZE, WORLD_SIZES, generateWorld, rng } from './world';
+import { Island, LEGACY_SIZE, PFLANZEN, T, WORLD_SIZE, WORLD_SIZES, generateWorld, generateWorldV1, landAbstand, rng } from './world';
 import { SCHWIERIGKEIT, stufe } from './schwierigkeit';
 import { book } from './stats';
 import { KEIN_FESTES_LAND, landVorbereiten, trockeneFlaeche } from './landhoehe'; // (KL)
@@ -230,7 +230,7 @@ export interface GameOptions {
   weltgroesse: number;
 }
 
-/** Standard = Schwierigkeit „normal“ (15 000 Taler, Piraten, Ereignisse mild, Endlosspiel, 240 × 240 Felder) */
+/** Standard = Schwierigkeit „normal“ (15 000 Taler, Piraten, Ereignisse mild, Endlosspiel, Welt „Normal“ mit 384 × 384 Feldern) */
 export const DEFAULT_OPTIONS: Readonly<GameOptions> = Object.freeze({
   schwierigkeit: 'normal', startgeld: SCHWIERIGKEIT.normal.startgeld, piraten: true, ereignisse: 'mild', ziel: 'endlos', weltgroesse: WORLD_SIZE,
 });
@@ -345,7 +345,9 @@ const enc = (a: ArrayLike<number>) => { let s = ''; for (let i = 0; i < a.length
 const encR = (a: Float32Array) => { let s = ''; for (let i = 0; i < a.length; i++) s += String.fromCharCode(48 + Math.round(Math.max(0, Math.min(1, a[i])) * 40)); return s; };
 const dec = (s: string, n: number, what: string) => {
   if (typeof s !== 'string' || s.length !== n) throw new Error(`Spielstand beschädigt (${what})`);
-  return Uint8Array.from(s, (c) => c.charCodeAt(0) - 48);
+  const a = new Uint8Array(n);
+  for (let i = 0; i < n; i++) a[i] = s.charCodeAt(i) - 48;
+  return a;
 };
 /** Inselnummern je Feld kurz schreiben: „Wert*Anzahl“ hintereinander (Meer ist eine lange Folge von -1) */
 const encRuns = (a: Int16Array) => {
@@ -399,6 +401,11 @@ export class Game {
   weide: Float32Array = new Float32Array(0);
   feld: Float32Array = new Float32Array(0);
   private regenT = 0;
+  /** Felder, auf denen Rohstoffe nachwachsen (siehe regrow; n = Zahl aller Felder, für die sie gilt) */
+  private regrowList: { n: number; k: Int32Array } | null = null;
+  /** wiederverwendete Arbeitsfelder von recompute (große Welten: nicht bei jedem Bau neu anlegen) */
+  private netPool = new Map<number, Uint8Array>();
+  private sharePool: Partial<Record<Res, Uint8Array>> = {};
   /** wie viele Ernte-Betriebe je Rohstoff ein Feld nutzen (für die Ergiebigkeit) */
   private share: Partial<Record<Res, Uint8Array>> = {};
   buildings: Building[] = [];
@@ -474,7 +481,8 @@ export class Game {
 
   /** Welt aus der Startzahl erzeugen (legacy = alte Inselregeln für Spielstände bis Version 3) */
   private setupWorld(seed: number, size = WORLD_SIZE, legacy = false) {
-    const w = generateWorld(seed, size, legacy);
+    // legacy: alte Welt (drei Größenklassen, 240 × 240) für Spielstände der Version 3
+    const w = legacy ? generateWorldV1(seed, LEGACY_SIZE, true) : generateWorld(seed, size);
     this.seed = seed;
     this.size = w.size;
     this.tiles = w.tiles;
@@ -497,32 +505,31 @@ export class Game {
   private initResources(seed: number) {
     const N = this.size, NN = N * N;
     this.trees = new Float32Array(NN); this.wild = new Float32Array(NN); this.weide = new Float32Array(NN); this.feld = new Float32Array(NN);
+    this.regrowList = null;
     this.fish = new Float32Array(NN); this.fishCap = new Float32Array(NN);
-    const dist = new Float32Array(NN).fill(99);
-    const q: number[] = [];
-    for (let k = 0; k < NN; k++) if (this.tiles[k] !== T.Wasser) { dist[k] = 0; q.push(k); }
-    for (let h = 0; h < q.length; h++) {
-      const k = q[h], x = k % N, y = (k / N) | 0;
-      if (dist[k] >= 6) continue;
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const nx = x + dx, ny = y + dy;
-        if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
-        const nk = ny * N + nx;
-        if (dist[nk] > dist[k] + 1) { dist[nk] = dist[k] + 1; q.push(nk); }
-      }
-    }
+    const dist = landAbstand(this.tiles, N, 6);
     const r = rng(seed + 501);
     // grobe Schwarm-Flecken: Zufallszentren mit weichem Rand
     const shoals: [number, number, number][] = [];
-    for (let i = 0; i < 140; i++) shoals.push([r() * N, r() * N, 3 + r() * 5]);
+    // (in der alten 240er-Welt genau 140 – ihre Fanggründe werden beim Laden so neu berechnet –, sonst je nach Fläche mehr)
+    const nShoals = N === 240 ? 140 : Math.round(140 * (N / 240) ** 2);
+    for (let i = 0; i < nShoals; i++) shoals.push([r() * N, r() * N, 3 + r() * 5]);
+    // Schwarmstärke je Feld: jeder Schwarm trägt nur in seinem Umkreis ein (statt jedes Feld gegen alle Schwärme zu prüfen)
+    const shoal = new Float32Array(NN);
+    for (const [sx, sy, sr] of shoals) {
+      for (let y = Math.max(0, Math.floor(sy - sr - 1)); y <= Math.min(N - 1, Math.ceil(sy + sr)); y++) {
+        for (let x = Math.max(0, Math.floor(sx - sr - 1)); x <= Math.min(N - 1, Math.ceil(sx + sr)); x++) {
+          const d = Math.hypot(x + 0.5 - sx, y + 0.5 - sy);
+          if (d < sr) shoal[y * N + x] = Math.max(shoal[y * N + x], 1 - d / sr);
+        }
+      }
+    }
     for (let k = 0; k < NN; k++) {
       const t = this.tiles[k];
       if (t === T.Wald) { this.trees[k] = r() < 0.85 ? 1 : 0.3 + r() * 0.6; this.wild[k] = 1; }
       if (t === T.Gras || t === T.Sand) { this.weide[k] = 1; this.feld[k] = 1; }
       if (t === T.Wasser && dist[k] <= 5) {
-        const x = k % N + 0.5, y = ((k / N) | 0) + 0.5;
-        let sh = 0;
-        for (const [sx, sy, sr] of shoals) { const d = Math.hypot(x - sx, y - sy); if (d < sr) sh = Math.max(sh, 1 - d / sr); }
+        const sh = shoal[k];
         const depth = dist[k] <= 1 ? 0.55 : dist[k] <= 3 ? 1 : 0.7;
         this.fishCap[k] = Math.min(1, (0.25 + sh * 0.9) * depth);
         this.fish[k] = this.fishCap[k];
@@ -619,7 +626,7 @@ export class Game {
       g.setupGrids();
     } else {
       // alter Stand: Inseln wie damals aus der Startzahl (alte Regeln), Gelände aus dem Stand
-      g.setupWorld(d.seed, WORLD_SIZE, true);
+      g.setupWorld(d.seed, LEGACY_SIZE, true);
       g.tiles = dec(d.tiles, g.size * g.size, 'Gelände');
     }
     const NN = g.size * g.size;
@@ -895,7 +902,8 @@ export class Game {
     this.buildVersion++;
     this.popCache.clear();
     // Besitz: Kontore/Marktplätze beanspruchen Land ihrer Insel (wer zuerst baut, dem gehört es)
-    this.own = new Int8Array(N * N).fill(-1);
+    const NN = N * N;
+    if (this.own.length === NN) this.own.fill(-1); else this.own = new Int8Array(NN).fill(-1);
     this.cap.clear();
     const claimers = this.buildings.filter((b) => LAGER.includes(b.type)).sort((a, b) => a.id - b.id);
     for (const b of claimers) {
@@ -912,14 +920,18 @@ export class Game {
         if ((x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2 <= r * r) this.own[k] = b.owner;
       }
     }
-    this.area = new Uint8Array(N * N);
-    for (let k = 0; k < N * N; k++) if (this.own[k] === HUMAN) this.area[k] = 1;
+    if (this.area.length === NN) this.area.fill(0); else this.area = new Uint8Array(NN);
+    for (let k = 0; k < NN; k++) if (this.own[k] === HUMAN) this.area[k] = 1;
     // Wegnetz je Besitzer ab Kontor/Markt: über Wege und durch die eigenen Tore (fremde Tore sperren)
-    this.roadLinked = new Uint8Array(N * N);
+    if (this.roadLinked.length === NN) this.roadLinked.fill(0); else this.roadLinked = new Uint8Array(NN);
     const nets = new Map<number, Uint8Array>();
     for (const b of claimers) {
       let net = nets.get(b.owner);
-      if (!net) { net = new Uint8Array(N * N); nets.set(b.owner, net); }
+      if (!net) {
+        net = this.netPool.get(b.owner);
+        if (net && net.length === NN) net.fill(0); else { net = new Uint8Array(NN); this.netPool.set(b.owner, net); }
+        nets.set(b.owner, net);
+      }
       const stack: number[] = [];
       for (const [x, y] of this.ring(b)) {
         if (!this.inMap(x, y)) continue;
@@ -969,7 +981,12 @@ export class Game {
     for (const o of this.buildings) {
       const res = BUILDINGS[o.type].harvest?.res;
       if (!res) continue;
-      const arr = (this.share[res] ??= new Uint8Array(N * N));
+      let arr = this.share[res];
+      if (!arr) {
+        arr = this.sharePool[res];
+        if (arr && arr.length === NN) arr.fill(0); else arr = this.sharePool[res] = new Uint8Array(NN);
+        this.share[res] = arr;
+      }
       for (const k of this.workTiles(o.type, o.x, o.y)) if (arr[k] < 255) arr[k]++;
     }
     for (const b of this.buildings) b.eff = this.siteEfficiency(b.type, b.x, b.y, b.id);
@@ -1338,10 +1355,14 @@ export class Game {
     const pass = seaPass(this.isWater, fog);
     const gk = this.idx(gx, gy);
     let path: [number, number][] | null = null;
-    if (pass(gk)) path = findSeaPath(N, this.isWater, sx, sy, gx, gy, 40000, fog);
+    // ohne Nebel (Computergegner, Händler, Piraten): liegt das Ziel in einem anderen Gewässer (Binnensee), gar
+    // nicht erst suchen – die Suche liefe sonst über das ganze Meer, bevor sie aufgibt
+    const lab = fog ? null : this.seaLabel();
+    const same = (x: number, y: number) => !lab || lab[this.idx(x, y)] === lab[this.idx(sx, sy)];
+    if (pass(gk)) { if (same(gx, gy)) path = findSeaPath(N, this.isWater, sx, sy, gx, gy, seaNodes(N), fog); }
     else {
       const stop = this.lineToCoast(s.x, s.y, tx, ty, this.islandOf[gk], pass);
-      if (stop && (stop[0] !== sx || stop[1] !== sy)) path = findSeaPath(N, this.isWater, sx, sy, stop[0], stop[1], 40000, fog);
+      if (stop && (stop[0] !== sx || stop[1] !== sy) && same(stop[0], stop[1])) path = findSeaPath(N, this.isWater, sx, sy, stop[0], stop[1], seaNodes(N), fog);
     }
     path ??= seaReach(N, this.isWater, sx, sy, tx, ty, { seen: fog, w: 0.5 });
     if (!path) { s.goal = undefined; return false; }
@@ -1352,6 +1373,28 @@ export class Game {
     if (fog && !fog[gk] && path.length) this.fogRun.set(s.id, { budget: this.pathLength(s, path) + 6, run: 0 });
     else this.fogRun.delete(s.id);
     return true;
+  }
+
+  /** Nummer des Gewässers je Feld (4er-Nachbarschaft; -1 = Land). Wasser und Land ändern sich nie: einmal je Spiel. */
+  private seaLab: Int32Array | null = null;
+  private seaLabel(): Int32Array {
+    const N = this.size, NN = N * N;
+    if (this.seaLab && this.seaLab.length === NN) return this.seaLab;
+    const lab = new Int32Array(NN).fill(-1), q = new Int32Array(NN);
+    let n = 0;
+    for (let k0 = 0; k0 < NN; k0++) {
+      if (lab[k0] >= 0 || this.tiles[k0] !== T.Wasser) continue;
+      let qn = 0; q[qn++] = k0; lab[k0] = n;
+      for (let h = 0; h < qn; h++) {
+        const k = q[h], x = k % N;
+        if (x + 1 < N && lab[k + 1] < 0 && this.tiles[k + 1] === T.Wasser) { lab[k + 1] = n; q[qn++] = k + 1; }
+        if (x > 0 && lab[k - 1] < 0 && this.tiles[k - 1] === T.Wasser) { lab[k - 1] = n; q[qn++] = k - 1; }
+        if (k + N < NN && lab[k + N] < 0 && this.tiles[k + N] === T.Wasser) { lab[k + N] = n; q[qn++] = k + N; }
+        if (k - N >= 0 && lab[k - N] < 0 && this.tiles[k - N] === T.Wasser) { lab[k - N] = n; q[qn++] = k - N; }
+      }
+      n++;
+    }
+    return (this.seaLab = lab);
   }
 
   /** Länge eines Kurses ab der Schiffsposition */
@@ -1407,7 +1450,7 @@ export class Game {
     if (this.seen[this.idx(Math.floor(gx), Math.floor(gy))]) { this.moveShip(s, gx, gy); return; }
     const N = this.size, fog = this.fogOf(s);
     const sx = Math.floor(s.x), sy = Math.floor(s.y);
-    const p = findSeaPath(N, this.isWater, sx, sy, Math.floor(gx), Math.floor(gy), 40000, fog);
+    const p = findSeaPath(N, this.isWater, sx, sy, Math.floor(gx), Math.floor(gy), seaNodes(N), fog);
     const len = p ? this.pathLength(s, p) : Infinity;
     const fr = this.fogRun.get(s.id);
     // klein = höchstens 3 Felder länger als der bisherige Kurs und insgesamt nicht mehr als 6 Felder Umweg
@@ -1417,7 +1460,7 @@ export class Game {
     const pass = seaPass(this.isWater, fog);
     const stop = this.lineToCoast(s.x, s.y, gx, gy, null, pass);
     const atGoal = stop && stop[0] === Math.floor(gx) && stop[1] === Math.floor(gy);
-    s.path = (stop && !atGoal && (stop[0] !== sx || stop[1] !== sy) ? findSeaPath(N, this.isWater, sx, sy, stop[0], stop[1], 40000, fog) : null) ?? [];
+    s.path = (stop && !atGoal && (stop[0] !== sx || stop[1] !== sy) ? findSeaPath(N, this.isWater, sx, sy, stop[0], stop[1], seaNodes(N), fog) : null) ?? [];
     s.goal = undefined;
     this.fogRun.delete(s.id);
   }
@@ -2273,9 +2316,17 @@ export class Game {
   }
 
   private regrow(dt: number) {
-    const NN = this.trees.length;
     const rb = REGEN.baum * dt, rf = REGEN.fisch * dt, rw = REGEN.wild * dt, rg = REGEN.weide * dt, rl = REGEN.feld * dt;
-    for (let k = 0; k < NN; k++) {
+    // nur Felder, auf denen etwas nachwachsen kann: Land und Fischgründe (das tiefe Meer – in großen Welten der
+    // größte Teil – wird übersprungen). Land bleibt Land und Wasser Wasser, die Liste gilt also das ganze Spiel.
+    if (!this.regrowList || this.regrowList.n !== this.tiles.length) {
+      const list: number[] = [];
+      for (let k = 0; k < this.tiles.length; k++) if (this.tiles[k] !== T.Wasser || this.fishCap[k] > 0) list.push(k);
+      this.regrowList = { n: this.tiles.length, k: Int32Array.from(list) };
+    }
+    const ks = this.regrowList.k;
+    for (let i = 0; i < ks.length; i++) {
+      const k = ks[i];
       const t = this.tiles[k];
       if (t === T.Wald) {
         if (this.trees[k] < 1) this.trees[k] = Math.min(1, this.trees[k] + rb);
