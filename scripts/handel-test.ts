@@ -141,6 +141,10 @@ check('Preis erholt sich in etwa 5 Minuten', prLater < prBefore + (prAfter - prB
   k1.level = 3; k2.level = 3; g.recompute();
   l1.kanonen = 0; l1.tabakwaren = 0; l1.holz = 0;
   T.setOrder(g, k1, { g: 'kanonen', buy: true, limit: 50, price: 99999 });
+  // Marktpreis der Kanonen auf den Grundpreis setzen: Er schwankt zufällig (±), und je nach Zufallsfolge der Welt (sie
+  // hängt auch davon ab, was die Computergegner bauen) reichte der Höchstpreis sonst nur für 8 statt 10 t
+  const st = T.system.save!(g) as { drift: Record<string, number>; press: Record<string, number> };
+  st.drift.kanonen = 1; st.press.kanonen = 0;
   const r = T.visit(g, k1);
   const pk = T.orders(g, k1)[0].price;
   check('Waffen: höchstens 10 t, dreifacher Preis', l1.kanonen === 10 && pk === Math.floor(PRICES.kanonen!.kaufen * 3 * 1.05), `${l1.kanonen} t zu ${pk}`);

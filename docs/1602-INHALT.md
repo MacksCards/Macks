@@ -298,7 +298,7 @@ Stand 31.10.2026 (nach dem 1:1-Abgleich, Details und Status je Punkt: `docs/ABGL
 | Verbrauch der Bewohner | Original × 8, gerundet | Spiel läuft schneller | Vereinfachung |
 | Ausbildung 200/140/100 s | 100/70/50 s | Spiel läuft schneller | Vereinfachung |
 | Soldaten belegen Laderaum | eigene Truppenplätze je Schiff (8/6/12/16) | übersichtlicher | Vereinfachung |
-| KI baut Burgen und Waffenketten | KI wirbt Soldaten an (höchstens einen pro Minute) und bekommt im Krieg ein Kriegsschiff ohne Werft | KI siedelt langsamer als der Spieler; wird in Paket KI2 und M1 überarbeitet | Vereinfachung |
+| KI baut Burgen und Waffenketten | KI baut wie der Spieler Burg, Türme und Waffenketten (ab 200 Siedlern) und Kriegsschiffe in der eigenen Werft; **dazu Söldner**: Ohne Burg wirbt sie am Kontor Schwertkämpfer an (höchstens einen je Minute, im Krieg einen je 40 Sekunden, etwa 610 Taler) – im Krieg und nach einer Vorwarnung jeder Gegner, im Frieden die Eroberin ab Minute 45 (bei „leicht“ nur im Krieg) | die KI erreicht 200 Siedler oft spät; ohne Söldner wäre sie im Krieg keine Gefahr (Regel 1, Paket KI2b) | Abwandlung (nur Computergegner) |
 | Schiffsbauzeiten 120/150/105/140 s, kleine und große Werft verschieden schnell | 60/75/55/70 s als Grundzeit je Schiff; **die große Werft baut 1,6-mal schneller** | Spiel läuft schneller | Vereinfachung |
 | Schiff beladen langsamer (100/60) | gleiches Tempo leer und beladen; großes Handelsschiff 85 statt 80, Piraten 95 statt 90 | einfacher | Vereinfachung |
 | Ausbessern an der Werft mit Holz und Stoffen | nur mit Holz | einfacher | Vereinfachung |

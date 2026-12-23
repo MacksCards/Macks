@@ -42,6 +42,7 @@ Arbeitstitel: **Neue Ufer** – ein Aufbau-Strategiespiel, inhaltlich so nah wie
 - **Grafik:** sichtbare Fehler sofort im Code beheben, dann Meshy-Probe mit 3 Modellen (Wohnhaus, Kontor, Schaf); nach Freigabe alle Modelle mit Meshy, im Code nur nachbauen, was Meshy nicht liefert. Schlüssel MESHY_API_KEY legt der Nutzer in den Umgebungs-Einstellungen an (nie im Chat).
 - **Schwierigkeit wählbar** (leicht/normal/schwer, Startgeld 20 000/15 000/10 000); Standard „normal“: Gegner wachsen bis Kaufleute, besiedeln 2–3 Inseln, greifen nach Vorwarnung an; Katastrophen standardmäßig „mild“.
 - **Inselgrößen wie 1602, jetzt umsetzen** *(Entscheidung vom 13.11.2026)*: fünf Größenklassen und größere Welt; die großen Inseln bekommen etwa doppelt so viel Fläche wie bisher, auch kleine Inseln werden größer. Es muss auf dem iPhone flüssig bleiben.
+- **Gegner greifen nur an, wenn der Spieler sich wehren kann** *(Entscheidung vom 13.11.2026)*: Ein Computergegner erklärt von sich aus erst Krieg, wenn der Spieler selbst Soldaten bauen kann (keine feste 90-Minuten-Grenze). Söldner der Gegner dienen bis dahin nur der Verteidigung.
 
 ## Arbeitsweise
 - Vor jeder Lieferung prüft ein separater Agent ohne Vorwissen das Ergebnis gegen `docs/ANFORDERUNGEN.md` und diese Regeln.

@@ -198,7 +198,7 @@ export interface Player {
   /** Ureinwohner (neutral, nur auf ausdrücklichen Befehl angreifbar) */
   natives?: boolean;
   /** Steuersatz in Prozent je Stufe (Pioniere … Aristokraten); fehlt = Standardsatz (TierDef.taxStd).
-   *  Computergegner nutzen immer den Standardsatz. */
+   *  Computergegner stellen ihn selbst ein wie ein Spieler (src/ai.ts, KI2b). */
   tax?: number[];
   /** Schulden: so lange (Spielsekunden) schon unter −10 000 Taler */
   debtT?: number;
@@ -208,6 +208,10 @@ export interface Player {
   erlass?: number;
   /** warum das Spiel verloren ist (fehlt = alles verloren: keine Gebäude und Schiffe mehr) */
   lost?: 'bankrott';
+  /** Computergegner: höchste je erreichte Einwohnerzahl je Stufe (auf einer Insel). Damit bleiben ihre
+   *  Freischaltungen erhalten, auch wenn Häuser wieder absteigen – wie beim Spieler (KI2b). Fehlt in alten
+   *  Spielständen, dann zählt nur die heutige Zahl. */
+  best?: number[];
 }
 
 type Goods = Record<GoodId, number>;
@@ -843,11 +847,19 @@ export class Game {
 
   /** Ist eine Schwelle (z. B. 120 Siedler) für den Spieler schon einmal erreicht worden? */
   reached(u: { tier: number; n: number }, owner = HUMAN): boolean {
-    return owner === HUMAN ? Math.max(this.best[u.tier] ?? 0, this.maxPop(u.tier)) >= u.n : this.maxPop(u.tier, owner) >= u.n;
+    if (owner === HUMAN) return Math.max(this.best[u.tier] ?? 0, this.maxPop(u.tier)) >= u.n;
+    // Computergegner: auch ihr Bestwert zählt (Freischaltungen bleiben wie beim Spieler)
+    return Math.max(this.players[owner]?.best?.[u.tier] ?? 0, this.maxPop(u.tier, owner)) >= u.n;
   }
 
   checkUnlocks(silent = false) {
     for (let t = 0; t < TIERS.length; t++) this.best[t] = Math.max(this.best[t] ?? 0, this.maxPop(t));
+    // Bestwerte der Computergegner fortschreiben (nicht an ihr Gedächtnis gebunden – Prüfskripte nehmen es zeitweise weg)
+    for (const p of this.players) {
+      if (!p.ai || p.pirate || p.trader || p.natives || p.defeated) continue;
+      const b = (p.best ??= []);
+      for (let t = 0; t < TIERS.length; t++) b[t] = Math.max(b[t] ?? 0, this.maxPop(t, p.id));
+    }
     const fresh: BuildingId[] = [];
     for (const d of Object.values(BUILDINGS)) {
       if (!d.category || d.victory || this.unlocked.has(d.id) || !this.isReady(d.id)) continue;
@@ -1540,7 +1552,7 @@ export class Game {
     // das glättet die Rechenspitzen der Computergegner, die viele Bauplätze nacheinander prüfen.
     if (!this.isReady(type)) return { ok: false, reason: 'Das gibt es noch nicht' };
     if (d.victory && (!this.unlocked.has(type) || this.buildings.filter((b) => b.type === type && b.owner === owner).length >= this.victories)) return { ok: false, reason: this.victories ? 'Ein Triumphbogen je Sieg' : 'Erst nach einem Sieg' };
-    if (d.category && d.unlock && (owner === HUMAN ? !this.isUnlocked(type) : this.maxPop(d.unlock.tier, owner) < d.unlock.n)) {
+    if (d.category && d.unlock && (owner === HUMAN ? !this.isUnlocked(type) : !this.reached(d.unlock, owner))) {
       const u = d.unlock;
       return { ok: false, reason: `Erst ab ${u.n} ${TIERS[u.tier].dat}` };
     }
@@ -2114,10 +2126,10 @@ export class Game {
     return d.upkeepIdle !== undefined && this.isIdle(b) ? d.upkeepIdle : d.upkeep;
   }
 
-  /** Steuersatz (%) einer Stufe; Computergegner zahlen immer den Standardsatz */
+  /** Steuersatz (%) einer Stufe (eingestellt oder Standardsatz). Computergegner stellen ihn wie ein Spieler ein (KI2b). */
   taxRate(tier: number, owner = HUMAN): number {
     const p = this.players[owner];
-    const v = p && !p.ai ? p.tax?.[tier] : undefined;
+    const v = p ? p.tax?.[tier] : undefined;
     return typeof v === 'number' && Number.isFinite(v) ? v : TIERS[tier].taxStd;
   }
 
