@@ -1,4 +1,59 @@
-# Arbeitsstand KI2 (Computergegner) – Stand 13.11.2026 (KI2f)
+# Arbeitsstand KI2 (Computergegner) – Stand KI3
+
+## KI3 – Befunde der Prüfung behoben, Bau-Entscheidungen beschleunigt (auf der großen Inselwelt)
+
+### Behoben (je mit Prüfung in `scripts/ki-test.ts`, Abschnitt 24 bzw. 8; Gegenprobe: ohne die Frist, den Schiffsschutz, den Frieden beim Laden, die eine Neuberechnung oder die gemerkten Landflächen schlägt der Test an)
+- **Frist auch für gereizte Gegner:** Ein gereizter Gegner (Kontor auf seiner Insel …) wartet jetzt dieselben 15 Minuten
+  („leicht“ 30), nachdem sich der Spieler wehren kann. Vorher kam der Krieg gut 3 Minuten nach den ersten 200 Siedlern.
+- **Schiff im Überfall:** Die Handelsplanung holt sich das Schiff nicht mehr zurück, während es die Soldaten abholt
+  (`imUeberfall` in `src/combat.ts`, benutzt in `freeShip` und `zweiteRoute`). Frieden beendet einen angefangenen Überfall.
+- **Krieg nach alter Regel in alten Spielständen:** Hat ein Gegner den Krieg erklärt, obwohl der Spieler nie 200 Siedler hatte,
+  schließt er einmalig nach dem Laden Frieden (mit Meldung). Hat der Spieler danach selbst Krieg erklärt, bleibt er bestehen.
+- **Prüfung „Steuer hungernder Siedler“:** Der Test setzte nur die selbst gebauten Häuser auf Hunger, nicht die von selbst
+  aufgestiegenen. Am Spiel war nichts falsch.
+- **Landflächen für die Wege der Soldaten** (`gebiete`): einmal je Spiel statt nach jedem Bau (Wasser und Berge ändern sich nie).
+
+### Rechenzeit – was geändert wurde (Entscheidungen bleiben dieselben)
+- `Game.einmalNeu`: Betrieb mit Anschlussweg sowie Abriss mit Neubau lösen nur noch **eine** Neuberechnung aus. Das Land
+  (`landVerteilen`) stimmt auch zwischendurch.
+- `recompute`: Baugebiet des Spielers ohne zweiten Durchgang über die Welt, Dienste und Arbeitsfelder der Betriebe vorab.
+- „suchen“: Solange die Gegner auf ihren Start warten, rechnen sie je Denkschritt ein Stück vor (`vorarbeit`: Seekarte, dann
+  die Küstenplätze je Insel).
+- Bauplatz-Suche: untaugliche Felder scheiden sofort aus, Häuser werden direkt gezählt statt Feld für Feld gesucht (`pointSum`).
+- **Nachweis:** Fingerabdruck des ganzen Spielstands alle 10 Spielminuten, 7 Welten (Frieden und Krieg, drei Weltgrößen,
+  90–120 min): mit den Beschleunigungen allein in allen 7 Welten gleich wie vorher.
+
+### Messung
+Die Maschine war während aller Messungen von anderen Aufgaben belegt (Last 6–14 bei 4 Kernen) – wirklich allein ließ sich
+nicht messen, die Werte liegen also eher zu hoch.
+| | vorher | nachher |
+|---|---|---|
+| `ki-sim`, 8 Welten 120 min, eine Simulation: KI je Spielschritt Ø / höchstens | – | **0,154 / 16,2 ms** ✓ |
+| `ki-sim`, 16 Welten Frieden, zwei Simulationen zugleich: Ø / höchstens | 0,217 / 39,6 ms | 0,179 / 28,2 ms |
+| `ki-sim`, 16 Welten Krieg, zwei Simulationen zugleich: Ø / höchstens | 0,215 / 48,2 ms | 0,172 / 28,1 ms |
+| 8 Welten 120 min, je 3 Durchgänge, einzelne Entscheidung: höchstens (erster Durchgang) | 39,9 ms (46 der langsamsten über 20 ms) | 21,1 ms (1 über 20 ms) |
+| dasselbe, kürzester der 3 Durchgänge (ohne fremde Störung) | 10,2 ms | 9,4 ms |
+
+Spielverhalten (16 Welten × 3 = 48 Gegner, „normal“, 120 min; in Klammern der Stand davor auf derselben Inselwelt):
+| Ziel | Frieden | Krieg ab Minute 60 |
+|---|---|---|
+| Einwohner nach 60 / 120 min | 389 / 454 (389 / 456) | 389 / 454 (389 / 456) |
+| Bürger nach 90 min ≥ 2/3 | 75 % (75 %) ✓ | 73 % (73 %) ✓ |
+| Kaufleute nach 120 min ≥ 1/4 | 10 % (10 %) ✗ | 8 % (6 %) ✗ |
+| festgefahrene Städte | 3 (3) ✗ | 0 (1) ✓ |
+| im Minus nach 120 min | 0 (0) ✓ | 0 (0) ✓ |
+| Soldaten Ø / Kriegsschiffe je Welt | 7,0 / 0,8 (7,1 / 0,8) | 8,8 / 1,5 (8,9 / 1,6) ✓ |
+| Welten mit Angriffswelle | 8/16 | 15/16 (15/16) ✓ |
+| Angriff ohne Vorwarnung | 0 ✓ | 0 ✓ |
+| Schiffe Ø ≥ 1,8 | 1,85 (1,83) ✓ | 2,04 (2,06) ✓ |
+
+### Was offen bleibt
+- Der teuerste Rest beim Start ist die erste Abfahrt (Einteilung der Gewässer in `moveShip`, bis etwa 17 ms unter Last). Das
+  Vorausrechnen beim Erzeugen der Welt gehört zum Paket L5 und ist dort in Arbeit.
+- Anfangsstoß 9,9 ms statt unter 5 ms (vorher 14–20 ms, unter Last gemessen).
+- Führt der Spieler in einem alten Stand mit einem Gegner selbst erklärt Krieg und hat ein anderer ihn nach der alten Regel
+  erklärt, enden nach dem Laden beide Kriege (der Spielstand merkt sich nicht, wer wem den Krieg erklärt hat).
+- Kaufleute und festgefahrene Städte: wie bei KI2f unten beschrieben, hier nicht bearbeitet.
 
 ## KI2f (13.11.2026) – Krieg erst, wenn sich der Spieler wehren kann; Gegner auf dem Weg zu den Kaufleuten
 
@@ -94,7 +149,7 @@ Frieden „normal“ 180 min (`--hindernis`), Krieg ab Minute 60 120 min (`--kri
 | Z5 Kaufleute leicht < normal < schwer, nach 120 min | 0 / 6 % / 4 % | 0 / 13 % / **21 %** | ✓ |
 | Z5 Kaufleute nach 180 min | – / 15 % / 10 % | – / 35 % / 23 % | ✗ (schwer < normal) |
 | Z5 Einwohner nach 120 min leicht < normal < schwer | 311 / 370 / 368 | 299 / 383 / 392 | ✓ (knapp) |
-| Z6 KI je Spielschritt Ø / Spitze (8 Welten, `--wdh 3`, allein) | 0,130 / 14,8 ms | Z6WERT | Z6OK |
+| Z6 KI je Spielschritt Ø / Spitze (8 Welten, `--wdh 3`, allein) | 0,130 / 14,8 ms | für KI2f nicht gemessen, siehe KI3 oben | – |
 
 Hindernisse nachher (Frieden, „normal“): nach 120 min 6 mit Kaufleuten, 22 betroffen – Kirche nicht gebaut 10, Badehaus gesperrt
 (< 210 Bürger) 4, Werkzeug zum Ausbau 2, Baumaterial gesperrt 2, Kakao 1, unzufrieden 2 …; nach 180 min 17 mit Kaufleuten,
