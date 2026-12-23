@@ -86,7 +86,7 @@
 import { BUILDINGS, BUILD_GOODS, BuildingId, Cost, GoodId, KONTOR_LEVELS, PRICES, SHIPS, TIERS } from './data';
 import { DOCK_RANGE, HUMAN } from './game';
 import type { AIState, Building, Game, Player, Ship } from './game';
-import { atWar, checkDefeat, pirates, strength } from './combat';
+import { atWar, checkDefeat, imUeberfall, pirates, strength } from './combat';
 import { dockAt, orders, removeOrder, route, setOrder, setRoute, slots, sofort, startRoute, priceRange } from './trade';
 import type { RouteStop } from './trade';
 import { kiGrenzen } from './schwierigkeit';
@@ -370,7 +370,7 @@ export function thinkAI(g: Game, p: Player, dt: number) {
       if (!ship) { lostAll(g, p); return; }
       // fairer Start: die erste Insel erst nach 3 bis 6 Minuten wählen – oder sobald der Spieler sein Kontor hat
       if (b.startAt === undefined) b.startAt = START_WAIT * (1 + rng(g.seed * 7 + p.id * 131)());
-      if (g.time < b.startAt && !g.kontor(HUMAN)) return;
+      if (g.time < b.startAt && !g.kontor(HUMAN)) { vorarbeit(g); return; }
       // Der Start ist auf drei leichte Denkschritte verteilt, damit kein Spielschritt ruckelt.
       // Schritt 1: Insel wählen und ihre Küstenplätze berechnen
       if (b.pick === undefined) {
@@ -464,10 +464,10 @@ function foundingShip(g: Game, p: Player): Ship | undefined {
   return g.ships.find((s) => s.owner === p.id && hasKontorCargo(g, s));
 }
 
-/** Freies Handelsschiff: keine Handelsroute, keine Soldaten an Bord, nicht für die Erweiterung unterwegs.
+/** Freies Handelsschiff: keine Handelsroute, keine Soldaten an Bord, nicht für die Erweiterung oder einen Überfall unterwegs.
  *  (KI2f) mitZweit = sonst auch das zweite Routenschiff (es fährt nur, solange keine Gründung ansteht) */
 export function freeShip(g: Game, p: Player, b: Brain, mitZweit = false): Ship | undefined {
-  const ok = (s: Ship) => s.owner === p.id && !(s.guns ?? 0) && (s.type ?? 'handel_klein').startsWith('handel') && !s.troops?.length && s.id !== b.erw?.ship;
+  const ok = (s: Ship) => s.owner === p.id && !(s.guns ?? 0) && (s.type ?? 'handel_klein').startsWith('handel') && !s.troops?.length && s.id !== b.erw?.ship && !imUeberfall(g, s);
   return g.ships.find((s) => ok(s) && !route(g, s)) ?? (mitZweit && b.route2 !== undefined ? g.ships.find((s) => s.id === b.route2 && ok(s)) : undefined);
 }
 
@@ -824,6 +824,15 @@ function chooseIsland(g: Game, p: Player, sx: number, sy: number): number {
     if (score > bs) { bs = score; best = isl.id; }
   }
   return best;
+}
+
+/** (KI3) Solange die Gegner auf ihren Start warten, rechnen sie je Denkschritt ein Stück von dem vor, was sie gleich brauchen
+ *  (Seekarte, dann die Küstenplätze einer Insel nach der anderen). Wasser und Berge ändern sich nie: Die Entscheidungen
+ *  bleiben genau dieselben, nur die Rechenspitze beim Losfahren fällt weg. */
+function vorarbeit(g: Game) {
+  const m = memo(g);
+  if (!m.sea) { seaCells(g); return; }
+  for (const isl of g.islands) if (!isl.heimat && isl.land >= 300 && !m.coast.has(isl.id)) { coastSites(g, isl.id); return; }
 }
 
 /** Alle Küstenplätze einer Insel für ein Kontor (3 × 3 Land, mindestens 2 Wasserfelder daneben)
@@ -1692,15 +1701,18 @@ function place(g: Game, p: Player, c: City, type: BuildingId, expand = false, fo
   }
   // erst jetzt kaufen, genau so viel, wie dieser Bau braucht
   for (const [gd, k] of buy) if (sofort(g, p.id, c.island, gd, k) < k) return false;
-  for (const s of cands) {
-    if (!g.place(type, s.x, s.y, p.id).ok) continue;
-    const nb = g.buildingAt(s.x, s.y);
-    if (nb && (d.prod || type === 'markt')) connect(g, p, c, nb);
-    dirty(c);
-    c.n[type] = (c.n[type] ?? 0) + 1;
-    return true;
-  }
-  return false;
+  // (KI3) Gebäude und Anschlussweg: das Spiel rechnet danach nur einmal neu
+  return g.einmalNeu(() => {
+    for (const s of cands) {
+      if (!g.place(type, s.x, s.y, p.id).ok) continue;
+      const nb = g.buildingAt(s.x, s.y);
+      if (nb && (d.prod || type === 'markt')) connect(g, p, c, nb);
+      dirty(c);
+      c.n[type] = (c.n[type] ?? 0) + 1;
+      return true;
+    }
+    return false;
+  });
 }
 
 /** Bauplätze für Betriebe, Dienste und Wohnhäuser – beste zuerst */
@@ -1758,12 +1770,14 @@ function serviceSites(g: Game, p: Player, c: City, type: BuildingId, need?: Set<
   const [x0, y0, x1, y1] = c.box;
   const lacking = need ?? new Set<number>();
   if (!need) for (const h of c.houses) if (!g.coverage.get(h.id)?.has(type)) lacking.add(h.y * N + h.x);
-  const all = new Set<number>(c.houses.map((h) => h.y * N + h.x));
-  const sum = areaSum(N, x0 - q, y0 - q, x1 + q, y1 + q, (_x, _y, k) => (lacking.has(k) ? 2 : all.has(k) ? 0.3 : 0));
   const counts = !!d.radius;
+  const sum = counts ? pointSum(x0 - q, y0 - q, x1 + q, y1 + q, (set) => {
+    for (const h of c.houses) set(h.x, h.y, 0.3);
+    for (const k of lacking) set(k % N, (k / N) | 0, 2);
+  }) : null;
   return scan(g, p.id, c, type, (x, y) => {
     const cx = Math.floor(x + half), cy = Math.floor(y + half);
-    const covered = counts ? sum(cx - q - 1, cy - q - 1, cx + q, cy + q) : 0;
+    const covered = sum ? sum(cx - q - 1, cy - q - 1, cx + q, cy + q) : 0;
     if (counts && lacking.size && covered < Math.min(8, lacking.size * 2)) return null; // deckt kaum ein Haus ab, dem der Dienst fehlt
     return covered - Math.hypot(x + half - c.kx, y + half - c.ky) * 0.1 - gridTiles(c, type, x, y);
   }, 3);
@@ -1810,8 +1824,7 @@ function houseSites(g: Game, p: Player, c: City): Cand[] {
   // 15 Häuser im Umkreis von 5 Feldern) und springt von Haus zu Haus – Häuser, die ständig Bewohner verlieren, werden
   // nie voll und steigen nie auf. Gezählt werden die Häuser im Quadrat ±7 Felder um den Platz (Summenbild).
   const [bx0, by0, bx1, by1] = c.box;
-  const anchors = new Set<number>(c.houses.map((h) => h.y * N + h.x));
-  const dense = areaSum(N, Math.max(0, bx0 - 8), Math.max(0, by0 - 8), Math.min(N - 1, bx1 + 8), Math.min(N - 1, by1 + 8), (_x, _y, k) => (anchors.has(k) ? 1 : 0));
+  const dense = pointSum(Math.max(0, bx0 - 8), Math.max(0, by0 - 8), Math.min(N - 1, bx1 + 8), Math.min(N - 1, by1 + 8), (set) => { for (const h of c.houses) set(h.x, h.y, 1); });
   return scan(g, p.id, c, 'haus', (x, y) => {
     const cx = x + 1, cy = y + 1;
     let best = 1e9;
@@ -2393,13 +2406,17 @@ function platzSchaffen(g: Game, p: Player, c: City, t: number, s: BuildingId): b
   if (pl.abriss) {
     const o = g.buildings.find((x) => x.id === pl.abriss!.id && x.owner === p.id);
     if (!o || !ready(g, p, c, s)) return false;
-    g.removeBuilding(o);
-    dirty(c);
-    c.mine = c.mine.filter((x) => x !== o);
-    c.houses = c.houses.filter((x) => x !== o);
-    if (c.n[o.type]) c.n[o.type]!--;
-    memo(g).platz.delete(`${p.id}:${s}`);
-    return place(g, p, c, s, false, [{ x: pl.abriss.x, y: pl.abriss.y, s: 0, eff: 1 }]);
+    const { x, y } = pl.abriss;
+    // (KI3) Abriss und Neubau: das Spiel rechnet danach nur einmal neu
+    return g.einmalNeu(() => {
+      g.removeBuilding(o);
+      dirty(c);
+      c.mine = c.mine.filter((q) => q !== o);
+      c.houses = c.houses.filter((q) => q !== o);
+      if (c.n[o.type]) c.n[o.type]!--;
+      memo(g).platz.delete(`${p.id}:${s}`);
+      return place(g, p, c, s, false, [{ x, y, s: 0, eff: 1 }]);
+    });
   }
   if (g.time < (b.wait?.platz ?? 0) || (c.n.markt ?? 0) >= marktGrenze(g, c.island) + 1 || p.money < 600) return false;
   (b.wait ??= {}).platz = g.time + 600;
@@ -3089,7 +3106,7 @@ export function ensureRoute(g: Game, p: Player, b: Brain, now = false) {
 /** (KI2f) Zweites Routenschiff einsetzen oder seine Route nachführen (siehe ensureRoute) */
 function zweiteRoute(g: Game, p: Player, b: Brain, home: Building, kols: Building[]) {
   let s2 = b.route2 !== undefined ? g.ships.find((s) => s.id === b.route2 && s.owner === p.id) : undefined;
-  if (s2 && (s2.troops?.length || s2.id === b.erw?.ship)) s2 = undefined;
+  if (s2 && (s2.troops?.length || s2.id === b.erw?.ship || imUeberfall(g, s2))) s2 = undefined;
   // fährt sonst kein Schiff (das erste ging verloren), wird das zweite zum ersten (ensureRoute gibt ihm alle Kolonien)
   if (s2 && !g.ships.some((s) => s.owner === p.id && s.id !== s2!.id && route(g, s))) { b.route2 = undefined; return; }
   if (!s2) {
@@ -3153,6 +3170,8 @@ function scan(g: Game, owner: number, c: City, type: BuildingId, score: (x: numb
   const s = BUILDINGS[type].size;
   const [x0, y0, x1, y1] = c.box;
   for (let y = y0; y <= y1 - s + 1; y++) for (let x = x0; x <= x1 - s + 1; x++) {
+    const k0 = y * g.size + x;
+    if (g.own[k0] !== owner || g.occ[k0] || g.roads[k0]) continue; // (KI3) die meisten Felder scheiden schon hier aus
     if (!fits(g, owner, type, x, y)) continue;
     const v = score(x, y);
     if (v === null || (best.length >= keep && v <= best[best.length - 1].s)) continue;
@@ -3196,6 +3215,14 @@ function touchesRoad(g: Game, type: BuildingId, x: number, y: number): boolean {
     if (x + s < N && g.roads[(y + i) * N + x + s]) return true;
   }
   return false;
+}
+
+/** (KI3) Summenbild für einzelne Punkte (Häuser): nur die Punkte selbst werden gesetzt, statt jedes Feld nachzuschlagen */
+function pointSum(x0: number, y0: number, x1: number, y1: number, fill: (set: (x: number, y: number, v: number) => void) => void): Area {
+  const W = x1 - x0 + 1, V = new Float64Array(W * (y1 - y0 + 1));
+  fill((x, y, v) => { if (x >= x0 && x <= x1 && y >= y0 && y <= y1) V[(y - y0) * W + x - x0] = v; });
+  let i = 0;
+  return areaSum(W, x0, y0, x1, y1, () => V[i++]);
 }
 
 /** Summenbild über ein Rechteck der Karte: danach kostet die Summe eines Teilrechtecks nur einen Schritt */
@@ -3281,7 +3308,7 @@ function touches(g: Game, b: Building, roads: Set<number>, hubs: Set<number>): b
   for (const [x, y] of g.ring(b)) {
     if (!g.inMap(x, y)) continue;
     const k = y * N + x;
-    if (roads.has(k) || (g.occ[k] > 0 && hubs.has(g.occ[k]))) return true;
+    if ((g.roads[k] && roads.has(k)) || (g.occ[k] > 0 && hubs.has(g.occ[k]))) return true;
   }
   return false;
 }
@@ -3307,7 +3334,7 @@ function netOf(g: Game, p: Player, c: City, grid = false): Net {
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
     const k = y * N + x;
     // Anschluss: Wege am Netz des Kontors oder Kontor/Marktplatz selbst (andere Netze zählen nicht)
-    if (kern.roads.has(k) || (g.occ[k] > 0 && kern.hubs.has(g.occ[k]))) { const i = (y - y0) * w + x - x0; cost[i] = 0; buckets[0].push(i); }
+    if ((g.roads[k] && kern.roads.has(k)) || (g.occ[k] > 0 && kern.hubs.has(g.occ[k]))) { const i = (y - y0) * w + x - x0; cost[i] = 0; buckets[0].push(i); }
   }
   for (let v = 0; v < buckets.length; v++) {
     const list = buckets[v];

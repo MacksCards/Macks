@@ -66,14 +66,16 @@ interface State {
   patrol: Map<number, { leg: 0 | 1; chase: boolean; repath: number }>;
   /** vergebliche Wegsuche je Soldat: bis dahin nicht erneut zum selben Ziel suchen */
   noPath: Map<number, { until: number; x: number; y: number }>;
-  /** begehbare Gebiete (Nummer je Feld, -1 = Wasser/Berg), neu bei geändertem g.buildVersion */
-  region: { ver: number; size: number; id: Int32Array } | null;
+  /** begehbare Gebiete (Nummer je Feld, -1 = Wasser/Berg), einmal je Spiel */
+  region: { size: number; id: Int32Array } | null;
   /** Ärzte je Besitzer (Mittelpunkt), neu bei geändertem g.buildVersion */
   doctors: { ver: number; n: number; by: Map<number, [number, number][]> } | null;
   /** Wegsuchen, die in diesem Rechenschritt noch erlaubt sind */
   budget: number;
   /** letzte Meldung „kommen nicht zu den Bäumen“ (nicht für jeden Soldaten einzeln) */
   fellMsgT: number;
+  /** (KI3) nach dem Laden geprüft, ob noch ein Krieg nach der alten Regel läuft (kriegNachAlterRegel) */
+  geprueft: boolean;
 }
 const states = new WeakMap<Game, State>();
 function st(g: Game): State {
@@ -81,7 +83,7 @@ function st(g: Game): State {
   if (!s) {
     s = {
       lastHit: new Map(), shipChase: new Map(), raids: new Map(), rescueT: 0, recruitT: new Map(), shipT: new Map(), sepT: 0, aiT: 0, alarmT: -99, pirateThinkT: 0,
-      white: new Set(g.ships.filter((x) => x.white).map((x) => x.id)), flee: new Set(), patrol: new Map(), noPath: new Map(), region: null, doctors: null, budget: PATH_BUDGET, fellMsgT: -99,
+      white: new Set(g.ships.filter((x) => x.white).map((x) => x.id)), flee: new Set(), patrol: new Map(), noPath: new Map(), region: null, doctors: null, budget: PATH_BUDGET, fellMsgT: -99, geprueft: false,
     };
     states.set(g, s);
   }
@@ -550,14 +552,14 @@ function costFn(g: Game, owner: number) {
 /**
  * Begehbare Gebiete: zusammenhängendes Land ohne Berge bekommt eine Nummer (-1 = Wasser oder Berg).
  * Gebäude zählen nicht mit (feindliche lassen sich einreißen, eigene haben Tore). Liegen Start und Ziel in
- * verschiedenen Gebieten (z. B. auf zwei Inseln), braucht es gar keine Wegsuche. Neu bei geändertem g.buildVersion.
+ * verschiedenen Gebieten (z. B. auf zwei Inseln), braucht es gar keine Wegsuche. Wasser und Berge ändern sich im Spiel nie:
+ * einmal je Spiel gerechnet (KI3; vorher nach jedem Bau neu über die ganze Welt).
  */
-function regions(g: Game): Int32Array {
+export function gebiete(g: Game): Int32Array {
   const S = st(g);
-  if (S.region && S.region.ver === g.buildVersion && S.region.size === g.size) return S.region.id;
+  if (S.region && S.region.size === g.size) return S.region.id;
   const N = g.size, NN = N * N;
-  const id = S.region && S.region.size === N ? S.region.id : new Int32Array(NN);
-  id.fill(-1);
+  const id = new Int32Array(NN).fill(-1);
   const q = new Int32Array(NN);
   const land = (k: number) => { const t = g.tiles[k]; return t !== T.Wasser && t !== T.Berg; };
   let n = 0;
@@ -574,13 +576,13 @@ function regions(g: Game): Int32Array {
     }
     n++;
   }
-  S.region = { ver: g.buildVersion, size: N, id };
+  S.region = { size: N, id };
   return id;
 }
 
 /** Liegen beide Felder sicher in verschiedenen begehbaren Gebieten? */
 function apart(g: Game, k0: number, k1: number): boolean {
-  const r = regions(g);
+  const r = gebiete(g);
   return r[k0] >= 0 && r[k1] >= 0 && r[k0] !== r[k1];
 }
 
@@ -1247,9 +1249,9 @@ export function tickAIMilitary(g: Game) {
     const gate = kannSichWehren(g, spaet ? 1800 : 900);
     const mineStr = strength(g, p.id), hisStr = strength(g, HUMAN);
     const own = per.krieg > 0 && g.time > b.kriegT && gate && mineStr > hisStr * per.mut + 3;
-    // gereizt (Kontor auf seiner Insel …) ebenfalls nur gegen einen Spieler, der sich wehren kann – bis dahin dienen
-    // Soldaten und Söldner des Gegners nur der Verteidigung
-    const provoked = (b.aerger ?? 0) >= per.geduld && mineStr > 0 && kannSichWehren(g, 0);
+    // gereizt (Kontor auf seiner Insel …) gilt dieselbe Frist – bis dahin dienen Soldaten und Söldner des Gegners nur der
+    // Verteidigung (KI3: vorher kam der Krieg eines gereizten Gegners gut 3 Minuten nach den ersten 200 Siedlern)
+    const provoked = (b.aerger ?? 0) >= per.geduld && mineStr > 0 && gate;
     const ready = !war && fair && plus > 0 && (own || provoked);
     if (!ready) {
       // Lage hat sich geändert: Vorwarnung verfällt
@@ -1267,6 +1269,8 @@ export function tickAIMilitary(g: Game) {
         g.ev.message(`⚠️ ${p.name} rüstet zum Krieg gegen dich${why}! ${defenseAdvice(g)}`, 'bad', kAt);
       }
     }
+    // (KI3) Frieden: ein angefangener Überfall ist vorbei (sonst blieben die Soldaten an Bord und das Schiff vergeben)
+    if (!war) S.raids.delete(p.id);
     // Soldaten, die noch an Bord sitzen (z. B. nach dem Laden eines Spielstands): heimfahren und absetzen
     if (!S.raids.has(p.id)) for (const s of g.ships) {
       if (s.owner !== p.id || !s.troops?.length || s.path.length) continue;
@@ -1554,6 +1558,13 @@ function raid(g: Game, owner: number, mine: Unit[], soll: number) {
   } else if (!g.units.some((u) => u.owner === owner && u.target !== undefined)) raids.delete(owner);
 }
 
+/** (KI3) Gehört dieses Schiff zu einem laufenden Überfall (es holt Soldaten ab oder bringt sie hin)? Dann ist es für
+ *  Handelsrouten und Gründungen vergeben, auch solange noch niemand an Bord ist. Sind die Soldaten an Land, ist es wieder frei. */
+export function imUeberfall(g: Game, s: Ship): boolean {
+  const r = st(g).raids.get(s.owner);
+  return !!r && r.ship === s.id && r.phase !== 'land';
+}
+
 /** Geleit: bis zu 3 bewaffnete Kriegsschiffe fahren mit zum Ziel und greifen dort Schiffe und Küstenbauten an */
 function escort(g: Game, owner: number, transport: Ship, dest: [number, number]) {
   let n = 0;
@@ -1568,9 +1579,29 @@ function escort(g: Game, owner: number, transport: Ship, dest: [number, number])
 
 // ---------- Hauptschleife ----------
 
+/**
+ * (KI3) Einmal nach dem Laden eines Spielstands: Ein Krieg, den ein Computergegner noch nach der alten
+ * Regel erklärt hat (spätestens ab Minute 90), endet, wenn sich der Spieler noch nie wehren konnte (nie 200 Siedler).
+ * Die neue Regel (kannSichWehren) verhindert sonst nur neue Kriege. Hat der Spieler selbst den Krieg erklärt (lastWarAt
+ * fehlt), bleibt er bestehen.
+ */
+function kriegNachAlterRegel(g: Game) {
+  const me = g.players[HUMAN];
+  if (!me || me.defeated || me.lastWarAt === undefined || me.defendAt !== undefined || g.reached({ tier: 1, n: 200 })) return;
+  me.lastWarAt = undefined; // nur einmal: ein Krieg, den der Spieler danach selbst erklärt, bleibt
+  for (const p of g.players) {
+    if (!p.ai || !atWar(g, p.id, HUMAN)) continue;
+    makePeace(g, HUMAN, p.id);
+    st(g).raids.delete(p.id);
+    const k = g.kontor(p.id);
+    g.ev.message(`🕊️ ${p.name} schließt Frieden mit dir. Gegner greifen erst an, wenn du selbst Soldaten ausbilden kannst.`, 'good', k ? atB(g, k) : undefined);
+  }
+}
+
 export function tickCombat(g: Game, dt: number) {
   ensurePirates(g);
   const S = st(g);
+  if (g.geladen && !S.geprueft) { S.geprueft = true; kriegNachAlterRegel(g); }
   S.budget = PATH_BUDGET;
   for (const b of g.buildings) {
     const d = BUILDINGS[b.type];
@@ -1627,6 +1658,7 @@ export function restart(g: Game) {
   me.defeated = false;
   // Neubeginn: 40 Minuten Ruhe vor Kriegen, Schutzfrist für das Wehren beginnt neu
   me.defendAt = undefined;
+  me.lastWarAt = undefined; // die alten Kriege zählen nicht mehr (auch nicht für kriegNachAlterRegel)
   me.graceUntil = g.time + 2400;
   for (const p of g.players) if (p.id !== HUMAN && !p.pirate) { makePeace(g, HUMAN, p.id); p.warnAt = undefined; }
   me.protectedUntil = g.time + 1200;

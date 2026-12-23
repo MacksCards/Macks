@@ -308,6 +308,8 @@ export interface AreaResult { buildings: number; roads: number; kept: number; re
 export type ShotKind = 'schwert' | 'muskete' | 'kanone' | 'turm' | 'schiff';
 
 const LAGER: BuildingId[] = ['kontor', 'markt'];
+/** Gebäude, die die Wohnhäuser in ihrem Umkreis versorgen (für recompute) */
+const DIENSTE = new Set<BuildingId>(['markt', 'kapelle', 'kirche', 'wirtshaus', 'schule', 'badehaus', 'hochschule', 'theater']);
 /** Schlüssel des Spielstands (der Name blieb seit Version 3 gleich; die Version steht im Stand selbst: v) */
 const SAVE_KEY = 'neue-ufer-save-v4';
 /** hierhin wird ein unlesbarer Stand gesichert, bevor ein neues Spiel ihn überschreiben kann */
@@ -460,6 +462,8 @@ export class Game {
   private rngState = 1;
   /** Änderungszähler: steigt bei jedem Bauen, Abreißen, Wegebau oder Besitzwechsel (für Zwischenspeicher anderer Teile) */
   buildVersion = 0;
+  /** aus einem Spielstand geladen (combat.ts prüft dann einmal, ob noch ein Krieg nach alter Regel läuft) */
+  geladen = false;
   /** steigt, wenn neue Felder entdeckt werden (Schiffe planen dann ihren Kurs neu) */
   private seenVer = 0;
   private planSeen = new Map<number, number>();
@@ -617,6 +621,7 @@ export class Game {
 
   static fromSave(d: SaveData): Game {
     const g = new Game();
+    g.geladen = true;
     if (d.v >= 4 && d.world) {
       // Welt vollständig aus dem Spielstand (unabhängig vom heutigen Weltgenerator)
       const w = d.world;
@@ -909,13 +914,30 @@ export class Game {
     return this.roads[k] > 0;
   }
 
-  recompute() {
-    const N = this.size;
-    this.buildVersion++;
-    this.popCache.clear();
-    // Besitz: Kontore/Marktplätze beanspruchen Land ihrer Insel (wer zuerst baut, dem gehört es)
-    const NN = N * N;
+  /** (KI3) gerade werden mehrere Bauschritte zusammengefasst (einmalNeu) – und dabei wurde etwas geändert */
+  private sammeln = false;
+  private neuOffen = false;
+
+  /**
+   * (KI3) Mehrere Bauschritte (Betrieb und sein Anschlussweg, Abriss und Neubau) mit nur einer Neuberechnung am Ende.
+   * Das Gebiet (own, area, Lagergröße) stimmt auch zwischendurch: Ein neuer Marktplatz verteilt das Land sofort neu.
+   * Nicht aktuell sind zwischendurch nur Wegenetz, Versorgung, Ergiebigkeit und Reichweite der Karren.
+   */
+  einmalNeu<R>(fn: () => R): R {
+    if (this.sammeln) return fn();
+    this.sammeln = true; this.neuOffen = false;
+    try { return fn(); } finally {
+      this.sammeln = false;
+      if (this.neuOffen) { this.neuOffen = false; this.recompute(); }
+    }
+  }
+
+  /** Besitz: Kontore/Marktplätze beanspruchen Land ihrer Insel (wer zuerst baut, dem gehört es); dazu die Lagergröße.
+   *  Das Baugebiet des Spielers (area) entsteht dabei gleich mit – ohne zweiten Durchgang über die ganze Welt (KI3). */
+  private landVerteilen(): Building[] {
+    const N = this.size, NN = N * N;
     if (this.own.length === NN) this.own.fill(-1); else this.own = new Int8Array(NN).fill(-1);
+    if (this.area.length === NN) this.area.fill(0); else this.area = new Uint8Array(NN);
     this.cap.clear();
     const claimers = this.buildings.filter((b) => LAGER.includes(b.type)).sort((a, b) => a.id - b.id);
     for (const b of claimers) {
@@ -925,18 +947,29 @@ export class Game {
       this.cap.set(key, (this.cap.get(key) ?? 0) + stor);
       const [cx, cy] = this.center(b);
       const r = d.radius ?? 0;
-      for (let y = Math.floor(cy - r); y <= Math.ceil(cy + r); y++) for (let x = Math.floor(cx - r); x <= Math.ceil(cx + r); x++) {
-        if (!this.inMap(x, y)) continue;
-        const k = this.idx(x, y);
-        if (this.islandOf[k] !== b.island || this.own[k] >= 0) continue;
-        if ((x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2 <= r * r) this.own[k] = b.owner;
+      for (let y = Math.max(0, Math.floor(cy - r)); y <= Math.min(N - 1, Math.ceil(cy + r)); y++) {
+        const dy = (y + 0.5 - cy) ** 2;
+        for (let x = Math.max(0, Math.floor(cx - r)); x <= Math.min(N - 1, Math.ceil(cx + r)); x++) {
+          const k = y * N + x;
+          if (this.islandOf[k] !== b.island || this.own[k] >= 0) continue;
+          if ((x + 0.5 - cx) ** 2 + dy <= r * r) { this.own[k] = b.owner; if (b.owner === HUMAN) this.area[k] = 1; }
+        }
       }
     }
-    if (this.area.length === NN) this.area.fill(0); else this.area = new Uint8Array(NN);
-    for (let k = 0; k < NN; k++) if (this.own[k] === HUMAN) this.area[k] = 1;
+    return claimers;
+  }
+
+  recompute() {
+    if (this.sammeln) { this.neuOffen = true; return; }
+    const N = this.size;
+    this.buildVersion++;
+    this.popCache.clear();
+    const NN = N * N;
+    const claimers = this.landVerteilen();
     // Wegnetz je Besitzer ab Kontor/Markt: über Wege und durch die eigenen Tore (fremde Tore sperren)
     if (this.roadLinked.length === NN) this.roadLinked.fill(0); else this.roadLinked = new Uint8Array(NN);
     const nets = new Map<number, Uint8Array>();
+    const stack: number[] = [];
     for (const b of claimers) {
       let net = nets.get(b.owner);
       if (!net) {
@@ -944,49 +977,51 @@ export class Game {
         if (net && net.length === NN) net.fill(0); else { net = new Uint8Array(NN); this.netPool.set(b.owner, net); }
         nets.set(b.owner, net);
       }
-      const stack: number[] = [];
-      for (const [x, y] of this.ring(b)) {
-        if (!this.inMap(x, y)) continue;
-        const k = this.idx(x, y);
-        if (!net[k] && this.roadOpen(k, b.owner)) { net[k] = 1; this.roadLinked[k] = 1; stack.push(k); }
+      const nt = net, owner = b.owner;
+      const add = (k: number) => { if (!nt[k] && (this.occ[k] || this.roads[k]) && this.roadOpen(k, owner)) { nt[k] = 1; this.roadLinked[k] = 1; stack.push(k); } };
+      const s = BUILDINGS[b.type].size;
+      for (let i = 0; i < s; i++) {
+        if (b.y > 0) add((b.y - 1) * N + b.x + i);
+        if (b.y + s < N) add((b.y + s) * N + b.x + i);
+        if (b.x > 0) add((b.y + i) * N + b.x - 1);
+        if (b.x + s < N) add((b.y + i) * N + b.x + s);
       }
       while (stack.length) {
-        const k = stack.pop()!;
-        const x = k % N, y = (k / N) | 0;
-        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-          const nx = x + dx, ny = y + dy;
-          if (!this.inMap(nx, ny)) continue;
-          const nk = this.idx(nx, ny);
-          if (!net[nk] && this.roadOpen(nk, b.owner)) { net[nk] = 1; this.roadLinked[nk] = 1; stack.push(nk); }
-        }
+        const k = stack.pop()!, x = k % N;
+        if (x + 1 < N) add(k + 1);
+        if (x > 0) add(k - 1);
+        if (k + N < NN) add(k + N);
+        if (k >= N) add(k - N);
       }
     }
     this.linked.clear();
     for (const b of this.buildings) {
       if (LAGER.includes(b.type)) { this.linked.add(b.id); continue; }
-      const net = nets.get(b.owner);
-      for (const [x, y] of this.ring(b)) {
-        if (!this.inMap(x, y)) continue;
-        const k = this.idx(x, y);
-        const other = this.occ[k] ? this.byId.get(this.occ[k]) : undefined;
-        if (net?.[k] || (other && LAGER.includes(other.type) && other.owner === b.owner)) { this.linked.add(b.id); break; }
-      }
+      const net = nets.get(b.owner), s = BUILDINGS[b.type].size;
+      // Feld k am Rand: ein Weg des Netzes oder ein eigenes Kontor bzw. ein eigener Marktplatz
+      const hit = (k: number) => {
+        if (net?.[k]) return true;
+        const o = this.occ[k] ? this.byId.get(this.occ[k]) : undefined;
+        return !!o && o.owner === b.owner && LAGER.includes(o.type);
+      };
+      for (let i = 0; i < s; i++) if ((b.y > 0 && hit((b.y - 1) * N + b.x + i)) || (b.y + s < N && hit((b.y + s) * N + b.x + i))
+        || (b.x > 0 && hit((b.y + i) * N + b.x - 1)) || (b.x + s < N && hit((b.y + i) * N + b.x + s))) { this.linked.add(b.id); break; }
     }
-    // Versorgung der Wohnhäuser
+    // Versorgung der Wohnhäuser (Mitte und Reichweite der Dienste einmal vorab, je Besitzer – KI3)
     this.coverage.clear();
-    const SVC: BuildingId[] = ['markt', 'kapelle', 'kirche', 'wirtshaus', 'schule', 'badehaus', 'hochschule', 'theater'];
-    const services = this.buildings.filter((b) => SVC.includes(b.type));
+    const services = new Map<number, { type: BuildingId; x: number; y: number; r2: number }[]>();
+    for (const b of this.buildings) if (DIENSTE.has(b.type)) {
+      const d = BUILDINGS[b.type], r = d.radius ?? 0;
+      let l = services.get(b.owner);
+      if (!l) services.set(b.owner, (l = []));
+      l.push({ type: b.type, x: b.x + d.size / 2, y: b.y + d.size / 2, r2: r * r });
+    }
     for (const h of this.buildings) {
       if (h.type !== 'haus') continue;
       const set = new Set<BuildingId>();
-      const [hx, hy] = this.center(h);
-      for (const s of services) {
-        if (s.owner !== h.owner) continue;
-        const [sx, sy] = this.center(s);
-        const r = this.def(s).radius ?? 0;
-        // wie im Vorbild: die Kirche ersetzt die Kapelle, die Hochschule die Schule in ihrer Reichweite
-        if ((hx - sx) ** 2 + (hy - sy) ** 2 <= r * r) { set.add(s.type); if (s.type === 'kirche') set.add('kapelle'); if (s.type === 'hochschule') set.add('schule'); }
-      }
+      const hx = h.x + BUILDINGS.haus.size / 2, hy = h.y + BUILDINGS.haus.size / 2;
+      // wie im Vorbild: die Kirche ersetzt die Kapelle, die Hochschule die Schule in ihrer Reichweite
+      for (const s of services.get(h.owner) ?? []) if ((hx - s.x) ** 2 + (hy - s.y) ** 2 <= s.r2) { set.add(s.type); if (s.type === 'kirche') set.add('kapelle'); if (s.type === 'hochschule') set.add('schule'); }
       this.coverage.set(h.id, set);
     }
     this.share = {};
@@ -999,23 +1034,25 @@ export class Game {
         if (arr && arr.length === NN) arr.fill(0); else arr = this.sharePool[res] = new Uint8Array(NN);
         this.share[res] = arr;
       }
-      for (const k of this.workTiles(o.type, o.x, o.y)) if (arr[k] < 255) arr[k]++;
+      for (const k of this.felderVon(o)) if (arr[k] < 255) arr[k]++;
     }
-    for (const b of this.buildings) b.eff = this.siteEfficiency(b.type, b.x, b.y, b.id);
+    for (const b of this.buildings) b.eff = this.siteEfficiency(b.type, b.x, b.y, b.id, b);
     // Abholweite der Marktkarren (Kontor 8, Marktplatz 12 Felder) – wie assignCart rechnet
     this.inReach.clear();
+    const homes = claimers.map((h) => { const [x, y] = this.center(h); return { owner: h.owner, island: h.island, x, y, r: this.pickupOf(h) + 1 }; });
     for (const b of this.buildings) {
       if (!BUILDINGS[b.type].prod) continue;
       const [bx, by] = this.center(b);
-      if (claimers.some((h) => h.owner === b.owner && h.island === b.island && Math.hypot(this.center(h)[0] - bx, this.center(h)[1] - by) <= this.pickupOf(h) + 1)) this.inReach.add(b.id);
+      if (homes.some((h) => h.owner === b.owner && h.island === b.island && Math.hypot(h.x - bx, h.y - by) <= h.r)) this.inReach.add(b.id);
     }
     // Marktkarren: Kontor 2, Marktplatz 1
     this.carts = this.carts.filter((c) => this.byId.has(c.home));
+    const have = new Map<number, number>();
+    for (const c of this.carts) have.set(c.home, (have.get(c.home) ?? 0) + 1);
     for (const b of claimers) {
       const want = b.type === 'kontor' ? 2 : 1;
-      const have = this.carts.filter((c) => c.home === b.id).length;
       const [cx, cy] = this.center(b);
-      for (let i = have; i < want; i++) this.carts.push({ id: this.nextId++, home: b.id, x: cx, y: cy, path: [], state: 'idle', target: 0, g: null, n: 0 });
+      for (let i = have.get(b.id) ?? 0; i < want; i++) this.carts.push({ id: this.nextId++, home: b.id, x: cx, y: cy, path: [], state: 'idle', target: 0, g: null, n: 0 });
     }
   }
 
@@ -1218,6 +1255,14 @@ export class Game {
     return out;
   }
 
+  /** (KI3) Felder eines stehenden Betriebs, einmal je Gebäude gerechnet (Art und Ort eines Gebäudes ändern sich nie) */
+  private felder = new WeakMap<Building, number[]>();
+  private felderVon(b: Building): number[] {
+    let l = this.felder.get(b);
+    if (!l) this.felder.set(b, (l = this.workTiles(b.type, b.x, b.y)));
+    return l;
+  }
+
   /** Taugt dieses Feld für den Rohstoff? (Weide nur auf freiem Gras/Sand) */
   resOk(res: Res, k: number): boolean {
     const t = this.tiles[k];
@@ -1243,7 +1288,7 @@ export class Game {
     return (isl?.frucht[p] ?? 0) / 100;
   }
 
-  siteEfficiency(type: BuildingId, x: number, y: number, self = -1): number {
+  siteEfficiency(type: BuildingId, x: number, y: number, self = -1, b?: Building): number {
     const d = BUILDINGS[type];
     const fert = this.fertility(type, x, y);
     if (fert <= 0) return 0;
@@ -1263,7 +1308,7 @@ export class Game {
     const sh = this.share[res];
     const minus = self >= 0 ? 1 : 0;
     let supply = 0;
-    for (const k of this.workTiles(type, x, y)) {
+    for (const k of b ? this.felderVon(b) : this.workTiles(type, x, y)) {
       if (!this.resOk(res, k)) continue;
       const cap = res === 'fisch' ? this.fishCap[k] : 1;
       supply += (REGEN[res] * cap) / (1 + Math.max(0, (sh ? sh[k] : 0) - minus));
@@ -1679,6 +1724,7 @@ export class Game {
     const { b, cleared } = this.putBuilding(type, x, y, owner, true);
     if (rot !== undefined && Number.isFinite(rot) && turnable(type)) b.rot = ((Math.round(rot) % 4) + 4) % 4;
     this.recompute();
+    if (this.sammeln && LAGER.includes(type)) this.landVerteilen(); // (KI3) die nächsten Schritte bauen auf dem neuen Land
     if (LAGER.includes(type) && owner === HUMAN) {
       const [cx, cy] = this.center(b);
       this.reveal(cx, cy, (d.radius ?? 8) + 3);
@@ -1952,6 +1998,7 @@ export class Game {
     this.byId.delete(b.id);
     this.recent.delete(b.id);
     if (b.type === 'haus') this.popCache.clear();
+    if (this.sammeln && LAGER.includes(b.type)) this.landVerteilen();
     return back;
   }
 
@@ -2357,7 +2404,7 @@ export class Game {
   private startHarvest(b: Building): boolean {
     const h = this.def(b).harvest!;
     const st = this.resStock(h.res);
-    const tiles = this.workTiles(b.type, b.x, b.y).filter((k) => this.resOk(h.res, k));
+    const tiles = this.felderVon(b).filter((k) => this.resOk(h.res, k));
     if (h.res === 'baum') {
       const taken = new Set(this.buildings.filter((o) => o !== b && o.loaded && o.target !== undefined).map((o) => o.target));
       const [cx, cy] = this.center(b);
@@ -2389,7 +2436,7 @@ export class Game {
     const N = this.size;
     const tx = (b.target ?? 0) % N, ty = ((b.target ?? 0) / N) | 0;
     // nahe am Ziel zuerst abernten (Fische im Schwarm, Schafe auf einer Weidefläche)
-    const tiles = this.workTiles(b.type, b.x, b.y).filter((k) => this.resOk(h.res, k))
+    const tiles = this.felderVon(b).filter((k) => this.resOk(h.res, k))
       .sort((p, q) => Math.hypot(p % N - tx, ((p / N) | 0) - ty) - Math.hypot(q % N - tx, ((q / N) | 0) - ty));
     let left = h.per;
     for (const k of tiles) { if (left <= 0) break; const t = Math.min(st[k], left, h.res === 'weide' ? 1 : 0.34); st[k] -= t; left -= t; }

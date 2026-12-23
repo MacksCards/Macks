@@ -19,6 +19,8 @@
 // Dazu (KI2f, Kaufleute): zweites Handelsschiff auf der Kolonie-Route (für eine Gründung wieder frei), die Vorschau der
 // Aufstiege rechnet nur mit bereiten Häusern (Bürger ohne Kirche und Badehaus sperren nicht über die Nahrung), strenges
 // Sparen für die Kirche baut nur noch das Ziel und Nahrung in der Not, Vorrang für die Kirche auch im Krieg mit genug Soldaten.
+// Dazu (KI3): Frist auch für gereizte Gegner (15, „leicht“ 30 Minuten), das Schiff eines Überfalls bleibt beim Überfall, ein Krieg
+// nach der alten Regel endet nach dem Laden, je Bau nur eine Neuberechnung (gleiches Ergebnis), Landflächen einmal je Spiel.
 // Ausführen im Projektordner:
 //   npx esbuild scripts/ki-test.ts --bundle --platform=node --outfile=/tmp/ki-test.cjs && node /tmp/ki-test.cjs
 // Beendet sich mit Fehlercode 1, wenn eine Prüfung fehlschlägt.
@@ -29,7 +31,7 @@ import {
   stauBetriebe, streng, thinkAI, trotzSparen, waffenBedarf, weideFrei, werkstattUnnoetig,
 } from '../src/ai';
 import type { Brain } from '../src/ai';
-import { atWar, checkDefeat, declareWar, ensurePirates, pirates, setWhiteFlag, spawnUnit, tickAIMilitary, whiteFlag } from '../src/combat';
+import { atWar, checkDefeat, declareWar, ensurePirates, gebiete, imUeberfall, makePeace, pirates, setWhiteFlag, spawnUnit, tickAIMilitary, whiteFlag } from '../src/combat';
 import { BUILDINGS, TIERS } from '../src/data';
 import { Building, Game, HUMAN, Player, Ship } from '../src/game';
 import { kiGrenzen } from '../src/schwierigkeit';
@@ -237,7 +239,12 @@ const run = (g: Game, sec: number, dt = 0.25) => { for (let i = 0; i < sec / dt;
   let early = false;
   for (let i = 0; i < 40 && !early; i++) { reizung(g, p, 5, () => false); tickAIMilitary(g); early = p.warnAt !== undefined || atWar(g, p.id, HUMAN); }
   check('gereizt, aber der Spieler kann sich noch nicht wehren: keine Vorwarnung, kein Krieg', !early);
-  g.players[HUMAN].defendAt = g.time;
+  // (KI3) auch gereizt gilt die Frist: erst 15 Minuten, nachdem der Spieler sich wehren kann
+  g.players[HUMAN].defendAt = g.time - 300;
+  let frist = false;
+  for (let i = 0; i < 60 && !frist; i++) { reizung(g, p, 5, () => false); tickAIMilitary(g); frist = p.warnAt !== undefined || atWar(g, p.id, HUMAN); }
+  check('KI3: gereizt, 200 Siedler seit 5 Minuten: noch keine Vorwarnung (Frist 15 Minuten)', !frist);
+  g.players[HUMAN].defendAt = g.time - 901;
   let warned = false;
   for (let i = 0; i < 40 && !warned; i++) { reizung(g, p, 5, () => false); tickAIMilitary(g); warned = p.warnAt !== undefined; }
   check('nach anhaltender Reizung warnt auch der Händler vor dem Krieg', warned, msgs.filter((t) => t.includes('⚠️')).join(' | '));
@@ -593,10 +600,11 @@ const near = (g: Game, type: Parameters<Game['placeNeutral']>[0], cx: number, cy
 {
   // Hungernde Häuser senken die Steuern nicht (ihre Zufriedenheit bleibt ohnehin unten – das Geld braucht die KI für Nahrung)
   const { g, p, k } = aufbau(5, 2);
-  const hs = wohnhaeuser(g, p, k, 12, 1, 7);
+  wohnhaeuser(g, p, k, 12, 1, 7);
   const l = g.lagerOf(p.id, k.island)!;
   l.stoff = g.capOf(p.id, k.island); l.alkohol = g.capOf(p.id, k.island);
-  for (const h of hs) h.need = { nahrung: 0, stoff: 1, alkohol: 1 };
+  // wirklich alle Siedlerhäuser – auch die, die in den 9 Minuten davor von selbst aufgestiegen sind (KI3)
+  for (const h of g.buildings) if (h.owner === p.id && h.type === 'haus' && h.tier === 1) h.need = { nahrung: 0, stoff: 1, alkohol: 1 };
   brain(p).wait = { ...(brain(p).wait ?? {}), steuer: 0 };
   decide1(g, p);
   check('alle Siedlerhäuser hungern: die KI senkt die Steuer nicht (Standardsatz 34 % statt 15 %)', g.taxRate(1, p.id) >= 34, `${g.taxRate(1, p.id)} %`);
@@ -1142,6 +1150,101 @@ const zubauen = (g: Game, p: Player, island: number, frei: Set<number>) => {
   const [ux, uy] = g.center(k);
   for (let i = 0; i < 10; i++) spawnUnit(g, 'infanterie', p.id, Math.floor(ux) + 3 + (i % 4), Math.floor(uy) + 3 + Math.floor(i / 4));
   check('… mit genug Soldaten Vorrang für die Kirche, auch im Krieg', versuch() === 'kirche', `${b.vorrang?.s}, Soll ${sollTruppen(g, p)}`);
+}
+
+// ---------- 24. KI3: Frist auch bei „leicht“, Schiff im Überfall, Krieg nach alter Regel, Neuberechnung ----------
+{
+  // „leicht“: auch gereizt erst nach 30 Minuten
+  const { g, p, k } = aufbau(5, 2, { schwierigkeit: 'leicht' });
+  const [ux, uy] = g.center(k);
+  for (let i = 0; i < 4; i++) spawnUnit(g, 'infanterie', p.id, Math.floor(ux) + 3 + (i % 3), Math.floor(uy) + 3 + Math.floor(i / 3));
+  const warnt = (seit: number) => {
+    for (let i = 0; i < 60; i++) {
+      g.time += 5; p.money = 20000; brain(p).aerger = 100; g.players[HUMAN].graceUntil = 0; g.players[HUMAN].defendAt = g.time - seit;
+      tickAIMilitary(g);
+      if (p.warnAt !== undefined) return true;
+    }
+    return false;
+  };
+  check('KI3: „leicht“, gereizt, 200 Siedler seit 20 Minuten: keine Vorwarnung (Frist 30 Minuten)', !warnt(1200));
+  check('… nach 30 Minuten schon', warnt(1801));
+}
+{
+  // Überfall mit dem einzigen Handelsschiff, während eine Kolonie-Route besteht: Die Handelsplanung holt sich das Schiff nicht zurück
+  const { g, p, k } = aufbau(5, 2);
+  const b = brain(p);
+  b.erw = undefined; b.erwT = 1e9;
+  const home = g.islands.find((i) => i.heimat)!;
+  const hk = near(g, 'kontor', home.cx, home.cy, HUMAN, home.id);
+  const other = g.islands.find((i) => i.id !== k.island && !i.heimat && i.land > 400 && !g.buildings.some((o) => o.island === i.id))!;
+  const kol = near(g, 'kontor', other.cx, other.cy, p.id, other.id)!;
+  check('Testaufbau: Ziel und Kolonie', !!hk && !!kol);
+  b.kol = { [kol.island]: ['stoff', 'alkohol'] };
+  const ship = g.ships.find((s) => s.owner === p.id)!;
+  g.ships = g.ships.filter((s) => s.owner !== p.id || s === ship);
+  ship.slots = ship.slots.map(() => ({ g: null, n: 0 }));
+  ensureRoute(g, p, b, true);
+  check('Testaufbau: das einzige Handelsschiff fährt die Route', !!route(g, ship));
+  const [kx, ky] = g.center(k);
+  for (let i = 0; i < 10; i++) spawnUnit(g, 'infanterie', p.id, Math.floor(kx) + 2 + (i % 4), Math.floor(ky) + 2 + Math.floor(i / 4));
+  declareWar(g, HUMAN, p.id);
+  p.money = 0;
+  for (let i = 0; i < 60 && !imUeberfall(g, ship); i++) { g.time += 5; tickAIMilitary(g); }
+  check('Testaufbau: Überfall in der Anfahrt, noch niemand an Bord', imUeberfall(g, ship) && !ship.troops?.length && !route(g, ship));
+  ensureRoute(g, p, b, true); ensureRoute(g, p, b, true);
+  check('KI3: Überfall in der Anfahrt – die Handelsplanung lässt das Schiff in Ruhe (keine neue Route, nicht frei)', !route(g, ship) && !freeShip(g, p, b, true) && imUeberfall(g, ship));
+  for (let i = 0; i < 90 && !(b.wellen ?? 0); i++) run(g, 10);
+  check('… und der Überfall landet (vorher fuhr das Schiff wieder zur Kolonie)', (b.wellen ?? 0) >= 1, `${b.wellen ?? 0} Wellen`);
+  // Frieden mitten im Überfall: Das Schiff ist wieder frei
+  const s2 = aufbau(5, 2);
+  near(s2.g, 'kontor', home.cx, home.cy, HUMAN, home.id);
+  const sh = s2.g.ships.find((s) => s.owner === s2.p.id)!;
+  sh.slots = sh.slots.map(() => ({ g: null, n: 0 })); setRoute(s2.g, sh, null);
+  const [mx, my] = s2.g.center(s2.k);
+  for (let i = 0; i < 6; i++) spawnUnit(s2.g, 'infanterie', s2.p.id, Math.floor(mx) + 2 + (i % 3), Math.floor(my) + 2 + Math.floor(i / 3));
+  declareWar(s2.g, HUMAN, s2.p.id);
+  for (let i = 0; i < 60 && !imUeberfall(s2.g, sh); i++) { s2.p.money = 0; s2.g.time += 5; tickAIMilitary(s2.g); }
+  const vorher = imUeberfall(s2.g, sh);
+  makePeace(s2.g, HUMAN, s2.p.id);
+  s2.g.time += 5; tickAIMilitary(s2.g);
+  check('… schließt der Spieler Frieden, ist das Schiff wieder frei für den Handel', vorher && !imUeberfall(s2.g, sh) && !!freeShip(s2.g, s2.p, brain(s2.p)));
+}
+{
+  // Spielstand mit Krieg nach der alten Regel (Gegner hat ihn erklärt, der Spieler hatte nie 200 Siedler): Frieden nach dem Laden
+  const { g, p } = aufbau(5, 2);
+  g.players[HUMAN].defendAt = undefined;
+  declareWar(g, p.id, HUMAN);
+  const laden = (q: Game) => { const h = Game.fromSave(JSON.parse(JSON.stringify(q.serialize()))); const m = quiet(h); run(h, 1); return { h, m }; };
+  const a = laden(g);
+  check('KI3: Krieg nach alter Regel, Spieler ohne 200 Siedler: nach dem Laden Frieden mit einer Meldung', !atWar(a.h, p.id, HUMAN) && a.m.some((t) => t.includes('schließt Frieden')), a.m.join(' | '));
+  declareWar(a.h, HUMAN, p.id);
+  check('… erklärt der Spieler danach selbst Krieg, bleibt er nach dem nächsten Laden bestehen', atWar(laden(a.h).h, p.id, HUMAN));
+  g.players[HUMAN].defendAt = g.time - 60;
+  check('… kann sich der Spieler wehren, geht der Krieg nach dem Laden weiter', atWar(laden(g).h, p.id, HUMAN));
+}
+{
+  // Neuberechnung: ein Betrieb mit Anschlussweg rechnet nur einmal neu, und das Ergebnis ist dasselbe wie bei einer vollen Rechnung
+  const g = Game.create(42, 3);
+  quiet(g);
+  g.popByTier = () => [400, 0, 0, 0, 0];
+  let doppelt = 0, max = 0;
+  const falsch: string[] = [];
+  const bild = () => JSON.stringify([[...g.linked].sort((x, y) => x - y), [...g.inReach].sort((x, y) => x - y), [...g.coverage].map(([i, c]) => [i, [...c]]), g.buildings.map((o) => o.eff), [...g.cap], g.carts.map((c) => [c.home, c.id])]);
+  const landOk = () => g.own.every((o, i) => (g.area[i] === 1) === (o === HUMAN));
+  for (let i = 0; i < 4 * 60 * 25; i++) {
+    const v = g.buildVersion, n = g.buildings.length;
+    g.tick(0.25);
+    const d = g.buildVersion - v;
+    if (d > max) max = d;
+    if (d > 1) doppelt++;
+    if (g.buildings.length !== n && i % 7 === 0) { const x = bild(); g.recompute(); if (bild() !== x || !landOk()) falsch.push(`Minute ${(g.time / 60).toFixed(1)}`); }
+  }
+  check('KI3: je Bau-Entscheidung rechnet das Spiel höchstens einmal neu', max <= 1, `höchstens ${max}, ${doppelt} Spielschritte mit mehreren`);
+  check('… Wegenetz, Versorgung, Ergiebigkeit, Lager und Baugebiet stimmen danach', falsch.length === 0, falsch.join(', '));
+  // Landflächen für die Wege der Soldaten: einmal je Spiel, nicht nach jedem Bau
+  const r1 = gebiete(g), v1 = g.buildVersion;
+  g.recompute();
+  check('KI3: die Landflächen der Welt werden nur einmal je Spiel gerechnet', g.buildVersion > v1 && gebiete(g) === r1);
 }
 
 // ---------- 11. Rechenzeit ----------
