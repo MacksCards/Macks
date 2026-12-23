@@ -13,7 +13,8 @@ import {
   GROESSEN, GROESSE_NAME, KLASSEN, LEGACY_SIZE, PFLANZEN, T, WORLD_SIZE, WORLD_SIZES, generateWorld, generateWorldV1, groesseRang,
   type Groesse, type Island, type Pflanze, type World,
 } from '../src/world';
-import { NAH, bergZeichen, erkundet, inselAmPunkt, inselInfo, markErkundet, neuErkundet, system as erkundenSystem } from '../src/erkunden';
+import { BERG_BIS, NAH, bergZeichen, erkundet, inselAmPunkt, inselZeichen, inselInfo, markErkundet, neuErkundet, system as erkundenSystem } from '../src/erkunden';
+import { ISLAND_DIST, islandSymbols } from '../src/render/citysigns';
 
 declare const process: { exitCode?: number };
 let fails = 0;
@@ -190,7 +191,7 @@ const avg = (a: number[]) => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length
     if (!dep) { noDep++; if (z.length) badNoDep++; continue; }
     if (!hasBerg(g, il)) continue;
     withDep++;
-    const onBerg = z.every((m) => m.art === 'erz' && il.gold > 0 ? true : g.tiles[g.idx(Math.floor(m.x), Math.floor(m.y))] === T.Berg && g.islandOf[g.idx(Math.floor(m.x), Math.floor(m.y))] === il.id);
+    const onBerg = z.every((m) => g.tiles[g.idx(Math.floor(m.x), Math.floor(m.y))] === T.Berg && g.islandOf[g.idx(Math.floor(m.x), Math.floor(m.y))] === il.id);
     const kinds = new Set(z.map((m) => m.art));
     if (z.length && onBerg && kinds.has('gold') === il.gold > 0 && kinds.has('erz') === (il.erz > 0 || il.erzDeep > 0 || !!il.erzEndlos)) okMarks++;
   }
@@ -222,6 +223,58 @@ const avg = (a: number[]) => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length
   const fresh = Game.create(5, 1);
   erkundenSystem.load!(fresh, undefined);
   check('frisches Spiel ohne Feld: nichts erkundet', fresh.islands.every((i) => !erkundet(fresh, i.id)));
+}
+
+// ---------- Erz und Gold immer genau einmal markiert (Anfahrt mit echter Sichtweite) ----------
+{
+  // Ein Schiff fährt in jeder Welt wirklich zu den Inseln mit Vorkommen. Ab dem Augenblick, in dem eine Insel als
+  // erkundet gilt, muss bei jedem Zoom (7 bis 110) jede Art genau einmal gezeichnet werden: als Schild auf einem
+  // entdeckten Bergfeld oder als Symbol in der Inselmitte.
+  let inseln = 0, stand = 0, falsch = 0, imNebel = 0, neben = 0, amBerg = 0, mitte = 0, dortSpaeter = 0;
+  let erstes = '';
+  const pruefe = (g: Game, il: Island) => {
+    stand++;
+    const syms = islandSymbols(il);
+    const soll = { erz: syms.some((s) => s.icon === '⛏️') ? 1 : 0, gold: syms.some((s) => s.icon === '🥇') ? 1 : 0 };
+    for (let dist = 7; dist <= 110; dist += 0.5) {
+      const z = inselZeichen(g, il.id, dist, ISLAND_DIST);
+      for (const m of z.berg) {
+        const k = g.idx(Math.floor(m.x), Math.floor(m.y));
+        if (!g.seen[k]) imNebel++;
+        if (g.tiles[k] !== T.Berg || g.islandOf[k] !== il.id) neben++;
+      }
+      const ist = { erz: z.berg.filter((m) => m.art === 'erz').length + (z.mitteErz ? 1 : 0), gold: z.berg.filter((m) => m.art === 'gold').length + (z.mitteGold ? 1 : 0) };
+      if (ist.erz !== soll.erz || ist.gold !== soll.gold) { falsch++; erstes ||= `Welt ${g.seed}, ${il.name}, Abstand ${dist}: ${JSON.stringify(ist)} statt ${JSON.stringify(soll)}`; }
+    }
+    return inselZeichen(g, il.id, 30, ISLAND_DIST).berg.length > 0;
+  };
+  for (const seed of [1, 22, 333, 4444, 55555, 15851]) {
+    const g = Game.create(seed, 0, { piraten: false, ereignisse: 'aus' });
+    const ship = g.myShips()[0];
+    const ziele = g.islands.filter((i) => islandSymbols(i).some((s) => s.icon === '⛏️' || s.icon === '🥇'))
+      .sort((a, b) => Math.hypot(a.cx - ship.x, a.cy - ship.y) - Math.hypot(b.cx - ship.x, b.cy - ship.y));
+    for (const il of ziele) {
+      // zum Küstenwasser der Insel fahren, das dem Schiff am nächsten liegt (die Überfahrt in Etappen, wie Tippen im Spiel)
+      for (let n = 0; n < 4000 && !erkundet(g, il.id); n++) {
+        if (!ship.path.length && !g.moveShip(ship, il.cx + 0.5, il.cy + 0.5)) break;
+        g.tick(0.25);
+      }
+      if (!erkundet(g, il.id)) continue;
+      inseln++;
+      if (pruefe(g, il)) amBerg++; else mitte++;
+      // noch ein Stück an der Küste entlang: es wird mehr entdeckt, die Zeichen müssen durchgehend stimmen
+      const r = Math.max(il.x1 - il.x0, il.y1 - il.y0) / 2 + 5, a0 = Math.atan2(ship.y - il.cy, ship.x - il.cx);
+      let da = false;
+      for (let q = 1; q <= 4; q++) {
+        g.moveShip(ship, il.cx + Math.cos(a0 + q * 0.5) * r, il.cy + Math.sin(a0 + q * 0.5) * r);
+        for (let n = 0; n < 60 && ship.path.length; n++) { g.tick(0.25); if (n % 8 === 0) da = pruefe(g, il); }
+      }
+      if (da) dortSpaeter++;
+    }
+  }
+  check('Erz und Gold: auf jeder erkundeten Insel bei jedem Zoom genau ein Zeichen je Art', falsch === 0 && inseln >= 60, erstes || `${inseln} Inseln in 6 Welten, ${stand} Stände × 207 Zoomstufen`);
+  check('Erz und Gold: Schilder nur auf entdeckten Bergfeldern der Insel', imNebel === 0 && neben === 0, `im Nebel ${imNebel}, daneben ${neben}`);
+  check('Erz und Gold: beides kommt vor – Symbol in der Mitte (Berg im Nebel) und Schild am Berg', mitte > 0 && dortSpaeter > 0, `beim Anfahren ${mitte} in der Mitte, ${amBerg} am Berg; nach einem Stück Küstenfahrt ${dortSpaeter} am Berg; Schild bis Abstand ${BERG_BIS}`);
 }
 
 console.log(fails ? `\n${fails} Prüfung(en) fehlgeschlagen` : '\nAlle Prüfungen bestanden');

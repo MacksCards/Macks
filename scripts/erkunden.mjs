@@ -162,6 +162,8 @@ for (const [w, h] of [[852, 393], [667, 375]]) {
   await page.waitForTimeout(1200);
   await page.screenshot({ path: `${pre}-${w}-erz-tief.png` });
   await page.evaluate(() => window.__ui.inselkarte.hide());
+  // die Karte blendet eine Viertelsekunde lang aus
+  await page.waitForFunction(() => document.getElementById('inselkarte').classList.contains('hidden'));
   // 4) Schiff gewählt: Tipp auf eine Insel steuert das Schiff, die Karte erscheint nicht (Steuern geht vor)
   const steuern = await page.evaluate(() => {
     const g = window.__game(), v = window.__view, ui = window.__ui;
@@ -229,6 +231,68 @@ for (const [w, h] of [[852, 393], [667, 375]]) {
     }, seed);
     check(`${w}: Welt ${seed}: kein Pfeil bei offener Inselkarte, danach nie über dem gewählten Schiff`, res.karte && !res.pfeilBeiKarte && !res.ueberlapp, JSON.stringify(res));
     await page.screenshot({ path: `${pre}-${w}-pfeil-${seed}.png` });
+    // 7) Erz und Gold nach der echten Anfahrt (Berg meist noch im Nebel): Auf jeder erkundeten Insel wird bei jedem Zoom
+    //    je Art genau ein deutlich sichtbares Zeichen gezeichnet – Schild am Berg oder Symbol in der Inselmitte
+    const zeichen = await page.evaluate(async () => {
+      const g = window.__game(), v = window.__view;
+      const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const besucht = g.islands.filter((i) => g.serialize().ext.erkunden.includes(i.id));
+      const alt = v.rig.dist, add = v.signs.add, falsch = []; let geprueft = 0, zuletzt = [];
+      v.signs.add = function (x, y, z, key, paint, px, ox, oy, a) { zuletzt.push({ x, z, key, a: a ?? 1 }); return add.call(this, x, y, z, key, paint, px, ox, oy, a); };
+      const begin = v.signs.begin; v.signs.begin = function () { zuletzt = []; return begin.call(this); };
+      for (const dist of [8, 15, 20, 22, 30, 45, 58, 61.5, 62, 70, 110]) {
+        v.rig.dist = dist; v.updateCamera(); v.invalidate?.(); await frame(); await frame();
+        for (const il of besucht) for (const [art, da] of [['Erz', il.erz > 0 || il.erzDeep > 0 || il.erzEndlos], ['Gold', il.gold > 0]]) {
+          const n = zuletzt.filter((s) => s.key.includes(art) && s.a >= 0.6 && s.x >= il.x0 && s.x <= il.x1 + 1 && s.z >= il.y0 && s.z <= il.y1 + 1).length;
+          geprueft++;
+          if (n !== (da ? 1 : 0)) falsch.push(`${il.name} ${art} bei ${dist}: ${n}`);
+        }
+      }
+      v.signs.add = add; v.signs.begin = begin;
+      v.rig.dist = 30; v.updateCamera(); v.invalidate?.(); await frame(); await frame();
+      return { inseln: besucht.map((i) => i.name), geprueft, falsch: falsch.slice(0, 5), alt };
+    });
+    check(`${w}: Welt ${seed}: Erz und Gold auf der erkundeten Insel bei jedem Zoom genau einmal markiert`, zeichen.inseln.length > 0 && !zeichen.falsch.length, JSON.stringify(zeichen));
+    await page.screenshot({ path: `${pre}-${w}-zeichen-${seed}.png` });
+    // 8) Pfeil ganz nah herangezoomt: nie auf dem (dann über 200 px breiten) Schiff, Spitze immer zur Insel
+    const nah = await page.evaluate(async () => {
+      const g = window.__game(), v = window.__view, ui = window.__ui, ship = ui.selShip, hud = ui.hud;
+      const warte = async (ms) => { const t0 = performance.now(); let n = 0; while (performance.now() - t0 < ms || n < 25) { await new Promise((r) => requestAnimationFrame(r)); n++; } };
+      const V3 = v.camera.position.constructor, out = { lagen: 0, aufSchiff: 0, falscheSpitze: 0, versteckt: 0, aufSymbolen: 0 };
+      if (!ship) return out;
+      for (const [dist, dx, dz] of [[8, 0, 0], [8, 3, 1], [8, -3, -1], [8, 1, -2.5], [11, 2, 2], [30, 6, 0]]) {
+        v.rig.dist = dist; v.rig.tx = ship.x + dx; v.rig.tz = ship.y + dz; v.updateCamera(); v.invalidate?.();
+        await warte(1500);
+        out.lagen++;
+        const e = document.getElementById('exploreArrow');
+        if (e.classList.contains('hidden') || !hud.arrowTo) { out.versteckt++; continue; }
+        const b = e.getBoundingClientRect(), ax = (b.left + b.right) / 2, ay = (b.top + b.bottom) / 2, rc = v.renderer.domElement.getBoundingClientRect();
+        const pr = (q) => { const p = q.project(v.camera); return { x: rc.left + (p.x + 1) / 2 * rc.width, y: rc.top + (1 - p.y) / 2 * rc.height, hinten: p.z > 1 }; };
+        const mesh = v.ships.views.get(ship.id).mesh, pos = mesh.geometry.attributes.position;
+        for (let k = 0; k < pos.count; k += 7) { const p = pr(new V3().fromBufferAttribute(pos, k).applyMatrix4(mesh.matrixWorld)); if (Math.hypot(p.x - ax, p.y - ay) < 22) { out.aufSchiff++; break; } }
+        const z = pr(new V3(hud.arrowTo[0], 0, hud.arrowTo[1])), a = Number(/rotate\((.*)rad/.exec(e.querySelector('.ar').style.transform)?.[1]);
+        if (!z.hinten && Math.abs(Math.sin((Math.atan2(z.y - ay, z.x - ax) - a) / 2)) > 0.1) out.falscheSpitze++;
+      }
+      // Kamera auf die Insel, auf die der Pfeil zeigt: er deckt ihre Symbole (Erz, Gold, Pflanzen) nicht zu
+      const il = hud.arrowTo && g.islands.find((i) => i.cx === hud.arrowTo[0] && i.cy === hud.arrowTo[1]);
+      if (il) {
+        ui.selectShip(null); v.rig.dist = 30; v.rig.tx = il.cx; v.rig.tz = il.cy + 2; v.updateCamera(); v.invalidate?.();
+        await warte(1500);
+        const e = document.getElementById('exploreArrow'), row = v.mitteSyms.get(il.id);
+        if (row && !e.classList.contains('hidden')) {
+          const b = e.getBoundingClientRect(), rc = v.renderer.domElement.getBoundingClientRect(), p = new V3(il.cx + 0.5, 3.3, il.cy + 0.5).project(v.camera);
+          const x = rc.left + (p.x + 1) / 2 * rc.width, y = rc.top + (1 - p.y) / 2 * rc.height;
+          out.symbole = true;
+          if (b.left < x + row.r && b.right > x + row.l && b.top < y + 19 && b.bottom + 16 > y - 19) out.aufSymbolen++;
+        }
+        // zurück zum Schiff (für das Bild)
+        ui.selectShip(ship); v.rig.dist = 11; v.rig.tx = ship.x; v.rig.tz = ship.y; v.updateCamera(); v.invalidate?.();
+        await warte(1500);
+      }
+      return out;
+    });
+    check(`${w}: Welt ${seed}: Pfeil nah herangezoomt nie auf dem Schiff, nie auf den Insel-Symbolen, Spitze zeigt zur Insel`, nah.lagen > 0 && !nah.aufSchiff && !nah.falscheSpitze && !nah.aufSymbolen, JSON.stringify(nah));
+    if (seed === 11 || seed === 3003) await page.screenshot({ path: `${pre}-${w}-pfeil-nah-${seed}.png` });
   }
   await ctx.close();
 }

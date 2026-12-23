@@ -126,7 +126,7 @@ function highestPoint(root: THREE.Object3D, obj: THREE.Object3D): THREE.Vector3 
   return best.y > -Infinity ? best : new THREE.Vector3(0, 1.4, 0);
 }
 
-interface View { real?: boolean; mesh: THREE.Mesh; ring: THREE.Mesh; wake: THREE.Mesh; flag: THREE.Mesh; staff: THREE.Mesh; guns: THREE.Mesh; key: string; sink?: number; hpFrac: number; top: number }
+interface View { real?: boolean; mesh: THREE.Mesh; ring: THREE.Mesh; wake: THREE.Mesh; flag: THREE.Mesh; staff: THREE.Mesh; guns: THREE.Mesh; key: string; sink?: number; hpFrac: number; top: number; half: number }
 
 /** Platz für so viele Routenpunkte wird am Anfang angelegt (wächst nur bei sehr langen Routen) */
 const ROUTE_POINTS = 128;
@@ -305,7 +305,11 @@ export class ShipLayer {
       setTop(new THREE.Vector3(top.x, top.y - 0.03, top.z));
     }
     const top = Math.max(flag.position.y, real ? 0 : 1.5);
-    v = { mesh, ring, wake, flag, staff, guns, key, hpFrac: 1, real: !!real, top };
+    // halbe Länge (Meshy-Modelle sind auf 1,9 Felder Länge gebracht, siehe realModel)
+    const geo = mesh.geometry;
+    if (!geo.boundingBox) geo.computeBoundingBox();
+    const half = real ? 0.95 : Math.max(geo.boundingBox!.max.z, -geo.boundingBox!.min.z);
+    v = { mesh, ring, wake, flag, staff, guns, key, hpFrac: 1, real: !!real, top, half };
     this.group.add(mesh, ring, wake);
     this.views.set(s.id, v);
     return v;
@@ -322,8 +326,8 @@ export class ShipLayer {
     this.multi.delete(id); // (U4)
   }
 
-  /** Höhe und Position eines Schiffs für Lebensbalken/Rauch */
-  shown: { s: Ship; x: number; z: number; frac: number; scale: number; top: number }[] = [];
+  /** Höhe und Position eines Schiffs für Lebensbalken/Rauch; r = Halbmesser (halbe Schiffslänge bzw. Ring) in Feldern */
+  shown: { s: Ship; x: number; z: number; frac: number; scale: number; top: number; r: number }[] = [];
 
   update(t: number) {
     const dt = Math.min(0.1, Math.max(0, t - this.lastT));
@@ -362,7 +366,7 @@ export class ShipLayer {
       v.wake.visible = visible && s.path.length > 0;
       v.wake.position.set(sx, 0.04, sy);
       v.wake.rotation.y = sdir;
-      if (visible) this.shown.push({ s, x: sx, z: sy, frac, scale, top: v.mesh.position.y + v.top * scale });
+      if (visible) this.shown.push({ s, x: sx, z: sy, frac, scale, top: v.mesh.position.y + v.top * scale, r: Math.max(1.1, v.half * scale) });
     }
     for (const [id, v] of this.views) {
       if (alive.has(id) && v.sink === undefined) continue;
