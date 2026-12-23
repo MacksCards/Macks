@@ -21,13 +21,15 @@
 // Sparen für die Kirche baut nur noch das Ziel und Nahrung in der Not, Vorrang für die Kirche auch im Krieg mit genug Soldaten.
 // Dazu (KI3): Frist auch für gereizte Gegner (15, „leicht“ 30 Minuten), das Schiff eines Überfalls bleibt beim Überfall, ein Krieg
 // nach der alten Regel endet nach dem Laden, je Bau nur eine Neuberechnung (gleiches Ergebnis), Landflächen einmal je Spiel.
+// Dazu (KI4, Wachstum): keine weiteren Nahrungsbetriebe auf einer Kolonie mit vollem Lager, Farmen nur auf ergiebigen Plätzen,
+// Marktplätze auf der Kolonie für Nahrung, Stoffe und Alkohol, dauerhaft nutzlose Betriebe werden abgerissen.
 // Ausführen im Projektordner:
 //   npx esbuild scripts/ki-test.ts --bundle --platform=node --outfile=/tmp/ki-test.cjs && node /tmp/ki-test.cjs
 // Beendet sich mit Fehlercode 1, wenn eine Prüfung fehlschlägt.
 const g0 = globalThis as unknown as Record<string, unknown>;
 g0.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
 import {
-  PERSOENLICHKEITEN, aiPop, canMake, charakter, denkzeit, ensureRoute, erzeugt, flotteFehlt, freeShip, hausGrenze, kriegskasse, persoenlichkeit, pionierBremse, popGrenze, reizung, sollTruppen,
+  PERSOENLICHKEITEN, aiPop, canMake, charakter, denkzeit, ensureRoute, erzeugt, flotteFehlt, freeShip, hausGrenze, kriegskasse, mindestErgiebig, nutzlos, persoenlichkeit, pionierBremse, popGrenze, reizung, sollTruppen,
   stauBetriebe, streng, thinkAI, trotzSparen, waffenBedarf, weideFrei, werkstattUnnoetig,
 } from '../src/ai';
 import type { Brain } from '../src/ai';
@@ -594,6 +596,12 @@ const near = (g: Game, type: Parameters<Game['placeNeutral']>[0], cx: number, cy
   for (const b of g.buildings.filter((o) => o.owner === p.id && o.island === k.island && BUILDINGS[o.type].prod?.output === 'nahrung')) g.forceRemove(b);
   (brain(p).platz ??= {}).nahrung = g.time;
   brain(p).erw = undefined; brain(p).erwT = 1e9;
+  const essenLager = g.lagerOf(p.id, k.island)!;
+  essenLager.nahrung = g.capOf(p.id, k.island);
+  decide1(g, p);
+  check('KI4: volles Nahrungslager, das nicht sinkt – (noch) keine Mangelware', (brain(p).mangel?.nahrung ?? 0) === 0, JSON.stringify(brain(p).mangel));
+  essenLager.nahrung = g.capOf(p.id, k.island) * 0.5;
+  brain(p).platz!.nahrung = g.time;
   decide1(g, p);
   check('Nahrung fehlt und auf der Heimat ist kein Platz: Nahrung gilt als Mangelware (die KI holt sie von einer Kolonie)', (brain(p).mangel?.nahrung ?? 0) > 0.5, JSON.stringify(brain(p).mangel));
 }
@@ -1245,6 +1253,90 @@ const zubauen = (g: Game, p: Player, island: number, frei: Set<number>) => {
   const r1 = gebiete(g), v1 = g.buildVersion;
   g.recompute();
   check('KI3: die Landflächen der Welt werden nur einmal je Spiel gerechnet', g.buildVersion > v1 && gebiete(g) === r1);
+}
+
+// ---------- 25. KI4: Wachstum – nur bauen, was der Platz hergibt; Kolonien erschließen; Nutzloses abreißen ----------
+/** Gegner 2 mit einer Kolonie, die diese Waren liefern soll (Testaufbau) */
+const mitKolonie = (waren: Parameters<Game['loadGood']>[1][], land = 400) => {
+  const { g, p, k } = aufbau(5, 2);
+  const b = brain(p);
+  b.erw = undefined; b.erwT = 1e9;
+  const other = g.islands.find((i) => i.id !== k.island && !i.heimat && i.land > land && !g.buildings.some((o) => o.island === i.id) && waren.every((gd) => canMake(g, p, gd, i.id, false)))!;
+  const kol = near(g, 'kontor', other.cx, other.cy, p.id, other.id)!;
+  b.kol = { [kol.island]: waren };
+  b.kolGrid = [kol.island];
+  const zahl = (...t: string[]) => g.buildings.filter((o) => o.owner === p.id && o.island === kol.island && t.includes(o.type)).length;
+  return { g, p, k, b, kol, zahl };
+};
+{
+  // Kolonie: Liegt dort schon reichlich Nahrung, fehlt nur das Schiff – es kommen keine weiteren Jagdhütten dazu
+  const essen = (vorrat: number) => {
+    const { g, p, b, kol, zahl } = mitKolonie(['nahrung']);
+    for (let i = 0; i < 16; i++) {
+      p.money = 700;
+      fuellen(g, p, kol, { holz: 40, werkzeug: 20, stein: 20, nahrung: vorrat });
+      b.mangel = { nahrung: 12 };
+      b.turn = 2; b.t = 99; thinkAI(g, p, 0); g.time += 3;
+    }
+    return zahl('fischer', 'jagdhuette', 'schweinezucht', 'fleischerei');
+  };
+  const voll = essen(1000), leer = essen(0);
+  check('KI4: Kolonie mit vollem Nahrungslager – kein weiterer Nahrungsbetrieb (vorher bis zu 10 Jagdhütten, die alle stillstanden)', voll === 0, `${voll} Betriebe`);
+  check('… ist es leer, entstehen welche', leer >= 1, `${leer} Betriebe`);
+}
+{
+  // Farmen und Plantagen nur, wo Weide oder Felder für gut drei Viertel der vollen Leistung reichen (gemessen gleich nach dem Bau)
+  const g = Game.create(7, 3);
+  quiet(g);
+  g.popByTier = () => [600, 0, 0, 0, 0];
+  const schlecht: string[] = [];
+  let farmen = 0;
+  const alt = new Set<number>();
+  for (let i = 0; i < 4 * 60 * 45; i++) {
+    const n = g.buildings.length;
+    g.tick(0.25);
+    if (g.buildings.length <= n) continue;
+    for (const o of g.buildings) {
+      if (alt.has(o.id)) continue;
+      alt.add(o.id);
+      const res = BUILDINGS[o.type].harvest?.res;
+      if (o.owner === HUMAN || o.owner < 0 || (res !== 'weide' && res !== 'feld')) continue;
+      farmen++;
+      const anteil = o.eff / Math.max(0.01, g.fertility(o.type, o.x, o.y));
+      if (anteil < mindestErgiebig(o.type) - 0.1) schlecht.push(`${o.type} ${(anteil * 100).toFixed(0)} %`);
+    }
+  }
+  check('KI4: Farmen und Plantagen stehen beim Bau auf ergiebigem Boden (vorher oft nur 35–55 %)', farmen >= 6 && !schlecht.length, `${farmen} Farmen; ${schlecht.join(', ')}`);
+}
+{
+  // Kolonie erschließen: Der Heimat fehlen Stoffe, die Kasse liegt bei 1 200 Talern – ist kein guter Platz mehr frei, kommt ein
+  // weiterer Marktplatz (vorher erst ab 2 000 Talern, die sie fast nie hatte)
+  const { g, p, b, kol, zahl } = mitKolonie(['stoff'], 900);
+  for (let i = 0; i < 160; i++) {
+    p.money = 1200;
+    fuellen(g, p, kol, { holz: 60, werkzeug: 30, stein: 30 });
+    b.mangel = { stoff: 20 };
+    b.turn = 2; b.t = 99; thinkAI(g, p, 0); g.time += 6;
+  }
+  check('KI4: Kolonie ohne guten Platz für Schafe – neues Land mit Marktplätzen (1 200 Taler genügen)', zahl('markt') >= 3 && zahl('schaffarm') >= 3, `${zahl('markt')} Marktplätze, ${zahl('schaffarm')} Schaffarmen`);
+}
+{
+  // Nutzlose Betriebe: 12 Minuten ohne Arbeit, Ware randvoll im Lager, ein anderer liefert sie auch – abreißen; einer bleibt
+  const { g, p, b, kol } = mitKolonie(['nahrung']);
+  const [kx, ky] = g.center(kol);
+  const j1 = near(g, 'jagdhuette', kx + 6, ky, p.id, kol.island)!, j2 = near(g, 'jagdhuette', kx - 6, ky, p.id, kol.island)!;
+  const lager = g.lagerOf(p.id, kol.island)!, cap = g.capOf(p.id, kol.island);
+  const c = () => ({ island: kol.island, prod: g.buildings.filter((o) => o.owner === p.id && o.island === kol.island && BUILDINGS[o.type].prod), lager, cap });
+  const still = (...l: Building[]) => { for (const o of l) { o.active = 0; o.status = 'lagerVoll'; } };
+  lager.nahrung = cap; still(j1, j2);
+  const sofortWeg = nutzlos(g, p, c());
+  g.time += 600; const nach10 = nutzlos(g, p, c());
+  g.time += 200; lager.nahrung = 0; const leer = nutzlos(g, p, c());
+  lager.nahrung = cap; const weg = nutzlos(g, p, c());
+  check('KI4: Jagdhütte 13 Minuten ohne Arbeit bei vollem Lager – abgerissen (nicht nach 10 Minuten, nicht bei leerem Lager)', !sofortWeg && !nach10 && !leer && weg && c().prod.length === 1);
+  still(...c().prod); g.time += 200;
+  check('… die letzte bleibt stehen', !nutzlos(g, p, c()) && c().prod.length === 1);
+  void b;
 }
 
 // ---------- 11. Rechenzeit ----------

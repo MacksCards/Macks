@@ -242,7 +242,7 @@ export interface Brain extends AIState {
   /** Denkzeit schon versetzt (damit nicht alle Gegner im selben Rechenschritt denken) */
   off?: boolean;
   /** Gebäudeart (oder 'raster' / 'abriss') → Spielzeit, ab der nach einem vergeblichen Versuch (oder einem Abriss) wieder gesucht wird */
-  wait?: Partial<Record<BuildingId | 'raster' | 'abriss' | 'handel' | 'route' | 'lager' | 'essen' | 'steuer' | 'gruende' | 'stau' | 'ruhe' | 'platz', number>>;
+  wait?: Partial<Record<BuildingId | 'raster' | 'abriss' | 'handel' | 'route' | 'lager' | 'essen' | 'steuer' | 'gruende' | 'stau' | 'ruhe' | 'platz' | `gruende${number}`, number>>;
   /** Überfahrt zur gewählten Insel in Etappen: nächste Etappenziele, zuletzt der Ankerplatz am Kontor */
   route?: [number, number][];
   /** Insel gewählt, Fahrt wird im nächsten Denkschritt geplant (verteilt die Rechenarbeit) */
@@ -311,6 +311,10 @@ export interface Brain extends AIState {
   route2?: number;
   /** (KI2f) warum der Schalter am Kontor die Aufstiege gerade sperrt (nur zur Auswertung) */
   sperrGrund?: string;
+  /** (KI4) „Insel:Ware“ → wann eine Kolonie für diese Ware zuletzt keinen Platz mehr fand */
+  kolVoll?: Record<string, number>;
+  /** (KI4) Betrieb (id) → wann er zuletzt gearbeitet hat (siehe nutzlos) */
+  tat?: Record<number, number>;
   /** (KI2b) Nahrung im Lager der Heimat: letzte Messung (Spielzeit t, Menge l) und geglättete Änderung je Minute (d) */
   essenTrend?: { t: number; l: number; d: number };
 }
@@ -653,7 +657,8 @@ export function hausGrenze(g: Game, island: number): number {
 /** So viele Marktplätze höchstens (nach Inselgröße; sie kosten Unterhalt) */
 function marktGrenze(g: Game, island: number): number {
   const land = g.islands[island]?.land ?? 0;
-  return Math.max(3, Math.min(8, 3 + Math.floor(land / 400)));
+  // (KI4) auf den großen Inseln bis zu 12 (vorher 8): Farmen brauchen neues Land statt immer engerer Plätze
+  return Math.max(3, Math.min(12, 3 + Math.floor(land / 400)));
 }
 
 /** Ab dieser Spielzeit (Minute 45) hält die Eroberin auch im Frieden Söldner (Schwierigkeit „normal“ und „schwer“) */
@@ -964,6 +969,8 @@ interface City {
   net?: Net;
   /** dasselbe, aber nur über Felder des Wegerasters (für Straßen zu neuen Wohnhäusern) */
   gridNet?: Net;
+  /** (KI4) Weide und Felder der eigenen Farmen (Summenbild) */
+  farmland?: Area;
 }
 
 /** Das Wegenetz des Kontors: seine Wegefelder und die Knoten daran (Kontor und angeschlossene Marktplätze).
@@ -972,7 +979,7 @@ interface City {
 interface Kern { roads: Set<number>; hubs: Set<number> }
 
 /** Neu rechnen lassen, was von Wegen und Gebäuden abhängt (nach jedem Bau) */
-function dirty(c: City) { c.kern = c.net = c.gridNet = undefined; }
+function dirty(c: City) { c.kern = c.net = c.gridNet = undefined; c.farmland = undefined; }
 
 /** Wegaufwand bis zum angeschlossenen Netz je Feld im Rechteck, mit Rückweg zum Nachbauen */
 interface Net { cost: Int32Array; from: Int32Array; x0: number; y0: number; w: number; h: number }
@@ -1088,6 +1095,7 @@ function build(g: Game, p: Player) {
   if (rescue(g, p, c)) return;
   // 4. Überzählige Holzfäller abreißen, bevor sie die Marktkarren verstopfen
   if (trimWood(g, p, c)) return;
+  if (nutzlos(g, p, c)) return;
   // 5. Bedarf feststellen; Aufträge beim Händlerschiff (alle 30 Sekunden): Mangelware kaufen, Überschüsse verkaufen
   assess(g, p, c);
   tradeOrders(g, p, c, true);
@@ -1335,6 +1343,36 @@ function trimWood(g: Game, p: Player, c: City): boolean {
   return true;
 }
 
+/** (KI4) So lange (Sekunden) darf ein Betrieb gar nicht arbeiten, bevor die KI ihn abreißt */
+const NUTZLOS_NACH = 720;
+
+/** (KI4) Dauerhaft nutzlose Betriebe abreißen (höchstens einen je Minute), damit ihr Platz und ihr Unterhalt frei werden: Er hat
+ *  12 Minuten nicht gearbeitet, und das ändert sich nicht von selbst – seine Ware liegt randvoll im Lager und ein anderer
+ *  Betrieb liefert sie auch, sein Boden ist erschöpft, oder eine gleiche Werkstatt steht daneben und der Rohstoff reicht
+ *  nicht für beide. Vorher standen auf jeder Kolonie mehrere Jagdhütten nur herum. */
+export function nutzlos(g: Game, p: Player, c: { island: number; prod: Building[]; lager: Record<GoodId, number>; cap: number }): boolean {
+  const b = p.brain as Brain, tat = (b.tat ??= {});
+  for (const o of c.prod) if (tat[o.id] === undefined || o.active >= 0.15 || o.off) tat[o.id] = g.time;
+  if (g.time < (b.wait?.abriss ?? 0)) return false;
+  for (const id of Object.keys(tat)) if (!g.byId.has(+id)) delete tat[+id];
+  for (const o of c.prod) {
+    if (g.time - tat[o.id] < NUTZLOS_NACH) continue;
+    const out = BUILDINGS[o.type].prod!.output;
+    const mehr = c.prod.some((x) => x !== o && BUILDINGS[x.type].prod!.output === out);
+    const gleich = c.prod.some((x) => x !== o && x.type === o.type);
+    // (Nahrung der Heimat nicht: Die Stadt wächst weiter und braucht sie bald)
+    const weg = o.status === 'lagerVoll' ? mehr && c.lager[out] >= c.cap * 0.9 && !(ESSEN.has(out) && c.island === b.island)
+      : o.status === 'erschoepft' || o.status === 'keinWald' || o.status === 'keinWasser' ? mehr || !BUILDINGS[o.type].deposit
+        : o.status === 'rohstoff' && gleich;
+    if (!weg) continue;
+    (b.wait ??= {}).abriss = g.time + 60;
+    b.wait[o.type] = g.time + 180;
+    g.removeBuilding(o);
+    return true;
+  }
+  return false;
+}
+
 /** Braucht die Stadt mehr Holz? Solange gebaut wird oder das Holzlager fast leer ist */
 function woodWanted(g: Game, c: City): boolean {
   return c.lager.holz < 8 || ((c.n.haus ?? 0) < hausGrenze(g, c.island) && (c.out.holz ?? 0) < 4);
@@ -1442,6 +1480,11 @@ function decide(g: Game, p: Player, c: City): boolean {
       if ((mg[gd] ?? 0) <= 0.3 || (gd === 'alkohol' && (p.money < 400 || !satt)) || !canMake(g, p, gd, c.island, true)) continue;
       if (growChain(g, p, c, gd)) return true;
       (b.platz ??= {})[gd] = g.time;
+      // (KI4) kein guter Platz mehr für die Farmen: neues Land mit einem Marktplatz erschließen (höchstens alle 4 Minuten)
+      if (n('markt') && n('markt') < markets && p.money > 600 && !c.hungry && g.time >= (b.wait?.gruende ?? 0) && place(g, p, c, 'markt', true)) {
+        (b.wait ??= {}).gruende = g.time + 240;
+        return true;
+      }
     }
     // (KI2b) Werkzeugschmiede früh (ab 100 Siedlern): Eisen kauft die KI am Kontor (1 Eisen → 2 Werkzeug) – Werkzeug
     // zum Sofort-Preis war ihr größter Kostenfresser (über die Hälfte ihrer Einnahmen)
@@ -1583,9 +1626,11 @@ function placeFood(g: Game, p: Player, c: City): boolean {
   let best: { type: BuildingId; v: number; sites: Cand[] } | null = null;
   for (const type of ['fischer', 'jagdhuette', 'schweinezucht'] as BuildingId[]) {
     // Wild wächst langsam nach: nur wenige Jagdhütten
-    if (type === 'jagdhuette' && (c.n.jagdhuette ?? 0) >= 2 + Math.floor(c.houses.length / 40)) continue;
+    // (KI4) doppelt so viele wie vorher (höchstens 4 bzw. 5 je Stadt, der Rest musste von der Kolonie kommen): Auf den großen Inseln
+    // ist genug Wald und Weide da, und ein enger Platz scheidet jetzt schon über die Ergiebigkeit aus (mindestErgiebig)
+    if (type === 'jagdhuette' && (c.n.jagdhuette ?? 0) >= 2 + Math.floor(c.houses.length / 20)) continue;
     // Weiden teilen sich die Schweine: nicht mehr als die Insel trägt
-    if (type === 'schweinezucht' && (c.n.schweinezucht ?? 0) >= 2 + Math.floor(c.houses.length / 30)) continue;
+    if (type === 'schweinezucht' && (c.n.schweinezucht ?? 0) >= 2 + Math.floor(c.houses.length / 15)) continue;
     if (!ready(g, p, c, type)) continue;
     let sites = sitesFor(g, p, c, type);
     if (type === 'schweinezucht') sites = sites.filter((st) => weideFrei(g, p, c.island, st.x, st.y));
@@ -1628,8 +1673,8 @@ export function werkstattUnnoetig(g: Game, p: Player, island: number, type: Buil
   if (!d.prod) return false;
   if (d.harvest) {
     if (d.harvest.res !== 'feld') return false;
-    let n = 0;
-    for (const o of g.buildings) if (o.owner === p.id && o.island === island && o.type === type && o.status === 'erschoepft') n++;
+    let n = 0, alle = 0;
+    for (const o of g.buildings) if (o.owner === p.id && o.island === island && o.type === type) { alle++; if (o.status === 'erschoepft') n++; }
     return n >= 2;
   }
   return g.buildings.some((o) => o.owner === p.id && o.island === island && o.type === type && (o.status === 'rohstoff' || o.status === 'lagerVoll'));
@@ -1728,6 +1773,7 @@ function sitesFor(g: Game, p: Player, c: City, type: BuildingId): Cand[] {
   const half = d.size / 2;
   const served = cartReach(g, c);
   const sheep = res ? [] : c.prod.filter((o) => o.type === 'schaffarm').map((o) => g.center(o));
+  const acker = res ? null : farmland(g, c);
   // grob: Anschluss ans Wegenetz, in Reichweite der Marktkarren, Rohstoffe in der Nähe (schnelle Schätzung),
   // kurzer Weg zum Kontor
   const rough = scan(g, p.id, c, type, (x, y) => {
@@ -1735,7 +1781,7 @@ function sitesFor(g: Game, p: Player, c: City, type: BuildingId): Cand[] {
     if (link > LINK_MAX || !served(x + half, y + half)) return null;
     const dist = Math.hypot(x + half - c.kx, y + half - c.ky);
     // (KI2b) Werkstätten nicht auf die Weide der Schafe stellen
-    const weide = sheep.some(([sx, sy]) => (sx - x - half) ** 2 + (sy - y - half) ** 2 <= SHEEP_R2) ? 4 : 0;
+    const weide = (sheep.some(([sx, sy]) => (sx - x - half) ** 2 + (sy - y - half) ** 2 <= SHEEP_R2) ? 4 : 0) + (acker ? acker(x, y, x + d.size - 1, y + d.size - 1) * 0.8 : 0);
     return (near ? near(x, y) : 0) - link * 0.5 - dist * 0.05 - gridTiles(c, type, x, y) * 0.3 - weide;
   }, near ? 12 : 3);
   if (!near && !d.needs) return rough;
@@ -1744,12 +1790,38 @@ function sitesFor(g: Game, p: Player, c: City, type: BuildingId): Cand[] {
   for (const s of rough) {
     const eff = g.siteEfficiency(type, s.x, s.y);
     // (KI2b) Schafe brauchen viel freie Weide: eine Schaffarm nur, wo sie gut die Hälfte liefert (sonst lieber eine Kolonie)
-    if (eff < (type === 'schaffarm' ? 0.55 : 0.35)) continue;
+    // (KI4) dasselbe für alle Farmen und Plantagen: nur, wo Weide oder Felder für gut drei Viertel reichen (nach Abzug dessen,
+    // was die Nachbarn mitnutzen) – vorher standen sie so dicht, dass jede nur 45 % lieferte und die halbe Zeit ruhte
+    if (eff < mindestErgiebig(type) * g.fertility(type, s.x, s.y)) continue;
     const link = ringCost(net, type, s.x, s.y);
     const dist = Math.hypot(s.x + half - c.kx, s.y + half - c.ky);
     fine.push({ x: s.x, y: s.y, eff, s: eff * 10 - link * 0.5 - dist * 0.1 - gridTiles(c, type, s.x, s.y) * 0.3 });
   }
   return fine.sort((a, b) => b.s - a.s);
+}
+
+/** (KI4) So ergiebig muss der Platz für einen Rohstoffbetrieb mindestens sein (Anteil der vollen Leistung, ohne die
+ *  Fruchtbarkeit der Insel) – sonst lieber neues Land mit einem Marktplatz erschließen */
+export function mindestErgiebig(type: BuildingId): number {
+  const res = BUILDINGS[type].harvest?.res;
+  return res === 'weide' || res === 'feld' ? 0.75 : res === 'wild' ? 0.5 : 0.35;
+}
+
+/** (KI4) Weide und Felder, die eigene Farmen gerade nutzen: Zahl solcher Felder in einem Rechteck (Summenbild, einmal je
+ *  Entscheidung). Häuser, Dienste und Werkstätten meiden sie – jedes überbaute Feld fehlt der Farm für immer. */
+function farmland(g: Game, c: City): Area {
+  if (c.farmland) return c.farmland;
+  const [x0, y0, x1, y1] = c.box;
+  const W = x1 - x0 + 1, m = new Uint8Array(W * (y1 - y0 + 1));
+  for (const o of c.prod) {
+    const d = BUILDINGS[o.type], res = d.harvest?.res;
+    if (res !== 'weide' && res !== 'feld') continue;
+    const ox = o.x + d.size / 2, oy = o.y + d.size / 2, r = d.work ?? 4;
+    for (let y = Math.max(y0, Math.floor(oy - r)); y <= Math.min(y1, Math.ceil(oy + r)); y++) for (let x = Math.max(x0, Math.floor(ox - r)); x <= Math.min(x1, Math.ceil(ox + r)); x++)
+      if ((x + 0.5 - ox) ** 2 + (y + 0.5 - oy) ** 2 <= r * r && g.resOk(res, y * g.size + x)) m[(y - y0) * W + x - x0] = 1;
+  }
+  let i = 0;
+  return (c.farmland = areaSum(g.size, x0, y0, x1, y1, () => m[i++]));
 }
 
 /** Reichweite der Marktkarren: Sie holen nur Waren von Betrieben, die höchstens so weit (Abholweite) vom
@@ -1775,11 +1847,12 @@ function serviceSites(g: Game, p: Player, c: City, type: BuildingId, need?: Set<
     for (const h of c.houses) set(h.x, h.y, 0.3);
     for (const k of lacking) set(k % N, (k / N) | 0, 2);
   }) : null;
+  const acker = farmland(g, c);
   return scan(g, p.id, c, type, (x, y) => {
     const cx = Math.floor(x + half), cy = Math.floor(y + half);
     const covered = sum ? sum(cx - q - 1, cy - q - 1, cx + q, cy + q) : 0;
     if (counts && lacking.size && covered < Math.min(8, lacking.size * 2)) return null; // deckt kaum ein Haus ab, dem der Dienst fehlt
-    return covered - Math.hypot(x + half - c.kx, y + half - c.ky) * 0.1 - gridTiles(c, type, x, y);
+    return covered - Math.hypot(x + half - c.kx, y + half - c.ky) * 0.1 - gridTiles(c, type, x, y) - acker(x, y, x + d.size - 1, y + d.size - 1);
   }, 3);
 }
 
@@ -1825,6 +1898,7 @@ function houseSites(g: Game, p: Player, c: City): Cand[] {
   // nie voll und steigen nie auf. Gezählt werden die Häuser im Quadrat ±7 Felder um den Platz (Summenbild).
   const [bx0, by0, bx1, by1] = c.box;
   const dense = pointSum(Math.max(0, bx0 - 8), Math.max(0, by0 - 8), Math.min(N - 1, bx1 + 8), Math.min(N - 1, by1 + 8), (set) => { for (const h of c.houses) set(h.x, h.y, 1); });
+  const acker = farmland(g, c);
   return scan(g, p.id, c, 'haus', (x, y) => {
     const cx = x + 1, cy = y + 1;
     let best = 1e9;
@@ -1836,6 +1910,7 @@ function houseSites(g: Game, p: Player, c: City): Cand[] {
     let v = -best * 0.1;
     if (inside(chapels, cx, cy)) v += 3;
     if (inside(pastures, cx, cy)) v -= 2;
+    v -= acker(x, y, x + 1, y + 1) * 1.2;
     for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) {
       if (g.tiles[(y + j) * N + x + i] === T.Wald) v -= 1.5;
       if (onGrid(c, x + i, y + j)) v -= 4;
@@ -1998,7 +2073,9 @@ function growChain(g: Game, p: Player, c: City, good: GoodId, depth = 0, only?: 
   // Marktkarren verstopfen)
   // (KI2c) Nahrung wird laufend gegessen: für sie zählt das Lager nicht (ein volles Lager verhinderte die Brot-Kette, bis
   // das Wild erschöpft war – danach war es zu spät)
-  if (depth > 4 || (good !== 'nahrung' && c.lager[good] >= Math.max(20, c.cap * 0.5))) return false;
+  // (KI4) in einer Kolonie isst niemand: Liegt dort die Nahrung schon halb voll im Lager, fehlt nur der Transport – vorher
+  // entstanden so auf jeder Kolonie bis zu 10 Jagdhütten, die alle mit vollem Lager stillstanden
+  if (depth > 4 || ((good !== 'nahrung' || c.island !== (p.brain as Brain).island) && c.lager[good] >= Math.max(20, c.cap * 0.5))) return false;
   for (const type of only ? [only] : PRODUCERS[good] ?? []) {
     if (!makes(g, p, type, c.island, true)) continue;
     // (KI2c) höchstens drei Getreidefarmen je Mühle oder Brauerei (dazu drei für die erste) – vorher standen bis zu
@@ -2073,6 +2150,7 @@ function assess(g: Game, p: Player, c: City) {
     }
   }
   const kol = colonySupply(g, p, b);
+  const kommt = (gd: GoodId) => (c.out[gd] ?? 0) + (kol[gd] ?? 0);
   const mangel: Partial<Record<GoodId, number>> = {};
   // Grundbedarf der heutigen Stufen (ohne ihn ziehen Bewohner aus); was der Händler bringt, zählt nur bei voller Kasse
   const core = new Set<GoodId>();
@@ -2113,7 +2191,7 @@ function assess(g: Game, p: Player, c: City) {
   // (z. B. 13 Bürgerhäuser in 5 Minuten, während Stoffe und Alkohol schon fehlten): Danach waren alle unzufrieden, die
   // Steuern fielen unter den Unterhalt, und die Stadt kam nicht mehr auf die Beine.
   const nAb = (t: number) => c.houses.filter((h) => h.tier >= t).length;
-  const traegt = (['stoff', 'alkohol'] as GoodId[]).every((gd) => (c.out[gd] ?? 0) + (kol[gd] ?? 0) >= (use[gd] ?? 0));
+  const traegt = (['stoff', 'alkohol'] as GoodId[]).every((gd) => kommt(gd) >= (use[gd] ?? 0));
   const offen = [true, nAb(2) < 3 || traegt, nAb(3) < 2 || traegt];
   // (KI2d) ebenso ein Bürgerhaus, das Kaufmann werden kann (vorher hielt die Sperre auch die ersten Kaufleute auf)
   if (lim >= 2) for (const h of c.houses) {
@@ -2131,7 +2209,7 @@ function assess(g: Game, p: Player, c: City) {
     // auf (jedes isst danach doppelt so viel), bis die Nahrung ausging und ein Drittel der Häuser hungerte
     // (erst ab 3 Bürgerhäusern – die ersten Bürger sollen nicht warten, bis die Betriebe für alle reichen)
     const nurBetriebe = bereit && c.houses.filter((h) => h.tier >= 2).length >= 3;
-    const have = gd === 'nahrung' ? Math.max(Math.min(c.food * PER_HEAD, c.foodNow * 1.25 + 2) + (kol.nahrung ?? 0), nurBetriebe ? 0 : (use.nahrung ?? 0) + tr.d) : (c.out[gd] ?? 0) + (kol[gd] ?? 0) + (rich ? 3 : 0);
+    const have = gd === 'nahrung' ? Math.max(Math.min(c.food * PER_HEAD, c.foodNow * 1.25 + 2) + (kol.nahrung ?? 0), nurBetriebe ? 0 : (use.nahrung ?? 0) + tr.d) : kommt(gd) + (rich ? 3 : 0);
     // knapp erst, wenn auch der Vorrat keine 4 Minuten mehr reicht – bei Nahrung (KI2b) zählt der Vorrat nur, wenn er die
     // Lücke 8 Minuten lang füllt (vorher reichte ein halb volles Lager: die Häuser stiegen auf, dann kam der Hunger); ist
     // das Lager fast voll, fehlt keine Nahrung (die Betriebe ruhen dann nur, weil nichts mehr hineinpasst)
@@ -2151,7 +2229,7 @@ function assess(g: Game, p: Player, c: City) {
   }
   for (const [gd, need] of want) {
     if (need <= 0.05) continue;
-    const have = (c.out[gd] ?? 0) + (kol[gd] ?? 0);
+    const have = kommt(gd);
     // Grundbedarf zu knapp, dazu kaum Vorrat: keine weiteren Aufstiege
     const u = use[gd] ?? 0;
     // (KI2c) knapp auch, wenn der Vorrat die Lücke keine 10 Minuten mehr füllt (vorher erst unter 2 Minuten Verbrauch)
@@ -2165,7 +2243,8 @@ function assess(g: Game, p: Player, c: City) {
   // (KI2c) Für weitere Nahrungsbetriebe ist auf der Heimatinsel kein Platz mehr (placeFood) und die Betriebe liefern zu
   // wenig: Nahrung zählt dann als Mangelware – die KI holt sie von einer Kolonie (Fischer, Jäger, Brot) mit der Handelsroute
   const essen = (use.nahrung ?? 0) + c.room * PER_HEAD - (c.out.nahrung ?? 0) - (kol.nahrung ?? 0);
-  if (g.time - (b.platz?.nahrung ?? -1e9) < 600 && essen > 0.5) mangel.nahrung = essen;
+  // (KI4) nicht, wenn das Lager fast voll ist und nicht sinkt (die Schätzung ist vorsichtig, das Lager nicht)
+  if (g.time - (b.platz?.nahrung ?? -1e9) < 600 && essen > 0.5 && (c.lager.nahrung < c.cap * 0.8 || tr.d < -0.5)) mangel.nahrung = essen;
   b.mangel = mangel;
   b.knapp = knapp;
   // (KI2b) hungern schon Häuser, steigt keines mehr auf (Aufsteiger essen mehr) – erst muss die Nahrung reichen
@@ -2597,7 +2676,12 @@ export function trotzSparen(g: Game, p: Player, type: BuildingId): boolean {
   if (bv.vorrang && bv.sparZweck === 'kirche' && streng(g, p)) {
     if (type === 'kirche' || type === 'badehaus') return true;
     const l = g.lagerOf(p.id, bv.island), cap = g.capOf(p.id, bv.island);
-    if (out === 'nahrung' || out === 'schweine' || out === 'getreide' || out === 'mehl') return hungerHeimat(g, p) || (l?.nahrung ?? 0) < cap * 0.25;
+    if (out === 'nahrung' || out === 'schweine' || out === 'getreide' || out === 'mehl') {
+      // (KI4) … oder der Vorrat sinkt und ist in 12 Minuten aufgebraucht (vorher baute die KI erst bei fast leerem Lager – bis die
+      // Betriebe standen, hungerten 48 Häuser, die Steuern brachen ein, und die Stadt kam eine halbe Stunde nicht mehr hoch)
+      const n = l?.nahrung ?? 0;
+      return hungerHeimat(g, p) || n < cap * 0.25 || n + (bv.essenTrend?.d ?? 0) * 12 < 0;
+    }
     if (out === 'holz') return (l?.holz ?? 0) < 10;
     return false;
   }
@@ -2985,7 +3069,8 @@ function buildColony(g: Game, p: Player, b: Brain, k: Building) {
     // Grundbedarf der Siedler – vorher war die Liste einer Kolonie oft schon mit Gewürzen und Kakao voll, und der Heimat
     // fehlten dauerhaft 15 bis 24 t Stoffe je Minute)
     const grund = gd === 'nahrung' || gd === 'stoff' || gd === 'alkohol';
-    if ((goods.length >= (grund ? 6 : 4)) || goods.includes(gd) || Object.values(b.kol).some((l) => l.includes(gd))) continue;
+    if ((goods.length >= (grund ? 6 : 4)) || goods.includes(gd)
+      || Object.entries(b.kol).some(([i, l]) => l.includes(gd) && !(grund && g.time - (b.kolVoll?.[i + ':' + gd] ?? -1e9) < 900))) continue;
     const homeOk = makesWell(g, p, gd, b.island, false) && g.time - (b.platz?.[gd] ?? -1e9) >= 600;
     // (KI2d) Grundbedarf vorn: Das Routenschiff lädt der Reihe nach, bis seine Laderäume voll sind
     if (!homeOk && canMake(g, p, gd, k.island, false)) { if (grund) goods.unshift(gd); else goods.push(gd); }
@@ -3010,6 +3095,7 @@ function buildColony(g: Game, p: Player, b: Brain, k: Building) {
     if (coreRoads(g, p, c)) return;
   }
   if (p.money > 0 && relink(g, p, c)) return;
+  if (nutzlos(g, p, c)) return;
   tradeOrders(g, p, c, false);
   ensureRoute(g, p, b);
   if (p.money < 0) return;
@@ -3037,7 +3123,15 @@ function buildColony(g: Game, p: Player, b: Brain, k: Building) {
     c.mode = ((gd === 'stoff' || gd === 'alkohol' || aufstieg) && p.money > 600) || (gd === 'nahrung' && p.money > 350) ? 'noetig' : 'wachsen';
     if (growChain(g, p, c, gd)) { b.mangel![gd] = Math.max(0, lack - 3); return; }
     // kein Platz mehr für den Betrieb: Gebiet mit einem Marktplatz erweitern
-    if ((c.n.markt ?? 0) < 2 && p.money > 2000 && place(g, p, c, 'markt', true)) return;
+    // (KI4) für Nahrung, Stoffe und Alkohol schon ab 800 Talern (vorher 2 000 – so viel hatte sie fast nie) und bis zur Marktgrenze
+    // der Insel, höchstens alle 4 Minuten: Sonst blieb die Kolonie bei zwei, drei Farmen, und der Heimat fehlten die Stoffe
+    const grund = gd === 'nahrung' || gd === 'stoff' || gd === 'alkohol';
+    if ((c.n.markt ?? 0) < (grund ? marktGrenze(g, k.island) : 2) && p.money > (grund ? 800 : 2000) && g.time >= (b.wait?.[`gruende${k.island}`] ?? 0) && place(g, p, c, 'markt', true)) {
+      (b.wait ??= {})[`gruende${k.island}`] = g.time + 240;
+      return;
+    }
+    // (KI4) auch damit kein Platz: Eine andere Kolonie darf dieselbe Ware liefern
+    if (grund) (b.kolVoll ??= {})[k.island + ':' + gd] = g.time;
   }
 }
 
