@@ -294,6 +294,17 @@ def _nacharbeit(p, name, F_, m, ex):
             best[q], aus[q] = d[q], w[i[q]]
         if best.max() > 1e-3 and not ex:
             print('Maske: größter Abstand', best.max())
+        for n, f in getattr(m, 'NORMALEN', {}).items():  # Haarwände leuchten wie die Haut darunter, sonst steht eine dunkle Linie auf dem Rücken
+            if n in F_:
+                q = cKDTree(F_[n][0]).query(P)[0] < 1e-4
+                a = j['accessors'][pr['attributes']['NORMAL']]
+                N = np.frombuffer(st[a['bufferView']], np.float32, a['count'] * 3, a.get('byteOffset', 0)).reshape(-1, 3).copy()
+                w = f(P[q] / CM)
+                w = w / np.linalg.norm(w, axis=1)[:, None]
+                N[q] = np.stack([w[:, 0], w[:, 2], -w[:, 1]], 1)
+                roh, o = bytearray(st[a['bufferView']]), a.get('byteOffset', 0)
+                roh[o:o + N.nbytes] = N.astype(np.float32).tobytes()
+                st[a['bufferView']] = bytes(roh)
         aus[best > 1e-3] = (0, 0, 0, 1)                  # eigenes Teil am Knochen (Geweih): bleibt, wie gebacken
         st.append(np.round(np.clip(aus, 0, 1) * 255).astype(np.uint8).tobytes())
         j['bufferViews'].append(dict(buffer=0, target=34962))

@@ -6,7 +6,7 @@ t = _sys.modules[__name__]
 OHR_OFFEN = (0.30, -0.90, 0.10)
 KIEFER = ((0, 6.0, -7.5), (0, 32.0, -9.8))
 ACHSE = dict(hals=(-0.70, 0.70), hals2=(-0.55, 0.83))
-WEICH = dict(ruecken=13.0, brust=12.0, hals=10.0, hals2=9.0, kopf=6.0, kopf_u=(-6.0, 2.5))
+WEICH = dict(ruecken=13.0, brust=12.0, hals=10.0, hals2=9.0, kopf=6.0, kopf_u=(-6.0, 2.5), kopf_tief=(-30.0, -18.0))
 BEIN_V = dict(seite=(2.5, 8.5), stark=(0.80, 0.85), weit=(15.0, 13.0), grenze=((-34.5, 70.0), (0.0, -1.0), 7.0), dick=13.0, gelenk=(5.0, 3.6, 2.6))
 BEIN_H = dict(seite=(1.2, 8.0), stark=(0.92,), weit=(27.0,), grenze=((41.0, 77.0), (0.30, -0.95), 9.0), dick=16.0, gelenk=(7.0, 4.6, 2.6))
 HUF_LANG = 9.0
@@ -32,7 +32,7 @@ def kiefer_gewicht(q):
 
 NAH = dict(grob=0.45, rumpf=930, auge=(4, 4), ohr=(6, 8), ecken=7, stuecke=7, mitte=1.0)
 FERN = dict(grob=0.7, rumpf=260, ohr=(3, 6), ecken=4, stuecke=3, mitte=2.0, nur_v=[0, 1, 4, 6, 8, 10], nur_h=[0, 1, 4, 6, 8, 9, 11], ruhe=0)
-BACKEN = dict(haut_leicht=(['haut_fein', 'kopf_fein', 'huf_fein', 'ohr_l'], 1.0), auge_leicht=(['auge_l'], 0.4), schwanz_leicht=(['schwanz_fein'], 0.8), geweih_leicht=(['geweih_fein'], 0.7))
+BACKEN = dict(haut_leicht=(['haut_fein', 'kopf_fein', 'huf_fein', 'ohr_l'], 1.0), auge_leicht=(['auge_l'], 0.4), schwanz_leicht=(['schwanz_fein'], 0.8), geweih_leicht=(['geweih_fein'], 0.7), klaue_leicht=(['huf_fein'], 1.2))
 HAAR = ()
 FERN_STATT = {}
 
@@ -56,12 +56,16 @@ def geweih_leicht(nah=True):
         if not nah and i == 2:
             continue
         n = (10 if i == 0 else 4) if nah else (5 if i == 0 else 2)
-        s = np.linspace(0.07 if i == 0 else 0, 1, n)
+        s = np.linspace(0, 1, n)
+        if i == 0:                                       # Rosenstock steckt im Schädel, darüber der Kranz der Rose
+            s = np.array([0, 0.03, 0.05, 0.08, 0.22, 0.38, 0.54, 0.70, 0.86, 1.0] if nah else [0, 0.05, 0.35, 0.68, 1.0])
         if nah and i:
             s = np.array([0, 0.36, 0.72, 1.0])
         C = f.kurve(L, 101)[np.round(s * 100).astype(int)]
         q = np.interp(s, np.linspace(0, 1, len(r)), r) * (1.12 if nah else 1.3)
         q[-1] = q[-1] if i == 0 else 0.12
+        if i == 0:
+            q[1 if not nah else slice(1, 3)] *= 1.28
         aus.append(_rohr(f'geweih{i}', C, q, (5 if i == 0 else 4) if nah else 3, 1.25))
     o = szene.verbinden(aus, 'geweih_leicht')
     for a in list(o.data.attributes):
@@ -74,6 +78,7 @@ def bauen(L, nah=True, sag=print):
     aus = [haut_leicht(t, L)]
     if nah:
         aus.append(spiegeln(massstab(augapfel(t), 2.2)))
+        aus.append(afterklauen(t, 2.15))
     q = np.array([0, 0.3, 0.6, 0.85, 1.0]) if nah else np.array([0, 0.5, 1.0])
     aus.append(_rohr('schwanz_leicht', schwanz_mitte(q), schwanz_dick(q) * 1.05, 6 if nah else 4, 1.0))
     aus.append(geweih_leicht(nah))
@@ -87,6 +92,8 @@ def gewichte(arm, O):
     for n in ('auge_leicht', 'geweih_leicht'):
         if n in O:
             skelett.starr(O[n], arm, 'kopf')
+    if 'klaue_leicht' in O:
+        gewichte_afterklauen(t, O['klaue_leicht'], arm)
     N = skelett.namen(arm)
     o = O['schwanz_leicht']
     P = szene.punkte(o) / CM
@@ -98,7 +105,7 @@ def gewichte(arm, O):
 
 _alle = ['stehen', 'aesen', 'gehen', 'fliehen', 'fallen']
 AUSGABEN = [dict(id='hirsch', extra=(('geweih_leicht', 'kopf'),), angaben=dict(teile=dict(geweih=_alle), hoehe=round(218 * CM, 3))), dict(id='hirschkuh', ohne=('geweih_leicht',))]
-VARIANTEN = [dict(name='rotbraun', fell='#ffffff', lang='#ffffff', haeufig=0.6), dict(name='graubraun', fell='#bdbab4', lang='#bdbab4', haeufig=0.4)]
+VARIANTEN = [dict(name='rotbraun', fell='#fff0e0', lang='#fff0e0', haeufig=0.6), dict(name='graubraun', fell='#dcdad4', lang='#dcdad4', haeufig=0.4)]
 ANGABEN = dict(hoehe=round(165 * CM, 3), besitzerfarbe=False, grenze_dreiecke=4000, massstab=0.5, varianten=VARIANTEN, farbkanaele='tier')
 
 

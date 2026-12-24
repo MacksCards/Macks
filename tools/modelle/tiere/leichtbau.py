@@ -620,6 +620,12 @@ def _strecke(Y, a, b):
     return np.linalg.norm(Y - a - t[:, None] * (b - a), axis=1), t
 
 
+def _am_kopf(t, q, P):
+    """So weit gehört ein Punkt zum Kopf; „kopf_tief“ hält Kehle und Brust darunter beim Hals."""
+    w = weich(q[:, 1], *t.WEICH['kopf_u']) * (P[:, 1] < t.K.o[1] + 25)
+    return w * weich(q[:, 2], *t.WEICH['kopf_tief']) if 'kopf_tief' in t.WEICH else w
+
+
 def gewichte_punkte(t, P, namen, beine=True):
     """Gewichte für Punkte P (cm) nach dem Bau des Tiers: Wirbelsäule in weichen Übergängen, Schulter und Schenkel
     ziehen die Haut mit, unterhalb gehört alles zum Bein."""
@@ -639,7 +645,7 @@ def gewichte_punkte(t, P, namen, beine=True):
         v = t.WEICH.get(kette[i] + '_ab', 0.0)
         an.append(weich(s, v - b, v + b))
     q = t.K.lokal(P)
-    an[5] = weich(q[:, 1], *t.WEICH['kopf_u']) * (P[:, 1] < t.K.o[1] + 25)
+    an[5] = _am_kopf(t, q, P)
     for i in range(4, 0, -1):
         an[i] = np.maximum(an[i], an[i + 1])
     for i, k in enumerate(kette):
@@ -730,7 +736,7 @@ def gewichte_haut(t, ob, arm, glatt=3):
         m = np.linalg.norm((P[:, 1:] - np.array(c[1:])) / np.array(r), axis=1)
         for s, z in ((1, 'l'), (-1, 'r')):
             G = skelett.umlegen(G, arm, ['ruecken', 'huefte', 'brust'], f'flanke_{z}', 0.85 * weich(m, 1, 0.15) * weich(P[:, 0] * s, 1, c[0] * 0.6))
-    kopf = weich(q[:, 1], *t.WEICH['kopf_u']) * (P[:, 1] < t.K.o[1] + 25)
+    kopf = _am_kopf(t, q, P)
     G = skelett.umlegen(G, arm, ['kopf'], 'kiefer', t.kiefer_gewicht(q) * kopf)
     R = t.ohr_punkte(9, 16)
     for s, z in ((1, 'l'), (-1, 'r')):

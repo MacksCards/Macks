@@ -2,7 +2,7 @@
 from hirsch import *
 from malen import *
 
-ROT, DUNKELROT, GRAU, HELL = F('#a8744a'), F('#7a4c2e'), F('#857361'), F('#cdb491')
+ROT, DUNKELROT, GRAU, HELL = F('#93694a'), F('#694730'), F('#857361'), F('#cdb491')
 DUNKEL, CREME = F('#4a3527'), F('#dcc39a')
 
 
@@ -14,12 +14,12 @@ def _malen(o):
     y, z = P[:, 1], P[:, 2]
     FA = wuchs(P, K, 68, 14)
     st = strich(FA, 0.75)
-    kopf = weich(u, -3, 3) * (y < -64)
-    hals = weich(y, -38, -50) * weich(u, 2, -4)
+    kopf = weich(u, -3, 3) * weich(w + 0.25 * u, -22, -13) * (y < -60)
+    hals = weich(y, -38, -50) * (1 - kopf)
     # Halsfell länger und zottiger
     h = 0.06 * st + 0.09 * sk.rauschen(P, (0.07, 0.13, 0.07), 2, 4)
     zot = sk.rauschen(FA, (0.55, 0.55, 0.075), 3, 21)
-    h += 0.42 * zot * hals * weich(y - 0.35 * (z - 100), -44, -56) + 0.10 * zot * hals
+    h += 0.24 * zot * hals * weich(y - 0.35 * (z - 100), -44, -56) + 0.10 * zot * hals
     r = np.hypot(u - AUGE[1], w - AUGE[2])
     h += 0.03 * np.sin(r * 4.6) * weich(r, 4.4, 3.4) * weich(r, 2.2, 2.7) * (x > 4)
     sk.verschieben(o, h * CM)
@@ -38,7 +38,7 @@ def _malen(o):
     A = misch(A, 0.65 * weich(x + 0.6 * sk.rauschen(P, 0.3, 2, 9), 3.2, 0.8) * weich(z, 108, 116) * weich(y, 52, 44), DUNKEL)
     A = misch(A, 0.50 * hals * (0.55 + 0.45 * np.clip(-zot * 1.6, 0, 1)), DUNKEL)
     A = misch(A, 0.22 * hals * np.clip(zot * 1.8, 0, 1), HELL)
-    A = misch(A, 0.35 * hals * weich(x, 4.0, 1.5) * weich(z, 125, 110), DUNKEL)
+    A = misch(A, 0.35 * hals * weich(x, 5.0, 1.5) * weich(z, 135, 112), DUNKEL)
     # Spiegel: heller Fleck rund um den Schwanz, dunkel gesäumt
     d = np.hypot((x) / 9.5, (z - 103) / 12.5) + 0.05 * sk.rauschen(P, 0.4, 2, 33)
     hinten = weich(y, 45, 50)

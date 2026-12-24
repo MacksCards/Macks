@@ -6,7 +6,7 @@ t = _sys.modules[__name__]
 OHR_OFFEN = (-0.30, 0.10, -0.95)
 KIEFER = ((0, 9.0, -11.0), (0, 32.0, -15.2))
 ACHSE = dict(hals=(-1.0, 0.05), hals2=(-0.98, 0.1))
-WEICH = dict(ruecken=11.0, brust=10.0, hals=8.0, hals2=7.0, kopf=6.0, kopf_u=(-8.0, 3.0))
+WEICH = dict(ruecken=11.0, brust=10.0, hals=8.0, hals2=7.0, kopf=6.0, kopf_u=(-8.0, 3.0), kopf_tief=(-32.0, -20.0))
 BEIN_V = dict(seite=(3.0, 9.0), stark=(0.75, 0.80), weit=(13.0, 11.0), grenze=((-30.0, 34.0), (0.0, -1.0), 5.0), dick=11.0, gelenk=(3.6, 3.0, 2.2))
 BEIN_H = dict(seite=(1.5, 8.0), stark=(0.90,), weit=(22.0,), grenze=((36.0, 41.0), (0.35, -0.94), 6.0), dick=14.0, gelenk=(4.6, 3.4, 2.2))
 HUF_LANG = 8.0
@@ -36,6 +36,7 @@ FERN = dict(grob=0.7, rumpf=330, ohr=(3, 6), ecken=5, stuecke=3, mitte=2.2, nur_
 BACKEN = dict(haut_leicht=(['haut_fein', 'kopf_fein', 'huf_fein', 'ohr_l'], 1.1), auge_leicht=(['auge_l'], 0.4), kamm_leicht=(['kamm_fein'], 1.6), schwanz_leicht=(['schwanz_fein'], 0.8), klaue_leicht=(['huf_fein'], 1.2))
 OHNE_SCHATTEN = ('kamm_fein',)
 HAAR = ('kamm_leicht',)
+NORMALEN = dict(kamm_leicht=lambda P: np.stack([0.3 * np.sign(P[:, 0]), 0 * P[:, 0], 1 + 0 * P[:, 0]], 1))
 FERN_STATT = {}
 
 
