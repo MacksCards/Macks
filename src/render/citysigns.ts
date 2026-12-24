@@ -42,6 +42,8 @@ export function buildingSign(b: Building, eventIcon = ''): Sign | null {
     case 'keinWald': return { icon: '🌲', level: 3 };
     case 'keinWasser': return { icon: '🌊', level: 3 };
     case 'erschoepft': return { icon: d.deposit ? '⛏️' : HARVEST_ICON[d.harvest?.res ?? 'baum'], level: 3 };
+    // (L4) Felder angelegt, aber noch nichts reif: nur ein Hinweis (gleich nach dem Bau oder mit zu wenig Feldern)
+    case 'reift': return b.active < 0.1 ? { icon: '🌱', level: 1 } : null;
     // Lager des Betriebs voll: er wartet auf den Marktkarren – arbeitet also nur eingeschränkt
     case 'lagerVoll': return { icon: '📦', level: 2 };
     case 'wohnen':

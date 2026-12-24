@@ -8,6 +8,7 @@ import './build.css';
 import { BUILDINGS, BuildingId, CATEGORIES, Category, Cost, TIERS } from '../data';
 import { Building, HUMAN, UNDO_SECONDS, turnOf, turnable } from '../game';
 import { T } from '../world';
+import { FELD_PREIS, abrissFelder, feldBedarf, feldErtrag, hatFelder, weideVerlust } from '../felder';
 import { clampSpan, everBuilt, fieldPlan, markBuilt } from '../bedienung';
 import { sound } from '../audio';
 import { placeClear } from '../render/trees';
@@ -24,6 +25,8 @@ export type Mode =
   | { kind: 'field' }
   /** Rahmen: Soldaten (oder Schiffe) zwischen zwei Ecken wählen; back = vorige Auswahl (für ✕) */
   | { kind: 'frame'; back?: { units: number[]; ships: number[] } }
+  /** (L4) Feld-Werkzeug: Felder dieses Betriebs antippen (anlegen/entfernen) */
+  | { kind: 'felder'; id: number }
   /** Patrouille: Ziel für diese Schiffe tippen */
   | { kind: 'patrol'; ships: number[] };
 
@@ -53,6 +56,10 @@ function loadTurns(): Partial<Record<BuildingId, number>> {
 const COL = {
   ok: 0x66ff66, poor: 0xffb347, bad: 0xff5555, road: 0xe8d27a, have: 0xb9a77a, corner: 0xfff27a,
   dem: 0xff3b30, demEmpty: 0xff9a8a, kept: 0xffd34d, frame: 0xffe066,
+  /** (L4) künftiges Feld, eigenes Feld, Platz für ein Feld, Feld geht verloren */
+  feld: 0xffc93c, feldDa: 0xd9a441, feldFrei: 0x9fd67a, feldWeg: 0xff8a3c,
+  /** (L4) Feld, für das das Geld fehlt */
+  feldArm: 0xaab6c6,
 };
 
 type CellState = 'ok' | 'poor' | 'bad' | 'have';
@@ -108,7 +115,70 @@ export class BuildTool {
   /** Drehung der gerade gezeigten Vorschau (genau so wird mit ✓ gebaut) */
   private shownTurn = 0;
 
+  /** (L4) zuletzt gerechnete Felder-Vorschau (nur neu, wenn sich Platz, Karte oder Geld geändert haben) */
+  private planKey = '';
+  private planCells: number[] = [];
+
   constructor(private ui: UI) {}
+
+  // ---------- Felder der Farmen und Plantagen (L4) ----------
+
+  /** Die Felder, die der Betrieb an der Vorschau-Stelle anlegen würde – alle, auch die gerade nicht bezahlbaren und auch dort,
+   *  wo gerade nicht gebaut werden darf: Der Boden ist deshalb nicht schlechter (fremdes Land: was sein Besitzer dort fände) */
+  private plan(type: BuildingId, x: number, y: number): number[] {
+    const g = this.ui.g, key = `${type}|${x}|${y}|${g.buildVersion}|${g.seed}`;
+    if (key !== this.planKey) { this.planKey = key; this.planCells = g.fertility(type, x, y) > 0 ? g.feldPlan(type, x, y, Math.max(HUMAN, g.own[g.idx(x, y)])).filter((k) => g.seen[k]) : []; }
+    return this.planCells;
+  }
+
+  /** so viele der platz möglichen Felder sind nach dem Gebäudepreis bezahlbar. Reicht das Geld nicht einmal für das Gebäude,
+   *  wird nichts gebaut: Dann zählen alle (die Vorschau zeigt, was der Platz hergibt und was es kosten würde) */
+  private feldGeld(type: BuildingId, platz: number): number {
+    const rest = this.ui.g.players[HUMAN].money - (BUILDINGS[type].cost.taler ?? 0);
+    return rest < 0 ? platz : Math.min(platz, Math.floor(rest / FELD_PREIS));
+  }
+
+  /** Bauvorschau: künftige Felder golden (grau = dafür reicht das Geld nicht), überbaute Felder orange */
+  private showPlan() {
+    const ui = this.ui, g = ui.g, m = ui.mode;
+    if (m.kind !== 'build') return;
+    const cells: [number, number][] = [], cols: number[] = [];
+    const add = (k: number, c: number) => { cells.push([k % g.size, Math.floor(k / g.size)]); cols.push(c); };
+    if (m.has) {
+      const s = BUILDINGS[m.type].size;
+      for (let j = 0; j < s; j++) for (let i = 0; i < s; i++) if (g.felderUnter(m.gx + i, m.gy + j)) add(g.idx(m.gx + i, m.gy + j), COL.feldWeg);
+      if (hatFelder(m.type)) { const ks = this.plan(m.type, m.gx, m.gy), n = this.feldGeld(m.type, ks.length); ks.forEach((k, i) => add(k, i < n ? COL.feld : COL.feldArm)); }
+    }
+    ui.view.setFieldPreview(cells, cols, COL.feldWeg);
+  }
+
+  /** Feld-Werkzeug: eigene Felder golden, Platz für neue hellgrün, ohne Geld grau (nur solange welche fehlen) */
+  private showFelder() {
+    const ui = this.ui, g = ui.g, m = ui.mode;
+    if (m.kind !== 'felder') return;
+    const b = g.byId.get(m.id);
+    if (!b) return;
+    const cells: [number, number][] = [], cols: number[] = [];
+    for (const k of g.workTiles(b.type, b.x, b.y)) {
+      const x = k % g.size, y = Math.floor(k / g.size), c = g.canFeld(b, x, y);
+      const eigen = g.feldVon[k] === b.id;
+      if (eigen || c.ok || c.reason === 'Zu wenig Taler') { cells.push([x, y]); cols.push(eigen ? COL.feldDa : c.ok ? COL.feldFrei : COL.feldArm); }
+    }
+    ui.view.setFieldPreview(cells, cols);
+    const d = BUILDINGS[b.type];
+    ui.view.showRadius(d.work ?? 0, b.x + d.size / 2, b.y + d.size / 2, COL.feld);
+  }
+
+  /** Tipp mit dem Feld-Werkzeug: Feld anlegen (5 Taler) oder entfernen */
+  private feldTap(t: [number, number]) {
+    const ui = this.ui, g = ui.g, m = ui.mode;
+    const b = m.kind === 'felder' ? g.byId.get(m.id) : undefined;
+    if (!b) return;
+    const r = g.feldTippen(b, t[0], t[1]);
+    if (r.ok) sound.play(r.art === 'neu' ? 'weg' : 'klick'); else ui.toast(r.reason ?? 'Geht nicht', 'bad');
+    this.showFelder();
+    this.updateHint();
+  }
 
   /** Drehung, mit der die Vorschau gerade gezeigt (und mit ✓ gebaut) wird */
   turnShown(type: BuildingId): number {
@@ -192,6 +262,7 @@ export class BuildTool {
     // ⟳ nur beim Bauen drehbarer Gebäude (Kontor, Werften, Fischer schauen immer zum Wasser)
     $('#hintTurn').classList.toggle('hidden', !(m.kind === 'build' && turnable(m.type)));
     if (m.kind === 'build') v.preloadModel(m.type);
+    if (m.kind === 'felder') this.showFelder(); else v.showRadius(0);
     this.updateHint();
   }
 
@@ -201,6 +272,8 @@ export class BuildTool {
     // Wege-Werkzeug mit angefangenem Plan: erst nur den Plan verwerfen (neuer Start), beim zweiten Mal beenden
     if (m.kind === 'road' && this.roadStart) { this.setMode({ kind: 'road', type: m.type }); sound.play('klick'); return; }
     this.setMode({ kind: 'none' });
+    // Feld-Werkzeug: zurück zum Betrieb
+    if (m.kind === 'felder') { const b = this.ui.g.byId.get(m.id); if (b) this.ui.select(b); }
     if (m.kind === 'patrol') this.ui.selectShipsById(m.ships);
     if (m.kind === 'frame' && m.back) {
       const ids = new Set(m.back.units);
@@ -215,6 +288,11 @@ export class BuildTool {
     if (this.openCat) this.refreshCards();
     const k = this.ui.mode.kind;
     if (k === 'field' && this.cornerB) this.previewArea();
+    if (k === 'build') this.showPlan();
+    if (this.ui.mode.kind === 'felder') {
+      if (!this.ui.g.byId.has(this.ui.mode.id)) { this.setMode({ kind: 'none' }); return; } // Betrieb abgebrannt oder zerstört
+      this.showFelder();
+    }
     if (k !== 'none') this.updateHint();
   }
 
@@ -232,21 +310,36 @@ export class BuildTool {
       const d = BUILDINGS[m.type];
       const chk = m.has ? g.canPlace(m.type, m.gx, m.gy) : g.canAfford(d.cost);
       let msg = !m.has ? 'Tippe auf die Insel, wo es stehen soll.' : chk.ok ? `Nochmal auf dieselbe Stelle tippen oder ✓ zum Bauen.${turnable(m.type) ? ' ⟳ dreht.' : ''}` : `⚠️ ${chk.reason}`;
-      let scale = '';
-      if (m.has && d.harvest) {
+      let scale = '', felder = '';
+      const weg = m.has && chk.ok ? g.felderUnter(m.gx, m.gy, d.size) : 0;
+      if (weg) msg = `⚠️ ${weg} ${weg === 1 ? 'Ackerfeld geht' : 'Ackerfelder gehen'} verloren (orange). ` + msg;
+      // Steht hier etwas im Weg (belegt, Wasser, Berg …), zählt nur dieser Grund; Ratschläge zum Boden gibt es, wo Geld, Material oder
+      // ein Marktplatz weiterhelfen. Unentdecktes Land verrät nichts über seinen Boden.
+      const rat = chk.ok || /^(Zu wenig|Außerhalb deines Gebiets)/.test(chk.reason ?? '');
+      if (m.has && d.harvest && chk.reason !== 'Noch unentdeckt') {
         // Ergiebigkeit: wie viel wächst hier nach, geteilt mit gleichartigen Betrieben in der Nähe
-        const eff = g.siteEfficiency(m.type, m.gx, m.gy);
+        let eff = g.siteEfficiency(m.type, m.gx, m.gy);
+        if (hatFelder(m.type)) {
+          // (L4) „Ackerland“ ist, was der Platz hergibt; fehlt nur Geld für Felder, sagt das ein eigener Satz
+          const need = feldBedarf(m.type), platz = this.plan(m.type, m.gx, m.gy).length, n = this.feldGeld(m.type, platz), frucht = g.fertility(m.type, m.gx, m.gy);
+          eff = feldErtrag(m.type, platz) * frucht;
+          felder = n ? ` <span class="cost">+ ${n} ${n === 1 ? 'Feld' : 'Felder'} · ${n * FELD_PREIS} Taler</span>` : '';
+          if (rat && n < platz) msg = `⚠️ Das Geld reicht ${n ? `nur für ${n} von ${platz} Feldern (grau = fehlt): erst einmal ${Math.round(feldErtrag(m.type, n) * frucht * 100)} % Ertrag` : 'für kein Feld (grau = fehlt): erst einmal kein Ertrag'}. ` + (chk.ok ? '✓ baut trotzdem.' : msg);
+          else if (rat && platz < need && eff >= 0.2) msg = `Hier ist nur Platz für ${platz} von ${need} Feldern. ` + msg;
+          const w = weideVerlust(g, this.plan(m.type, m.gx, m.gy).slice(0, n));
+          if (rat && w) msg = `⚠️ Die Felder nehmen Weide weg: ${BUILDINGS[w.b.type].name} nur noch ${Math.round(w.nach * 100)} % statt ${Math.round(w.vor * 100)} %. ` + msg;
+        }
         const pct = Math.round(eff * 100);
         const col = eff < 0.4 ? '#e2553f' : eff < 0.75 ? '#e8b93a' : '#7cc95a';
         const what = { baum: 'Wald', fisch: 'Fischgründe', wild: 'Wild', weide: 'Weideland', feld: 'Ackerland' }[d.harvest.res];
         const fert = g.fertility(m.type, m.gx, m.gy);
         if (d.pflanze && fert > 0 && fert < 1) msg = `🌱 Insel nur zu ${Math.round(fert * 100)} % fruchtbar dafür. ` + msg;
-        const shared = g.buildings.some((o) => o.type === m.type && Math.hypot(g.center(o)[0] - m.gx, g.center(o)[1] - m.gy) < (d.work ?? 4) * 2);
-        if (eff < 0.2 && !(d.pflanze && fert <= 0)) msg = `⚠️ Hier gibt es kaum ${what} – such dir einen besseren Platz. ` + msg;
+        const shared = !hatFelder(m.type) && g.buildings.some((o) => o.type === m.type && Math.hypot(g.center(o)[0] - m.gx, g.center(o)[1] - m.gy) < (d.work ?? 4) * 2);
+        if (rat && eff < 0.2 && !(d.pflanze && fert <= 0)) msg = m.type === 'holzfaeller' ? '⚠️ Hier steht kaum Wald. Er pflanzt Bäume, aber das dauert. ' + msg : `⚠️ Hier gibt es kaum ${what} – such dir einen besseren Platz. ` + msg;
         scale = `<div class="effbar"><i style="width:${pct}%;background:${col}"></i><span>${what}: ${pct} %${shared ? ' · geteilt mit Nachbarn' : ''}</span></div>`;
       }
       if (!m.has && d.prod) msg += ' Danach mit einem Weg verbinden!';
-      this.setHint(`<b>${d.icon} ${d.name}</b> <span class="cost">${costText(d.cost)}</span>${scale}<small>${msg}</small>`);
+      this.setHint(`<b>${d.icon} ${d.name}</b> <span class="cost">${costText(d.cost)}</span>${felder}${scale}<small>${msg}</small>`);
       okOn = m.has && chk.ok;
     } else if (m.kind === 'road') {
       // Wege-Hinweis: eine Zeile
@@ -270,6 +363,7 @@ export class BuildTool {
       const mids = rh.shownMids > 0, crowded = rh.crowded;
       this.hintState = `${mids}|${crowded}`;
       const lack = ok && !build ? why() : null;
+      const lost = build ? this.roadCells.reduce((n, [x, y]) => n + g.felderUnter(x, y), 0) : 0; // (L4)
       const linked = ok && isRoad && (this.roadNoWay || !build) && !(lack && /^Zu wenig/.test(lack)) ? this.alreadyLinked() : null;
       const msg = !this.roadStart ? `Tippe aufs Startfeld.${m.type === 'steinweg' ? ' Feldwege werden gepflastert.' : ''}`
         : !ok ? 'Tippe jetzt aufs Ziel.'
@@ -278,6 +372,7 @@ export class BuildTool {
         : this.roadNoWay ? (!this.roadTarget || !this.endOk(this.roadTarget) ? 'Hier kann der Weg nicht enden – anderes Ziel tippen.'
           : crowded ? 'Kein Durchgang – näher heranzoomen und Kreis ziehen.'
           : mids ? 'Kein Durchgang – weißen Kreis ziehen führt drumherum.' : 'Kein Durchgang – tippe ein anderes Ziel.')
+        : build && lost ? `⚠️ ${lost} ${lost === 1 ? 'Ackerfeld geht' : 'Ackerfelder gehen'} verloren (orange).`
         : build ? (this.roadPartial ? '✓ baut bis vors Hindernis – oder anderes Ziel.'
           : crowded ? '✓ baut · zum Biegen näher heranzoomen.'
           : this.roadVias.length ? '✓ baut · Kreise ziehen biegt, goldenen antippen = Knick weg.'
@@ -297,7 +392,7 @@ export class BuildTool {
       else {
         const r = g.demolishArea(this.cornerA[0], this.cornerA[1], this.cornerB[0], this.cornerB[1], true);
         const any = r.buildings + r.roads > 0;
-        const what = any ? `${r.buildings} Gebäude, ${r.roads} ${r.roads === 1 ? 'Weg' : 'Wege'}` : 'Nichts Eigenes im Bereich';
+        const what = any ? `${r.buildings} Gebäude${r.felder ? ` (mit ${r.felder} ${r.felder === 1 ? 'Ackerfeld' : 'Ackerfeldern'})` : ''}, ${r.roads} ${r.roads === 1 ? 'Weg' : 'Wege'}` : 'Nichts Eigenes im Bereich';
         // Rückerstattung immer nennen – auch wenn es nichts gibt (Wege geben kein Material zurück)
         const back = Object.keys(r.refund).length ? ` – Rückerstattung ${costText(r.refund)}` : ` – keine Rückerstattung${r.buildings ? '' : ' (Wege geben nichts zurück)'}`;
         this.setHint(`<b>💥 ${what}</b>${any ? `<span class="cost">${back}</span>` : ''}<small>${r.kept ? 'Das Kontor bleibt stehen. ' : ''}${any ? '✓ reißt ab (mit Rückfrage) – oder neue zweite Ecke tippen.' : 'Neue zweite Ecke tippen.'}</small>`);
@@ -314,6 +409,8 @@ export class BuildTool {
         const notes: string[] = [];
         if (f.bad) notes.push('rot = belegt, dort nichts');
         if (f.poor) notes.push('orange = zu wenig Material');
+        const lost = [...f.houses.filter((h) => h.s === 'ok').map((h) => g.felderUnter(h.x, h.y, 2)), ...f.roads.filter((r) => r.s === 'ok').map((r) => g.felderUnter(r.x, r.y))].reduce((a, c) => a + c, 0);
+        if (lost) notes.push(`${lost} ${lost === 1 ? 'Ackerfeld geht' : 'Ackerfelder gehen'} verloren`);
         this.setHint(`<b>🏘️ ${parts.join(' · ')}</b> <span class="cost">${f.nHouse + f.nRoad ? costText(f.cost) : ''}</span><small>${f.nHouse + f.nRoad ? '✓ baut alles Grüne' : 'Hier passt nichts hin'}${notes.length ? ` (${notes.join(', ')})` : ''} – oder neue zweite Ecke tippen.</small>`);
         okOn = f.nHouse + f.nRoad > 0;
       }
@@ -326,6 +423,12 @@ export class BuildTool {
         const what = sel.units.length ? `${n} ${n === 1 ? 'Soldat' : 'Soldaten'}` : sel.ships.length ? `${n} ${n === 1 ? 'Schiff' : 'Schiffe'}` : 'Niemand im Rahmen';
         this.setHint(`<b>⬚ ${what}</b><small>${n ? '✓ wählt sie aus – oder neue zweite Ecke tippen.' : 'Neue zweite Ecke tippen.'}</small>`);
         okOn = n > 0;
+      }
+    } else if (m.kind === 'felder') {
+      const b = g.byId.get(m.id);
+      if (b) {
+        const need = feldBedarf(b.type), n = b.felder?.length ?? 0;
+        this.setHint(`<b>🌾 ${n} von ${need} Feldern</b> <span class="cost">${FELD_PREIS} Taler je Feld</span><small>${n >= need ? 'Alle Felder sind da. ' : g.players[HUMAN].money < FELD_PREIS ? '⚠️ Zu wenig Taler für ein neues Feld (grau). ' : 'Tippe auf helles Gras: neues Feld. '}Tippe auf ein Feld: es verschwindet.</small>`);
       }
     } else if (m.kind === 'patrol') {
       this.setHint(`<b>🔁 Patrouille</b><small>Tippe aufs Meer: ${m.ships.length > 1 ? 'die Schiffe fahren' : 'das Schiff fährt'} zwischen hier und dort hin und her und greift Feinde an.</small>`);
@@ -341,6 +444,10 @@ export class BuildTool {
     if (m.kind === 'road') t = this.roadEndSet ? '🎯 Ziel ändern' : this.roadStart ? '📍 Start neu' : '';
     else if (m.kind === 'demolish') t = m.area ? (this.cornerA ? '↺ Neu' : '👆 Einzeln') : '⬚ Bereich';
     else if (m.kind === 'field' || m.kind === 'frame') t = this.cornerA ? '↺ Neu' : '';
+    else if (m.kind === 'felder') {
+      const o = this.ui.g.byId.get(m.id), r = o ? this.ui.g.felderErgaenzen(o, true) : null;
+      t = r?.n ? `Fehlende ergänzen: +${r.n} · ${r.taler} Taler` : '';
+    }
     if (b.textContent !== t) b.textContent = t;
     b.classList.toggle('hidden', !t);
   }
@@ -361,6 +468,14 @@ export class BuildTool {
       if (m.area && this.cornerA) { this.cornerA = this.cornerB = null; this.previewArea(); }
       else { this.setMode({ kind: 'demolish', area: !m.area }); return; }
     } else if (m.kind === 'field' || m.kind === 'frame') { this.cornerA = this.cornerB = null; this.previewArea(); }
+    else if (m.kind === 'felder') {
+      this.flushPendingTap();
+      const b = ui.g.byId.get(m.id), r = b ? ui.g.felderErgaenzen(b) : null;
+      if (r?.n) { sound.play('weg'); ui.toast(`🌾 ${r.n} ${r.n === 1 ? 'Feld' : 'Felder'} angelegt – sie reifen jetzt`, 'info'); }
+      this.showFelder();
+      this.updateHint();
+      return;
+    }
     sound.play('klick');
     this.updateHint();
   }
@@ -494,6 +609,7 @@ export class BuildTool {
       this.shownAt = performance.now();
       this.shownTurn = this.turnShown(m.type);
       ui.view.setGhost(m.type, gx, gy, ui.g.canPlace(m.type, gx, gy).ok, this.shownTurn);
+      this.showPlan();
       this.updateHint();
       return;
     }
@@ -502,6 +618,12 @@ export class BuildTool {
       // kurz warten: ein Doppeltipp (Zoom) reißt nichts ab; das Feld gilt, das gerade getippt wurde
       const t = this.ui.view.pick(x, y, true);
       if (t) this.later(() => this.demolishAt(t));
+      return;
+    }
+    if (m.kind === 'felder') {
+      // wie beim Abreißen kurz warten: ein Doppeltipp (Zoom) ändert nichts
+      const t = ui.view.pick(x, y, false);
+      if (t) this.later(() => this.feldTap(t));
       return;
     }
     if (m.kind === 'patrol') { ui.units.patrolTap(m.ships, x, y); return; }
@@ -609,7 +731,7 @@ export class BuildTool {
         return;
       }
       // Gebäude nur nach Rückfrage abreißen (Wege sofort)
-      ui.ask(`${d.icon} ${d.name} abreißen?`, 'Du bekommst die Hälfte des Baumaterials zurück.', '💥 Abreißen', () => {
+      ui.ask(`${d.icon} ${d.name} abreißen?`, `Du bekommst die Hälfte des Baumaterials zurück.${abrissFelder(b.felder?.length ?? 0)}`, '💥 Abreißen', () => {
         g.removeBuilding(b);
         ui.toast('Abgerissen', 'info');
       });
@@ -638,10 +760,13 @@ export class BuildTool {
     const b = g.buildingAt(m.gx, m.gy);
     const d = BUILDINGS[m.type];
     if (b) this.offerUndo(`${d.icon} ${d.name} gebaut`, [b], []);
+    // (L4) was gleich fehlt, ehrlich sagen
+    if (b && hatFelder(m.type) && (b.felder?.length ?? 0) < feldBedarf(m.type)) ui.toast(`🌾 ${b.felder?.length ?? 0} von ${feldBedarf(m.type)} Feldern angelegt – später mit „🌾 Felder“ ergänzen`, 'info');
     if (m.type === 'kontor') { this.setMode({ kind: 'none' }); return; }
     // Vorschau bleibt aktiv für das nächste Gebäude
     m.has = false;
     ui.view.setGhost(null);
+    ui.view.setRoadPreview([], []);
     this.updateHint();
     if (!g.canAfford(d.cost).ok) {
       ui.toast(`${g.canAfford(d.cost).reason} für ein weiteres`, 'info');
@@ -676,7 +801,7 @@ export class BuildTool {
     const r = g.demolishArea(a[0], a[1], b[0], b[1], true);
     if (!r.buildings && !r.roads) return;
     const back = Object.keys(r.refund).length ? ` Du bekommst ${costText(r.refund)} zurück.` : ` Zurück gibt es nichts${r.buildings ? '' : ' (Wege geben kein Material zurück)'}.`;
-    ui.ask(`💥 ${r.buildings} Gebäude und ${r.roads} ${r.roads === 1 ? 'Weg' : 'Wege'} abreißen?`, `Alles im roten Bereich wird abgerissen.${back}${r.kept ? ' Das Kontor bleibt stehen.' : ''}`, '💥 Abreißen', () => {
+    ui.ask(`💥 ${r.buildings} Gebäude und ${r.roads} ${r.roads === 1 ? 'Weg' : 'Wege'} abreißen?`, `Alles im roten Bereich wird abgerissen.${back}${abrissFelder(r.felder)}${r.kept ? ' Das Kontor bleibt stehen.' : ''}`, '💥 Abreißen', () => {
       const res = g.demolishArea(a[0], a[1], b[0], b[1]);
       ui.toast(`💥 ${res.buildings} Gebäude und ${res.roads} ${res.roads === 1 ? 'Weg' : 'Wege'} abgerissen`, 'info');
       if (ui.mode.kind === 'demolish') { this.cornerA = this.cornerB = null; this.previewArea(); this.updateHint(); }
@@ -1042,7 +1167,10 @@ export class BuildTool {
     const ok = this.roadCells.map(([x, y]) => (type === 'weg' || type === 'steinweg')
       ? g.canRoad(x, y, HUMAN, type).ok || g.roads[g.idx(x, y)] === (type === 'steinweg' ? 2 : 1)
       : g.canPlace(type, x, y).ok);
-    ui.view.setRoadPreview(this.roadCells, ok);
+    // (L4) Wegstück über ein Feld: orange, denn das Feld verschwindet (sonst Farben wie immer)
+    const last = this.roadCells.length - 1;
+    const cols = this.roadCells.map(([x, y], i) => ok[i] && g.felderUnter(x, y) ? COL.feldWeg : i === 0 || i === last ? (ok[i] ? 0xfff27a : 0xffa0a0) : ok[i] ? COL.ok : COL.bad);
+    ui.view.setRoadPreview(this.roadCells, ok, cols);
     this.makeHandles();
   }
 

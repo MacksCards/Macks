@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { Game } from '../game';
 import { T, landAbstand } from '../world';
+import { FELD_GLSL, feldUni } from './feldbild';
 
 export const LAND_Y = 0.3;
 const RES = 2; // Gitterpunkte pro Kachel
@@ -96,6 +97,7 @@ vec3 tBump(vec3 pos, vec3 nrm, vec2 dH) {
   vec3 grad = sign(det) * (dH.x * r1 + dH.y * r2);
   return normalize(abs(det) * nrm - grad);
 }
+${FELD_GLSL}
 // ---- Pflaster ----
 // Kopfsteinpflaster wie in alten Städten: Reihen QUER zur Fahrtrichtung, jede Reihe gegen die vorige versetzt,
 // Steine unterschiedlich lang, leicht gerundet, grau/beige/bräunlich, schmale dunkle Fugen. Das Muster steht
@@ -293,6 +295,8 @@ vec3 terrainColor(vec3 p, vec4 w) {
     tH += (strata * 0.03 + hi * 0.02) * w.w;
   }
   c /= max(sum, 0.001);
+  // ---- Felder und Weiden (L4, siehe feldbild.ts) ----
+  feldBoden(q, w.x, lo, mid, hi, hi2, fein, cd, pxq, c, tH);
   // ---- Wege ----
   vec2 rd = texture2D(uRoad, q / uRN).rg;
   float rr = min(1.0, rd.r + rd.g);
@@ -435,6 +439,8 @@ export class Terrain {
     this.mat.onBeforeCompile = (sh) => {
       sh.uniforms.uRoad = this.roadUni.uRoad;
       sh.uniforms.uRN = this.roadUni.uRN;
+      sh.uniforms.uFeld = feldUni.uFeld;
+      sh.uniforms.uFN = feldUni.uFN;
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', `#include <common>
 attribute vec4 splat;
@@ -462,7 +468,7 @@ if (vFog < 0.999) {
   gl_FragColor.rgb = mix(mist, gl_FragColor.rgb, smoothstep(0.0, 1.0, vFog));
 }`);
     };
-    this.mat.customProgramCacheKey = () => 'terrain-welt-v6';
+    this.mat.customProgramCacheKey = () => 'terrain-welt-v7';
 
     // Gelände in Blöcken zu 32 × 32 Feldern; Blöcke mit nur tiefem Meer entfallen
     const nc = (this.nc = Math.ceil(N / CT));

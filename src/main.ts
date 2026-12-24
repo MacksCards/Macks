@@ -2,6 +2,7 @@ import './style.css';
 import { Game, newSeed } from './game';
 import { View } from './render/scene';
 import { UI } from './ui';
+import { FelderEbene } from './render/felder';
 import { sound } from './audio';
 import { T } from './world';
 import { DebugOverlay, QualityMode } from './render/quality';
@@ -38,6 +39,7 @@ async function boot() {
   // Game.save() (z. B. „Speichern“ in Tests) schreibt in den laufenden Auto-Platz
   Game.saveHook = (g) => { void saves.autosave(g); return true; };
   const view = new View(canvas, game);
+  view.addLayer(new FelderEbene()); // (L4) Felder und Weiden
   const ui = new UI(game, view, (g) => {
     // neues oder geladenes Spiel: der bisherige Stand bleibt im anderen Auto-Platz erhalten
     if (g !== game) saves.wechsel();

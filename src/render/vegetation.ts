@@ -8,9 +8,11 @@
 // Ändert sich etwas (Roden, Bauen, Entdecken), wird nur der betroffene Block neu aufgebaut.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { BUILDINGS } from '../data';
 import { Game } from '../game';
 import { T } from '../world';
 import { LAND_Y, Terrain } from './terrain';
+import { feldUni } from './feldbild';
 import { laubbaum, nadelbaum, palme, treeMaterials, placeClear, Lod } from './trees';
 
 export const windTime = { value: 0 };
@@ -73,9 +75,13 @@ function windMaterial(opts: THREE.MeshStandardMaterialParameters, strength: numb
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uWind = windTime;
     sh.uniforms.uClearBox = placeClear.uClearBox;
+    sh.uniforms.uFeld = feldUni.uFeld;
+    sh.uniforms.uFN = feldUni.uFN;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
 uniform float uWind;
+uniform sampler2D uFeld;
+uniform float uFN;
 uniform vec4 uClearBox;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 {
@@ -90,6 +96,10 @@ uniform vec4 uClearBox;`)
   // Bau-Vorschau: Grasbüschel auf der Grundfläche ausblenden (dort liegt der farbige Rahmen)
   float inBox = step(uClearBox.x, ip.x) * step(ip.x, uClearBox.z) * step(uClearBox.y, ip.z) * step(ip.z, uClearBox.w);
   transformed *= 1.0 - inBox;
+  // (L4) kein Büschel auf dem Ackerrand; auf abgegraster Weide kurz gefressen
+  vec4 fb = texture2D(uFeld, ip.xz / uFN);
+  transformed *= 1.0 - step(0.34, fb.r);
+  transformed.y *= 1.0 - 0.72 * smoothstep(0.3, 0.95, fb.a);
 }`);
   };
   m.customProgramCacheKey = () => key;
@@ -133,9 +143,32 @@ interface FarBlock {
 }
 
 /** Größe je nach Reife: Setzling → ausgewachsener Baum */
-const growth = (m: number) => (m < 0.04 ? 0.14 : 0.22 + 0.78 * Math.pow(m, 0.8));
+const growth = (m: number) => 0.14 + 0.86 * Math.pow(m, 0.75);
 
 const TMP = { m: new THREE.Matrix4(), q: new THREE.Quaternion(), v: new THREE.Vector3(), s: new THREE.Vector3(), up: new THREE.Vector3(0, 1, 0), c: new THREE.Color() };
+
+/**
+ * (L4) Pflanzstelle eines Setzlings: kleiner Erdhügel, schräger Pfahl und Bastschlaufe – so erkennt man auch von Weitem,
+ * wo der Holzfäller nachgepflanzt hat, solange das Bäumchen noch klein ist.
+ */
+function pflanzstab(): THREE.BufferGeometry {
+  const teile: THREE.BufferGeometry[] = [];
+  const teil = (g: THREE.BufferGeometry, c: number, dunkelUnten = 1) => {
+    const C = new THREE.Color(c), G = g.index ? g.toNonIndexed() : g; G.deleteAttribute('uv'); G.computeBoundingBox();
+    const y0 = G.boundingBox!.min.y, y1 = G.boundingBox!.max.y;
+    teile.push(paint(G, (_x, y) => { const t = dunkelUnten + (1 - dunkelUnten) * ((y - y0) / Math.max(1e-4, y1 - y0)); return [C.r * t, C.g * t, C.b * t]; }));
+  };
+  const erde = new THREE.SphereGeometry(0.105, 18, 6, 0, Math.PI * 2, 0, Math.PI / 2);
+  { const p = erde.attributes.position; for (let i = 0; i < p.count; i++) { const f = 1 + 0.07 * Math.sin(Math.atan2(p.getZ(i), p.getX(i)) * 3 + 1); p.setXYZ(i, p.getX(i) * f, p.getY(i) * 0.3 * f, p.getZ(i) * f); } erde.computeVertexNormals(); }
+  teil(erde, 0x8a6c4c, 0.8);
+  const stab = new THREE.CylinderGeometry(0.011, 0.014, 0.46, 7); stab.translate(0, 0.2, 0); stab.rotateZ(-0.16); stab.translate(0.05, 0, 0.01);
+  teil(stab, 0xa5835a, 0.6);
+  const band = new THREE.TorusGeometry(0.032, 0.006, 5, 12); band.rotateX(Math.PI / 2 - 0.2); band.translate(0.045, 0.24, 0.005);
+  teil(band, 0xcdb27e);
+  return mergeGeometries(teile)!;
+}
+/** so viele Pflanzstäbe höchstens, bis zu dieser Reife stehen sie */
+const STAB_MAX = 700, STAB_BIS = 0.32;
 
 export class Vegetation {
   group = new THREE.Group();
@@ -147,6 +180,7 @@ export class Vegetation {
   /** sparsame Qualität: auch nah nur die mittlere Detailstufe */
   private sparsam = false;
   private grassMat = windMaterial({ side: THREE.DoubleSide }, 3.5, 'gras-wind');
+  private staebe = new THREE.InstancedMesh(pflanzstab(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }), STAB_MAX);
   /** Bäume je Feld (für Wachsen/Fällen) */
   slots = new Map<number, TreeSlot[]>();
   private blocks = new Map<number, Block>();
@@ -173,7 +207,31 @@ export class Vegetation {
       for (let by = Math.floor(isl.y0 / B); by <= Math.floor(isl.y1 / B); by++)
         for (let bx = Math.floor(isl.x0 / B); bx <= Math.floor(isl.x1 / B); bx++) this.block(bx, by).dirty = true;
     }
+    this.staebe.count = 0; this.staebe.castShadow = this.staebe.receiveShadow = true; this.staebe.frustumCulled = false;
+    this.group.add(this.staebe);
     this.flush();
+  }
+
+  /** (L4) Pflanzstäbe an den jungen Bäumchen rings um die Holzfäller neu setzen (wilder Jungwuchs bekommt keine) */
+  private stecken() {
+    const S = this.staebe, g = this.g, da = new Set<number>();
+    let n = 0;
+    for (const b of g.buildings) {
+      if (BUILDINGS[b.type].harvest?.res !== 'baum' || !g.seen[g.idx(b.x, b.y)]) continue;
+      for (const k of g.workTiles(b.type, b.x, b.y)) {
+        const list = this.slots.get(k);
+        if (!list || list[0].m >= STAB_BIS || da.has(k)) continue;
+        da.add(k);
+        for (const t of list) {
+          if (n >= STAB_MAX) break;
+          TMP.m.compose(TMP.v.set(t.x, t.y + 0.02, t.z), TMP.q.setFromAxisAngle(TMP.up, t.rot), TMP.s.set(1, 1, 1));
+          S.setMatrixAt(n++, TMP.m);
+        }
+      }
+    }
+    if (!n && !S.count) return;
+    S.count = n;
+    S.instanceMatrix.clearUpdateRanges(); S.instanceMatrix.addUpdateRange(0, n * 16); S.instanceMatrix.needsUpdate = true;
   }
 
   private block(bx: number, by: number): Block {
@@ -241,6 +299,7 @@ export class Vegetation {
     let n = 0;
     for (const b of this.blocks.values()) if (b.dirty) { this.buildBlock(b); n++; }
     for (const f of this.far.values()) if (f.dirty) this.buildFar(f);
+    if (n) this.stecken();
     this.rebuilt = n;
     return n;
   }
@@ -286,7 +345,7 @@ export class Vegetation {
       if (g.islandOf[i] < 0 || !g.seen[i]) continue;
       const t = g.tiles[i];
       if (t === T.Wasser || t === T.Berg) continue;
-      const free = !g.occ[i] && !g.roads[i];
+      const free = !g.occ[i] && !g.roads[i] && !g.feldVon[i]; // (L4) kein Gras und kein Baum auf Feldern
       let a = Math.sin(i * 12.9898 + g.seed) * 43758.5453;
       const rnd = () => { a = Math.sin(a) * 43758.5453; return a - Math.floor(a); };
       const sued = g.islands[g.islandOf[i]]?.klima === 'sued';
@@ -429,6 +488,7 @@ export class Vegetation {
   update(cam: THREE.Vector3, tx: number, tz: number, dist: number) {
     const L = VEG_LOD;
     const dy = cam.y - LAND_Y;
+    this.staebe.visible = this.staebe.count > 0 && dist < 40;
     const near3 = (cx: number, cz: number, h: number) => Math.hypot(Math.max(0, Math.abs(cam.x - cx) - h), dy, Math.max(0, Math.abs(cam.z - cz) - h));
     // weiter entfernt als die Bildmitte: Abstand zählt stärker (dort sind Bäume klein und verdecken sich)
     const effOf = (d: number) => (d <= dist ? dist : dist + (d - dist) * FAR_K);
@@ -487,6 +547,7 @@ export class Vegetation {
         }
       }
     }
+    if (dirty.size) this.stecken();
     for (const d of dirty) {
       d.instanceMatrix.clearUpdateRanges();
       d.instanceMatrix.addUpdateRange(0, d.count * 16);

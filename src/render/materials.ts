@@ -33,11 +33,12 @@ float patternShade(float pat, vec3 p) {
     return mix(0.62, 1.0, a) * mix(0.8, 1.0, b) * (0.82 + 0.18 * fract(row)) * (0.9 + 0.18 * hsh(vec2(floor(u), r)));
   }
   if (pat < 2.5) { // Stroh
-    float row = p.y * 7.0;
+    // Lagen mit ungleichmäßiger Kante (sonst sehen flache Dächer gestreift aus)
+    float row = p.y * 9.0 + 0.10 * sin(s * 5.0) + 0.30 * hsh(vec2(floor(s * 38.0), 5.0));
     float st = hsh(vec2(floor(s * 55.0), floor(row)));
     float a = gap(row, 0.25);
     gH = a * (0.75 + 0.25 * st);
-    return (0.8 + 0.28 * st) * mix(0.7, 1.0, a) * (0.85 + 0.15 * fract(row));
+    return (0.82 + 0.26 * st) * mix(0.84, 1.0, a) * (0.9 + 0.1 * fract(row));
   }
   if (pat < 3.5) { // Holzbretter (waagerecht)
     float row = p.y * 11.0;
@@ -158,7 +159,7 @@ if (vPat > 10.5 && vPat < 11.5) { roughnessFactor = 0.12; diffuseColor.rgb *= 0.
   if (fade > 0.0) normal = reliefNormal(-vViewPosition, normal, relief * 0.014 * fade, faceDirection);
 }`);
   };
-  mat.customProgramCacheKey = () => 'neue-ufer-pattern-v3';
+  mat.customProgramCacheKey = () => 'neue-ufer-pattern-v4';
 }
 
 export function buildingMaterial(opts: THREE.MeshStandardMaterialParameters = {}): THREE.MeshStandardMaterial {
