@@ -13,6 +13,7 @@ import { T } from '../world';
 import { Builder, M } from './kit';
 import { buildingMaterial } from './materials';
 import { sound } from '../audio';
+import { FussSchatten } from './fussschatten';
 import { ensureCapacity, flushInstances } from './instances';
 
 function fishGeo() {
@@ -235,7 +236,7 @@ function place(mesh: THREE.InstancedMesh, i: number, x: number, y: number, z: nu
 
 export class LifeLayer {
   group = new THREE.Group();
-  private mat = buildingMaterial();
+  private mat = buildingMaterial({ shadowSide: THREE.FrontSide }); // (L4) Schatten setzt direkt am Fuß an
   private fish: THREE.InstancedMesh;
   private animals: Record<'sheep' | 'pigs' | 'deer', Animal>;
   private animalList: Animal[];
@@ -253,6 +254,8 @@ export class LifeLayer {
   private gulls: THREE.InstancedMesh;
   private wingsR: THREE.InstancedMesh;
   private wingsL: THREE.InstancedMesh;
+  /** (L4) weiche Flecken unter Tieren und Arbeitern */
+  private fuss = new FussSchatten(1000);
   private nr = 0;
   /** Helligkeit der Kräuselringe je nach Kameraabstand (1 = nah, 0 = von Weitem ausgeblendet) */
   private ringFade = 1;
@@ -293,7 +296,8 @@ export class LifeLayer {
     this.gulls = mk(gullBodyGeo(), 8, false);
     this.wingsR = mk(gullWingGeo(1), 8, false);
     this.wingsL = mk(gullWingGeo(-1), 8, false);
-    this.plain = [this.fish, this.shades, this.patches, this.rings, this.drops, this.gulls, this.wingsR, this.wingsL, this.boats, this.workers.nichts, this.workers.stamm, this.workers.wild, this.workerLegs];
+    this.group.add(this.fuss.mesh);
+    this.plain = [this.fuss.mesh, this.fish, this.shades, this.patches, this.rings, this.drops, this.gulls, this.wingsR, this.wingsL, this.boats, this.workers.nichts, this.workers.stamm, this.workers.wild, this.workerLegs];
     this.rebuild();
   }
 
@@ -420,6 +424,8 @@ export class LifeLayer {
     const i = A.n++;
     TMP.base.compose(TMP.v.set(x, Math.max(this.height(x, z), 0.05), z), TMP.q.setFromAxisAngle(TMP.up, head), TMP.s.set(scale, scale, scale));
     A.body.setMatrixAt(i, TMP.base);
+    const hp = A.def.hips[1]; // Standfläche der vier Beine
+    this.fuss.setze(x, Math.max(this.height(x, z), 0.05), z, head, (Math.abs(hp[0]) + 0.05) * scale * 1.5, (Math.abs(hp[2]) + 0.06) * scale * 1.45);
     const nod = w.moving ? Math.sin(t * 9 + seed) * 0.08 : Math.sin(t * 1.3 + seed) * 0.05;
     placePart(A.head, i, A.def.neck[0], A.def.neck[1], A.def.neck[2], w.graze * A.def.graze + nod);
     // Kreuzgang: diagonale Beinpaare schwingen gemeinsam
@@ -440,6 +446,7 @@ export class LifeLayer {
       return;
     }
     for (const A of this.animalList) A.n = 0;
+    this.fuss.beginne();
     this.updateShoals(t, cam, R);
 
     // Hirsche am Waldrand, so viele wie Wild da ist: laufen auf freiem Boden hin und her, bleiben stehen und äsen
@@ -525,6 +532,7 @@ export class LifeLayer {
           const wx = x - Math.sin(heading) * chop, wz = z - Math.cos(heading) * chop;
           const wy = Math.max(this.height(wx, wz), 0.05);
           place(mesh, wi, wx, wy, wz, heading, 1.6);
+          this.fuss.setze(wx, wy, wz, heading, 0.15, 0.13);
           // Beine: schwingen auf dem Hin- und Rückweg, stehen beim Arbeiten
           const walking = p < 0.3 || p > 0.8;
           const sw = walking ? Math.sin(t * 12 + b.id) * 0.6 : 0;
@@ -539,6 +547,7 @@ export class LifeLayer {
     flushInstances(this.boats, nb);
     flushInstances(W.nichts, wN); flushInstances(W.stamm, wS); flushInstances(W.wild, wW);
     flushInstances(this.workerLegs, nl);
+    this.fuss.fertig();
     for (const A of this.animalList) { flushInstances(A.body, A.n); flushInstances(A.head, A.n); flushInstances(A.legs, A.n * 4); }
   }
 

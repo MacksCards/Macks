@@ -20,7 +20,7 @@ Akt 2 und 3 werden **erst nach Akt 1** gebaut. Vorher gibt es dafür ein eigenes
 | Feuer, Pest, Diebe, Dürre, Schatzfund (Feuerwehr, Arzt, Galgen) | ✅ drin |
 | Mauern, Türme, Burgen, vier Soldatenarten, Schiffe mit Kanonen, Belagerung, Eroberung, Piraten, Diplomatie | ✅ drin, Feinheiten offen (Piratennest, Bestechen, Tribut: M2) |
 | Händlerschiff, Aufträge, Handelsrouten | ✅ drin |
-| Sichtbare Felder und Weiden, nachgepflanzter Wald (L4) | 🟡 Regeln und Bedienung fertig, schöne Pflanzen fehlen |
+| Sichtbare Felder und Weiden, nachgepflanzter Wald (L4) | ✅ fertig; Arbeiter auf den Feldern kommen mit den Figuren (G3b) |
 | Ureinwohner mit Dörfern und Tauschhandel (S4) | ❌ fehlt |
 | Punkte, Spielziele, Rangliste, richtiges Ende (S5) | ❌ fehlt |
 | Szenarien (F2) | ❌ fehlt |

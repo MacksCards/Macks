@@ -6,6 +6,7 @@ import type { UnitType } from '../data';
 import type { Game, Unit } from '../game';
 import { Builder, M, Paint } from './kit';
 import { buildingMaterial } from './materials';
+import { FussSchatten } from './fussschatten';
 import { flushInstances } from './instances';
 
 /** Maßstab: Figuren werden in „1 = Körpergröße“ gebaut */
@@ -301,9 +302,11 @@ export class UnitLayer {
   /** ausgewählte eigene Soldaten */
   selected = new Set<number>();
   private kinds = new Map<UnitType, { def: Kind; meshes: THREE.InstancedMesh[] }>();
-  private mat = buildingMaterial();
+  private mat = buildingMaterial({ shadowSide: THREE.FrontSide }); // (L4) Schatten setzt direkt am Fuß an
   private metalMat = buildingMaterial({ metalness: 0.55, roughness: 0.38 });
   private rings: THREE.InstancedMesh;
+  /** (L4) weiche Flecken unter den Füßen */
+  private fuss = new FussSchatten(1200);
   private track = new Map<number, Track>();
   private dying: Dying[] = [];
   private lastT = 0;
@@ -340,7 +343,7 @@ export class UnitLayer {
     this.rings.visible = false;
     this.rings.frustumCulled = false;
     this.rings.renderOrder = 3;
-    this.group.add(this.rings);
+    this.group.add(this.rings, this.fuss.mesh);
   }
 
   setGame(g: Game, height: (x: number, z: number) => number) {
@@ -391,6 +394,7 @@ export class UnitLayer {
     const counts = this.counts;
     counts.clear();
     let rings = 0;
+    this.fuss.beginne();
     const alive = this.alive;
     alive.clear();
     this.shown.length = 0;
@@ -417,6 +421,7 @@ export class UnitLayer {
       const gy = Math.max(0.02, this.height(ux, uy));
       const bob = Math.abs(Math.sin(tr.ph)) * 0.025 * tr.mv * (u.type === 'reiter' ? 2 : 1);
       tm.base.compose(tm.v.set(ux, gy + bob, uy), tm.q.setFromAxisAngle(tm.s.set(0, 1, 0), udir), tm.s.set(S, S, S));
+      if (u.type === 'reiter') this.fuss.setze(ux, gy, uy, udir, 0.17, 0.3); else this.fuss.setze(ux, gy, uy, udir, 0.15, 0.14);
       const atk = u.atk !== undefined ? g.time - u.atk : 99;
       const color = g.players[u.owner]?.color ?? 0xffffff;
       const parts = k.def.parts;
@@ -444,6 +449,7 @@ export class UnitLayer {
       for (let mi = 0; mi < k.meshes.length; mi++) flushInstances(k.meshes[mi], n);
     }
     flushInstances(this.rings, rings);
+    this.fuss.fertig();
     for (const id of this.track.keys()) if (!alive.has(id)) this.track.delete(id);
     for (const id of this.selected) if (!alive.has(id)) this.selected.delete(id);
     this.animateDying(dt);

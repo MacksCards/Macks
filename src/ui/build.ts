@@ -147,7 +147,7 @@ export class BuildTool {
       for (let j = 0; j < s; j++) for (let i = 0; i < s; i++) if (g.felderUnter(m.gx + i, m.gy + j)) add(g.idx(m.gx + i, m.gy + j), COL.feldWeg);
       if (hatFelder(m.type)) { const n = this.feldGeld(m.type); this.plan(m.type, m.gx, m.gy).forEach((k, i) => add(k, i < n ? COL.feld : COL.poor)); }
     }
-    ui.view.setRoadPreview(cells, cells.map(() => true), cols);
+    ui.view.setFieldPreview(cells, cols);
   }
 
   /** Feld-Werkzeug: eigene Felder golden, Platz für neue hellgrün (nur solange welche fehlen) */
@@ -162,7 +162,7 @@ export class BuildTool {
       const eigen = g.feldVon[k] === b.id;
       if (eigen || c.ok || c.reason === 'Zu wenig Taler') { cells.push([x, y]); cols.push(eigen ? COL.feldDa : c.ok ? COL.feldFrei : COL.poor); }
     }
-    ui.view.setRoadPreview(cells, cells.map(() => true), cols);
+    ui.view.setFieldPreview(cells, cols);
     const d = BUILDINGS[b.type];
     ui.view.showRadius(d.work ?? 0, b.x + d.size / 2, b.y + d.size / 2, COL.feld);
   }

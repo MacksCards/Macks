@@ -49,6 +49,8 @@ const spot = await page.evaluate(() => {
   }
   const rig = window.__view.rig; rig.tx = f[0] + 1.5; rig.tz = f[1] + 1.5; rig.dist = 20; window.__view.updateCamera();
   g.speed = 0;
+  // Schatzfund (1 % je Gebäude, 1000 Taler) herausrechnen: Zufall darf die Preisprüfung nicht stören
+  window.__schatz = 0; const ms = g.ev.message; g.ev.message = function (t, ...r) { if (/^💰 Schatz/u.test(t)) window.__schatz += 1000; return ms.call(this, t, ...r); };
   return { ok: r.ok, f };
 });
 console.log(JSON.stringify(spot));
@@ -68,7 +70,7 @@ const tap = async (x, y) => {
 };
 const shot = async (n) => { await page.waitForTimeout(700); await page.screenshot({ path: `${out}/${n}-${W}.png` }); };
 const hint = () => page.evaluate(() => document.querySelector('#hintText').innerText.replace(/\n/g, ' | '));
-const state = () => page.evaluate(([x, y]) => { const g = window.__game(), b = g.buildingAt(x, y); return { n: b?.felder?.length ?? -1, geld: Math.round(g.money), id: b?.id, felder: (b?.felder ?? []).map((k) => [k % g.size, Math.floor(k / g.size)]) }; }, spot.f);
+const state = () => page.evaluate(([x, y]) => { const g = window.__game(), b = g.buildingAt(x, y); return { n: b?.felder?.length ?? -1, geld: Math.round(g.money - window.__schatz), id: b?.id, felder: (b?.felder ?? []).map((k) => [k % g.size, Math.floor(k / g.size)]) }; }, spot.f);
 const [fx, fy] = spot.f;
 await page.evaluate(() => window.__ui.setMode({ kind: 'build', type: 'getreidefarm', gx: 0, gy: 0, has: false }));
 await tap(fx + 1, fy + 1);

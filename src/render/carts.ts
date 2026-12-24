@@ -24,7 +24,7 @@ export class CartLayer {
   private meshes = new Map<number, THREE.Mesh>();
   private geoEmpty = cartGeometry(false);
   private geoFull = cartGeometry(true);
-  private mat = buildingMaterial();
+  private mat = buildingMaterial({ shadowSide: THREE.FrontSide }); // (L4) Schatten setzt direkt am Fuß an
   private last = new Map<number, [number, number]>();
 
   constructor(private g: Game, private height: (x: number, z: number) => number) {}

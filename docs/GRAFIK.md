@@ -77,8 +77,15 @@ Beim Platzieren eines Gebäudes werden Bäume und Gras auf der Grundfläche nich
 
 **Ring des Arbeitsbereichs** (beim Bauen und beim angewählten Betrieb, samt der zarten Ergiebigkeits-Scheibe): folgt dem Gelände – jeder Punkt liegt auf der Bodenhöhe an seiner Stelle, am Berg also auf dem Hang, über dem Meer auf dem Wasser (vorher lag er flach auf Meereshöhe und schwebte am Berg über dem Hang bzw. verschwand im Hügel). Wo Bäume, Häuser oder ein Hügel davor stehen, scheint er **schwächer durch**: im Wald bleibt er sichtbar, und in der Stadt sieht man, dass er hinter den Häusern liegt (vorher wurde er über alles gemalt, auch über die Dächer). Die Form wird nur neu berechnet, wenn sich Mitte oder Größe ändern.
 
+## Felder, Weiden und Setzlinge (L4, Stand 24.12.2026)
+Alles selbst im Programm erzeugt, keine fremden Bilder.
+- **Boden** (`feldbild.ts`, `terrain.ts`): Acker und Weide werden in den Boden gemalt, ohne zusätzlichen Zeichenaufruf. Furchen, weicher Rand, folgt dem Gelände; Nachbarfelder gehen ineinander über. Weiden sind saftig oder abgegrast, je nach Gras. Aus der Ferne nimmt der Boden die Farbe der Pflanzen an.
+- **Pflanzen** (`feldpflanzen.ts`, `felder.ts`): Getreide, Wein, Zuckerrohr, Tabak, Gewürze, Kakao und Baumwolle, je in drei Genauigkeiten (nah, mittel, fern), alle gebündelt gezeichnet. Wachsen, Reifen, Stoppeln und Wind rechnet die Grafikkarte.
+- **Setzlinge** (`vegetation.ts`): wachsen stufenlos; im Arbeitsbereich eines Holzfällers steht ein Pflanzstab daneben.
+- **Bauvorschau** (`feldvorschau.ts`): künftige Felder liegen auf dem Gelände, mit Furchen und hellem Rand; hinter Bäumen und Häusern scheinen sie schwach durch.
+- **Schatten an den Füßen** (`fussschatten.ts`, `scene.ts`): Der Sonnenschatten dünner Beine verschwimmt und beginnt etwas neben den Füßen. Ein weicher dunkler Fleck direkt unter Figuren und Tieren schließt die Lücke. Karren haben keinen Fleck.
+
 ## Nächste Grafik-Schritte
 - Figuren und Tiere: Probe (Arbeiter, Soldat, Schaf) liegt in `public/models/figuren/`, noch nicht im Spiel – wartet auf die Freigabe des Nutzers. Danach die übrigen Menschen und Tiere, alle mit Skelett und Bewegungen.
 - Die 16 noch fehlenden Gebäude selbst modellieren (Liste in `docs/OFFEN.md`, G5c).
-- Schatten näher an die Füße (heute etwa 0,1 Felder daneben, `bias` in `src/render/scene.ts`).
 - Test auf dem iPhone des Nutzers (Grafikspeicher, Bildrate, Akku).

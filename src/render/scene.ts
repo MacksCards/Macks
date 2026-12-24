@@ -27,7 +27,8 @@ import { SignLayer, paintBerg, paintCluster, paintIsland, paintUnit, paintWarn }
 import { inselZeichen } from '../erkunden';
 import { BuildAnims } from './buildanim';
 import { GroundRing, PlaceHelp } from './placehelp';
-import type { RenderLayer } from './layers';
+import type { CameraSpot, RenderLayer } from './layers';
+import { FeldVorschau } from './feldvorschau';
 import { SelectionMarks } from './selmark';
 import { RoadHandles, Handle } from './roadhandles';
 import {
@@ -187,7 +188,9 @@ export class View {
   private dirty = true;
   private drawn = { tx: NaN, tz: NaN, dist: NaN, yaw: NaN, w: 0, h: 0, ship: null as number | null, units: -1 };
   private borderMat = borderMaterial();
-  private cam = { x: 0, z: 0, dist: 0 };
+  private cam: CameraSpot = { x: 0, z: 0, dist: 0 };
+  /** (L4) Vorschau künftiger Felder beim Bauen */
+  private feldVorschau = new FeldVorschau();
 
   constructor(canvas: HTMLCanvasElement, g: Game) {
     this.g = g;
@@ -204,8 +207,7 @@ export class View {
     sun.shadow.mapSize.set(2048, 2048);
     const sc = sun.shadow.camera;
     sc.left = -40; sc.right = 40; sc.top = 40; sc.bottom = -40; sc.near = 1; sc.far = 140;
-    sun.shadow.bias = -0.0008;
-    sun.shadow.normalBias = 0.02;
+    sun.shadow.bias = -0.0001; // normalBias: passend zur Schärfe in updateCamera
     this.scene.add(sun, sun.target);
     this.sun = sun;
     // reine Software-Grafik (Testumgebung ohne Grafikchip): Messen sinnlos, immer die schöne Stufe zeigen
@@ -233,7 +235,7 @@ export class View {
     };
     void this.lib.load();
 
-    this.scene.add(this.place.group);
+    this.scene.add(this.place.group, this.feldVorschau.group);
 
     // Ring des Arbeitsbereichs und Scheibe der Ergiebigkeit: folgen dem Gelände (placehelp.ts)
     this.scene.add(this.workRing.group);
@@ -415,7 +417,7 @@ export class View {
       await this.compileAll(token);
       for (const t of this.roadHandles.textures()) this.renderer.initTexture(t);
       // einmal wirklich zeichnen: bereitet auch die Schatten-Programme vor
-      if (token === this.prepToken) this.renderer.render(this.scene, this.camera);
+      if (token === this.prepToken) { for (const l of this.layers) l.warm?.(); this.renderer.render(this.scene, this.camera); }
     } catch (e) {
       console.warn('Vorbereiten der Grafik', e);
     } finally {
@@ -724,6 +726,7 @@ export class View {
 
   /** (U4) cols = eigene Farbe je Feld (Häuserfeld, Abrissbereich, Rahmen); sonst grün/rot mit hellem Start und Ziel */
   setRoadPreview(cells: [number, number][], ok: boolean[], cols?: readonly number[]) {
+    this.feldVorschau.zeige([], [], this.hAt);
     const m = new THREE.Matrix4();
     const c = new THREE.Color();
     let n = 0;
@@ -741,6 +744,12 @@ export class View {
     this.previewRoads.instanceMatrix.needsUpdate = true;
     if (this.previewRoads.instanceColor) this.previewRoads.instanceColor.needsUpdate = true;
     this.dirty = true;
+  }
+
+  /** (L4) künftige oder überbaute Felder zeigen: folgt dem Gelände, heller Rand um zusammenhängende Flächen */
+  setFieldPreview(cells: [number, number][], cols: readonly number[]) {
+    if (this.previewRoads.count) this.setRoadPreview([], []);
+    if (this.feldVorschau.zeige(cells, cols, this.hAt)) this.dirty = true;
   }
 
   /** Ziehpunkte auf dem geplanten Weg setzen (Felder; leer = keine); active = gerade gezogener Griff */
@@ -1380,6 +1389,9 @@ export class View {
     // gerundet, damit die Schattenkanten beim Verschieben nicht "wandern"
     const d = this.sunDir, sr = this.sunRight, su = this.sunUp;
     const texel = (2 * span) / Math.max(1, this.sun.shadow.mapSize.x);
+    // (L4) Schatten sitzen direkt an den Füßen: statt eines festen, großen Tiefen-Abstands (der den Schatten 0,1 Felder
+    // neben die Figur schob) rückt nur die Messstelle um gut einen Schattenpunkt von der Fläche ab – das reicht gegen Streifen
+    this.sun.shadow.normalBias = Math.min(0.07, texel * 1.1);
     const u = Math.round((r.tx * sr.x + r.tz * sr.z) / texel) * texel;
     const v = Math.round((r.tx * su.x + r.tz * su.z) / texel) * texel;
     const w = r.tx * d.x + r.tz * d.z; // Lage entlang der Lichtrichtung (beliebig)
@@ -1549,6 +1561,7 @@ export class View {
     this.carts.update(t);
     const cam = this.cam;
     cam.x = this.rig.tx; cam.z = this.rig.tz; cam.dist = this.rig.dist;
+    cam.kamera = this.camera; cam.sparsam = this.quality.mode === 'sparsam';
     // Tiere und Arbeiter laufen nach der Spieluhr (stehen in der Pause still)
     this.lifeT += gameDt;
     this.life.update(this.lifeT, cam);
