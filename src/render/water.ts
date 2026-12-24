@@ -285,6 +285,9 @@ const WATER_OUT = /* glsl */ `
 }
 `;
 
+/** Höhe der Wellen an einem Ort (dieselbe Rechnung wie unten beim Zeichnen) – danach schaukeln die Boote */
+export const wellenhoehe = (x: number, z: number, zeit: number) => Math.sin(x * 0.7 + zeit * 1.3) * 0.04 + Math.cos(z * 0.55 + zeit * 0.9) * 0.04 + Math.sin((x + z) * 1.6 + zeit * 2.1) * 0.015;
+
 /**
  * Wasserfläche samt Meeresboden. `uni` sind die gemeinsamen Werte (uTime wird von außen weitergezählt);
  * die Tiefenkarte landet in uni.uDepth, das Nebel-Datenbild (vom Aufrufer beschrieben) in uni.uSeen.

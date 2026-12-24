@@ -250,6 +250,17 @@ export class Sound {
           for (const m of [1, 1.47, 2.09, 2.76]) this.tone(f * m, 0.22 + Math.random() * 0.1, { vol: 0.05 * v / m, verb: 0.2 });
           this.burst(0.04, { type: 'highpass', freq: 4000, vol: 0.25 * v }); }
         break;
+      case 'armbrust': // Sehne schnalzt, Bolzen zischt davon
+        if (!this.throttle('armbrust', 120)) return;
+        this.tone(210, 0.09, { type: 'triangle', vol: 0.26 * v, slide: 0.55 });
+        this.burst(0.035, { freq: 1900, q: 2, vol: 0.24 * v });
+        this.burst(0.22, { type: 'bandpass', freq: 3200, slideTo: 1200, q: 1.2, vol: 0.07 * v, delay: 0.02 });
+        break;
+      case 'netz': // Fischernetz klatscht aufs Wasser
+        if (!this.throttle('netz', 250)) return;
+        this.burst(0.3, { type: 'bandpass', freq: 1500, slideTo: 500, q: 0.7, vol: 0.2 * v });
+        for (let i = 0; i < 4; i++) this.tone(420 + Math.random() * 420, 0.06, { vol: 0.035 * v, slide: 1.7, delay: 0.08 + i * 0.07 + Math.random() * 0.05 });
+        break;
       case 'versenkt': // Holz bricht, Wasser gurgelt
         this.burst(0.5, { type: 'lowpass', freq: 700, slideTo: 150, vol: 0.5 * v });
         for (let i = 0; i < 4; i++) this.tone(90 - i * 8, 0.4, { type: 'triangle', vol: 0.15 * v, slide: 0.7, delay: 0.1 + i * 0.18 });

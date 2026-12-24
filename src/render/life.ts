@@ -17,6 +17,7 @@ import { BERUFE, TIERE } from './figuren';
 import type { FigurenEbene } from './figuren';
 import { ArbeiterLeben, WeideLeben } from './figurenleben';
 import type { Umgebung } from './figurenleben';
+import { FischerLeben, JaegerLeben, WildLeben } from './jagdundfang';
 import { ensureCapacity, flushInstances } from './instances';
 
 function fishGeo() {
@@ -224,6 +225,14 @@ interface Shoal { x: number; z: number; ox: number; oy: number; k: number; fish:
 interface Herd { x: number; z: number; k: number; ph: number; spd: number; tracks: [number, number][][] }
 
 const TMP = { m: new THREE.Matrix4(), q: new THREE.Quaternion(), v: new THREE.Vector3(), s: new THREE.Vector3(), up: new THREE.Vector3(0, 1, 0), base: new THREE.Matrix4(), loc: new THREE.Matrix4(), rot: new THREE.Matrix4(), e: new THREE.Euler(), c: new THREE.Color() };
+/** Umriss des Fischerboots knapp unter dem Bootsrand (Maße des Modells) */
+function deckelGeo() {
+  const breite = [0.27, 0.33, 0.37, 0.4, 0.41, 0.42, 0.41, 0.37, 0.34, 0.27, 0.19, 0.1, 0.03], p: number[] = [], f: number[] = [];
+  breite.forEach((b, i) => { p.push(-b, 0.25, i * 0.2 - 1.2, b, 0.25, i * 0.2 - 1.2); if (i) { const k = i * 2; f.push(k - 2, k, k - 1, k - 1, k, k + 1); } });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setIndex(f);
+  return g;
+}
 /** Teil eines Tieres: Grundlage × (Gelenkpunkt × Drehung um die Querachse) */
 function placePart(mesh: THREE.InstancedMesh, i: number, px: number, py: number, pz: number, rx: number) {
   if (i >= mesh.instanceMatrix.count) return;
@@ -262,9 +271,14 @@ export class LifeLayer {
   private ringFade = 1;
   private nd = 0;
   private herds: Herd[] = [];
-  /** Figuren mit Skelett: Holzfäller (und später Jäger), Weidetiere */
+  /** Figuren mit Skelett: Holzfäller, Weidetiere, Wild, Jäger, Fischer */
   readonly leute?: ArbeiterLeben;
   readonly weide?: WeideLeben;
+  readonly wild?: WildLeben;
+  readonly jaeger?: JaegerLeben;
+  readonly fischer?: FischerLeben;
+  /** unsichtbare Deckel über den Booten: Sie verbergen das Wasser, das sonst im Boot zu sehen wäre */
+  private deckel?: THREE.InstancedMesh;
 
   constructor(private g: Game, private height: (x: number, z: number) => number, readonly figuren?: FigurenEbene) {
     // klein anfangen: der Platz wächst bei Bedarf (siehe MAXN)
@@ -305,14 +319,25 @@ export class LifeLayer {
       this.leute = new ArbeiterLeben(g, figuren);
       this.leute.hieb = (x, z) => sound.play('axt', { x, z });
       this.weide = new WeideLeben(g, figuren);
+      this.wild = new WildLeben(g, figuren);
+      this.jaeger = new JaegerLeben(g, figuren, this.wild);
+      this.jaeger.schuss = (x, z) => sound.play('armbrust', { x, z });
+      this.fischer = new FischerLeben(g, figuren);
+      this.fischer.netz = (x, z) => { sound.play('netz', { x, z }); this.platsch.push({ x, z, t: -1 }); };
+      const m = this.deckel = new THREE.InstancedMesh(deckelGeo(), new THREE.MeshBasicMaterial({ colorWrite: false, transparent: true, side: THREE.DoubleSide }), 16);
+      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.count = 0; m.visible = false; m.renderOrder = 0.5; // vor dem Wasser (1)
+      this.group.add(m);
     }
     this.rebuild();
   }
 
   /** Baumstämme und Haustüren (aus scene.ts), damit niemand durch einen Stamm oder eine Wand läuft */
-  setUmgebung(u: Umgebung) { if (this.leute) this.leute.umgebung = u; if (this.weide) this.weide.umgebung = u; }
+  setUmgebung(u: Umgebung) { for (const l of [this.leute, this.weide, this.wild, this.jaeger]) if (l) l.umgebung = u; }
+  /** Ringe auf dem Wasser, wo ein Netz eingetaucht ist */
+  private platsch: { x: number; z: number; t: number }[] = [];
 
-  setGame(g: Game, height: (x: number, z: number) => number) { this.g = g; this.height = height; this.leute?.setGame(g); this.weide?.setGame(g); this.waterCache.clear(); this.beats.clear(); this.trails.clear(); this.rebuild(); }
+
+  setGame(g: Game, height: (x: number, z: number) => number) { this.g = g; this.height = height; for (const l of [this.leute, this.weide, this.wild, this.jaeger, this.fischer]) l?.setGame(g); this.platsch.length = 0; this.waterCache.clear(); this.beats.clear(); this.trails.clear(); this.rebuild(); }
 
   /**
    * Schwärme und Wildherden neu verteilen (nach Entdeckungen oder Bauen). Ohne Rechteck die ganze Welt,
@@ -451,15 +476,19 @@ export class LifeLayer {
     if (cam.dist > 60) {
       // nichts zu zeigen: alle Gruppen aus (kein Hochladen, kein Zeichnen)
       for (const m of this.plain) if (m.visible) flushInstances(m, 0);
+      if (this.deckel) flushInstances(this.deckel, 0);
       for (const A of this.animalList) if (A.body.visible) { flushInstances(A.body, 0); flushInstances(A.head, 0); flushInstances(A.legs, 0); }
       return;
     }
     for (const A of this.animalList) A.n = 0;
     this.updateShoals(t, cam, R);
 
-    // Hirsche am Waldrand, so viele wie Wild da ist: laufen auf freiem Boden hin und her, bleiben stehen und äsen
+    this.leute?.beginn(); this.weide?.beginn(); this.wild?.beginn(); this.jaeger?.beginn(); this.fischer?.beginn();
+    // Rudel am Waldrand, so viele Tiere, wie Wild da ist: äsen, ziehen ein Stück weiter, fliehen vor Jägern und Soldaten
     for (const h of this.herds) {
-      if (g.wild[h.k] < 0.5 || Math.abs(h.x - cx0) >= R || Math.abs(h.z - cz0) >= R) continue;
+      if (Math.abs(h.x - cx0) >= R || Math.abs(h.z - cz0) >= R) continue;
+      if (this.wild?.zeige(h.k, h.x, h.z, g.wild[h.k])) continue;
+      if (g.wild[h.k] < 0.5) continue; // (bis die Modelle geladen sind: die alten Hirsche)
       for (let i = 0; i < h.tracks.length; i++) {
         const tr = h.tracks[i];
         if (tr.length < 4) continue;
@@ -474,21 +503,21 @@ export class LifeLayer {
         const x = ax + (bx - ax) * f, z = az + (bz - az) * f;
         if (!this.free(x, z)) continue; // inzwischen bebaut
         const head = Math.atan2((bx - ax) * (dirFwd ? 1 : -1), (bz - az) * (dirFwd ? 1 : -1));
-        const tier = this.figuren?.figur(TIERE.deer[i % TIERE.deer.length], h.k * 4 + i);
-        if (tier) { tier.ort(x, z, head); if (w.moving) tier.geht(); else tier.tut(w.graze > 0.5 ? 'grasen' : 'stehen', undefined, 0.4); } else this.drawAnimal('deer', x, z, head, 1.7, t, w, h.k + i);
+        this.drawAnimal('deer', x, z, head, 1.7, t, w, h.k + i);
       }
     }
 
     // Weidetiere und Arbeiter aus den Betrieben
     let nb = 0, nl = 0, wN = 0, wS = 0, wW = 0;
-    this.leute?.beginn(); this.weide?.beginn();
     const W = this.workers;
     for (const b of g.buildings) {
       if (!g.seen[g.idx(b.x, b.y)]) continue;
       const d = BUILDINGS[b.type];
       // Gebäudemitte direkt ausrechnen (kein neues Feld je Gebäude und Bild)
       const cx = b.x + d.size / 2, cz = b.y + d.size / 2;
-      if (Math.abs(cx - cx0) >= R || Math.abs(cz - cz0) >= R) continue;
+      const nah = Math.abs(cx - cx0) < R && Math.abs(cz - cz0) < R;
+      // schon laden, bevor der Hof ins Bild kommt
+      if (!nah) { if (b.type === 'schaffarm') this.figuren?.art(TIERE.sheep[0]); else if (b.type === 'schweinezucht') this.figuren?.art(TIERE.pigs[0]); continue; }
       if (b.type === 'schaffarm' || b.type === 'schweinezucht') {
         const kind = b.type === 'schaffarm' ? 'sheep' : 'pigs';
         // Tiere mit Skelett weiden rings um den Hof; bis das Modell geladen ist, die alten
@@ -506,11 +535,11 @@ export class LifeLayer {
         }
       }
       if (!d.harvest || !d.prod) continue;
-      if (!b.loaded || b.target === undefined) {
-        // Betrieb macht Pause (Lager voll, stillgelegt): Wer noch unterwegs ist, geht zu Ende
-        if (d.harvest.res === 'baum' || d.harvest.res === 'wild') this.leute?.zeige(b, BERUFE[d.harvest.res].art, d.harvest.res);
-        continue;
-      }
+      // Leute mit Skelett; macht der Betrieb Pause (Lager voll, stillgelegt), geht zu Ende, wer noch unterwegs ist
+      const res = d.harvest.res;
+      if (res === 'baum' ? this.leute?.zeige(b, BERUFE.baum.art) : res === 'wild' ? this.jaeger?.zeige(b) : res === 'fisch' ? this.fischer?.zeige(b) : false) continue;
+      if (!b.loaded || b.target === undefined) continue;
+      // ab hier: einfache Figuren, bis die Modelle geladen sind
       const p = Math.min(1, g.ipProgress(b) / d.prod.time);
       const tx = (b.target % N) + 0.5, tz = ((b.target / N) | 0) + 0.5;
       // Weg: 0–30 % hin, Arbeit bis 80 %, dann zurück
@@ -522,17 +551,9 @@ export class LifeLayer {
         const sx = wtr ? wtr[0] : cx, sz = wtr ? wtr[1] : cz;
         const x = sx + (tx - sx) * f, z = sz + (tz - sz) * f;
         const heading = Math.atan2(tx - sx, tz - sz) + (p > 0.8 ? Math.PI : 0);
-        const B = BERUFE.fisch, E = this.figuren;
-        if (E?.bereit(B.art, B.dazu.art)) {
-          const boot = E.figur(B.art, b.id)!.ort(x, z, heading, 0.03 + Math.sin(t * 2 + b.id) * 0.02);
-          const faengt = p > 0.3 && p < 0.8, m = E.figur(B.dazu.art, b.id)!;
-          boot.tut(faengt ? 'schaukeln' : 'rudern'); m.auf(boot, B.dazu.knochen).tut(faengt ? 'fischen' : 'rudern');
-          continue;
-        }
         if (nb >= this.boats.instanceMatrix.count) ensureCapacity(this.boats, nb + 1, MAXN.boats);
         place(this.boats, nb++, x, 0.03 + Math.sin(t * 2 + b.id) * 0.02, z, heading + (p > 0.3 && p < 0.8 ? Math.sin(t) * 0.3 : 0), 1.3);
       } else if (d.harvest.res === 'baum' || d.harvest.res === 'wild') {
-        if (this.leute?.zeige(b, BERUFE[d.harvest.res].art, d.harvest.res)) continue;
         // am Baum auf der Hof-Seite stehen (sonst verdecken die Kronen die Figur)
         const dl = Math.hypot(tx - cx, tz - cz) || 1;
         const ex = tx - ((tx - cx) / dl) * 0.6, ez = tz - ((tz - cz) / dl) * 0.6;
@@ -568,7 +589,13 @@ export class LifeLayer {
         }
       }
     }
-    this.leute?.ende(); this.weide?.ende();
+    this.leute?.ende(); this.weide?.ende(); this.wild?.ende(); this.jaeger?.ende(); this.fischer?.ende();
+    if (this.deckel && this.fischer) {
+      const B = this.fischer.gezeigt;
+      if (B.length) ensureCapacity(this.deckel, B.length, MAXN.boats);
+      for (let i = 0; i < Math.min(B.length, MAXN.boats); i++) this.deckel.setMatrixAt(i, TMP.m.compose(TMP.v.set(B[i].x, B[i].y, B[i].z), B[i].q, TMP.s.setScalar(B[i].art.massstab)));
+      flushInstances(this.deckel, Math.min(B.length, MAXN.boats));
+    }
     flushInstances(this.boats, nb);
     flushInstances(W.nichts, wN); flushInstances(W.stamm, wS); flushInstances(W.wild, wW);
     flushInstances(this.workerLegs, nl);
@@ -682,6 +709,15 @@ export class LifeLayer {
           ng++;
         }
       }
+    }
+    // Netz ist eingetaucht: ein paar Ringe laufen auseinander
+    for (let i = this.platsch.length - 1; i >= 0; i--) {
+      const w = this.platsch[i];
+      if (w.t < 0) w.t = t;
+      const a = t - w.t;
+      if (a < 0 || a > RING_T + 0.5) { this.platsch.splice(i, 1); continue; }
+      if (a < RING_T) this.ring(w.x, w.z, a, 0.55, 0.8);
+      if (a > 0.25 && a < RING_T + 0.25) this.ring(w.x, w.z, a - 0.25, 0.38, 0.6);
     }
     flushInstances(this.fish, nf);
     flushInstances(this.shades, ns);

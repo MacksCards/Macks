@@ -9,7 +9,7 @@ import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { WALLS, WALL_LINKS, buildingModel } from './models';
 import { UnitLayer } from './units';
 import { Fx } from './fx';
-import { createWater } from './water';
+import { createWater, wellenhoehe } from './water';
 import { borderGeometry, borderMaterial } from './border';
 import { LAND_Y, Terrain, TileRect } from './terrain';
 import { Vegetation, windTime } from './vegetation';
@@ -18,7 +18,7 @@ import { ModelLibrary } from './glb';
 import { ShipLayer } from './ships';
 import { CartLayer } from './carts';
 import { LifeLayer } from './life';
-import { FigurenEbene } from './figuren';
+import { FigurenEbene, GLEICH } from './figuren';
 import { buildingMaterial } from './materials';
 import { Builder, ModelDef } from './kit';
 import { Level, Quality, QualityMode } from './quality';
@@ -235,7 +235,8 @@ export class View {
       if (this.ghostArgs && what.buildings.has(this.ghostArgs[0])) this.setGhost(...this.ghostArgs);
     };
     // Figuren mit Skelett: Liste merken; ein Modell kommt erst, wenn eine solche Figur zu sehen ist (bis dahin die alte)
-    this.lib.onFiguren = (l) => this.figuren.setze(l);
+    // Leute und Tiere, die gleich zu Beginn gebraucht werden, sofort laden; Soldaten und Vieh erst, wenn es sie gibt
+    this.lib.onFiguren = (l) => { this.figuren.setze(l); this.figuren.vorladen(GLEICH); };
     this.figuren.lade = (datei) => this.lib.figur(datei);
     this.figuren.vorbereiten = (o) => this.figurVorbereiten(o);
     this.figuren.fertig = () => { this.dirty = true; };
@@ -362,6 +363,7 @@ export class View {
     this.figuren.leeren();
     if (!this.carts) { this.carts = new CartLayer(g, h, this.figuren); this.scene.add(this.carts.group); } else this.carts.setGame(g, h);
     if (!this.life) { this.life = new LifeLayer(g, h, this.figuren); this.scene.add(this.life.group); } else this.life.setGame(g, h);
+    if (this.life.fischer) this.life.fischer.wellen = (x, z) => wellenhoehe(x, z, calmClock.value);
     this.life.setUmgebung({ staemme: (k) => this.veg.slots.get(k) ?? this.veg.einzeln.get(k) ?? [], front: (b) => this.facing(b), kamera: () => this.rig.yaw });
     if (!this.units) { this.units = new UnitLayer(g, h, this.figuren); this.scene.add(this.units.group); } else this.units.setGame(g, h);
     if (!this.fx) { this.fx = new Fx(g, h); this.scene.add(this.fx.group); } else this.fx.setGame(g, h);

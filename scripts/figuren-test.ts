@@ -1,4 +1,5 @@
-// Figuren-Test ohne Browser: Laufen Holzfäller und Schafe richtig? Sitzt der letzte Axthieb, wenn der Baum fällt?
+// Figuren-Test ohne Browser: Laufen Leute, Karren und Tiere richtig (nie durch Gebäude, ohne Sprünge)? Sitzen Axthieb und Schuss im
+// richtigen Augenblick? Flieht das Wild vor dem Jäger, bleibt das Fischerboot auf dem Wasser?
 // Nutzt die echte Spiellogik und die echten Angaben der Modelle (JSON), aber ein einfaches Ersatz-Netz mit zwei Knochen.
 // Ausführen im Projektordner:
 //   npx esbuild scripts/figuren-test.ts --bundle --platform=node --outfile=/tmp/figuren-test.cjs && node /tmp/figuren-test.cjs
@@ -15,6 +16,8 @@ import { CartLayer } from '../src/render/carts';
 import { FigurenEbene, SOLDATEN, TIERE, BERUFE, schlagzeit } from '../src/render/figuren';
 import type { Bewegung, FigurDatei, FigurMeta } from '../src/render/figuren';
 import { ArbeiterLeben, WeideLeben, fussweg, streckeFrei } from '../src/render/figurenleben';
+import { FischerLeben, JaegerLeben, WildLeben } from '../src/render/jagdundfang';
+import type { Wild } from '../src/render/jagdundfang';
 
 let fehler = 0;
 const pruefe = (was: string, ok: boolean, dazu = '') => { console.log(`${ok ? 'ok    ' : 'FEHLER'} ${was}${dazu ? ` – ${dazu}` : ''}`); if (!ok) fehler++; };
@@ -39,9 +42,10 @@ async function main() {
   pruefe('Schlag: enger Takt läuft gleichmäßig schneller', Math.abs(schlagzeit(b, 0.5, 0.5)! - ((0.6 + 0.7) % 1.4)) < 1e-9);
   pruefe('Schlag: weiter Takt hat Ruhe dazwischen', schlagzeit(b, 2, 2) === null);
 
-  // 2) Zuordnung: jede Art hat einen Namen, die drei vorhandenen gibt es im Manifest
+  // 2) Zuordnung: jede Art hat einen Namen, alle gibt es im Manifest
   const man = JSON.parse(readFileSync('public/models/manifest.json', 'utf8'));
-  for (const id of [SOLDATEN.infanterie.art, TIERE.sheep[0], BERUFE.baum.art]) pruefe(`Modell „${id}“ steht im Manifest`, man[`figur-${id}`]?.art === 'figur' && !!man[`figur-${id}`].meta?.bewegungen);
+  const alle = [...new Set([...Object.values(SOLDATEN).flatMap((q) => [q.art, q.dazu]), ...Object.values(TIERE).flat(), ...Object.values(BERUFE).flatMap((q) => [q.art, 'dazu' in q ? q.dazu : undefined])])].filter((id): id is string => !!id);
+  for (const id of alle) pruefe(`Modell „${id}“ steht im Manifest`, man[`figur-${id}`]?.art === 'figur' && !!man[`figur-${id}`].meta?.bewegungen);
 
   // 3) Ebene mit Ersatz-Netzen
   const e = new FigurenEbene();
@@ -61,16 +65,16 @@ async function main() {
   pruefe('Schrittlänge = zurückgelegte Strecke', Math.abs(f!.zeit / gehen.dauer - 0.999) < 0.01, `${(f!.zeit / gehen.dauer).toFixed(3)} Schleifen auf ${gehen.weg.toFixed(3)} Felder`);
   // Pause: Bild steht
   e.beginn(0, 1 / 60); const z0 = f!.zeit; e.figur('arbeiter', 7)!.ort(f!.x, f!.z, 0).tut('stehen'); pruefe('Pause: Bewegung steht still', f!.zeit === z0);
-  // Reiter auf dem Sattel
+  // Fester Platz bei einer anderen Figur (Fischer im Boot)
   e.beginn(1 / 60, 1 / 60);
-  const t = e.figur('soldat', 1)!.ort(3, 4, 0, 1).tut('gehen', 0), r = e.figur('arbeiter', 99)!.auf(t, 'sattel');
-  pruefe('Figur sitzt auf dem Knochen der anderen', Math.abs(r.x - 3) < 1e-3 && Math.abs(r.z - 4) < 1e-3 && Math.abs(r.y - (1 + t.art.massstab)) < 2e-3, `y ${r.y.toFixed(3)}`);
+  const t = e.figur('soldat', 1)!.ort(3, 4, Math.PI / 2, 1, true).tut('gehen', 0), r = e.figur('arbeiter', 99)!.an(t, [0, 1, 0.5], 1);
+  pruefe('Figur sitzt an ihrem Platz bei der anderen', Math.abs(r.x - 3 - 0.5 * t.art.massstab) < 1e-3 && Math.abs(r.z - 4) < 1e-3 && Math.abs(r.y - (1 + t.art.massstab)) < 2e-3 && Math.abs(r.dreh - Math.PI / 2 - 1) < 1e-6, `${r.x.toFixed(3)}, ${r.y.toFixed(3)}, ${r.z.toFixed(3)}`);
 
   // 4) echtes Spiel: Holzfäller und Schaffarm mit Häusern ringsum
   const g = Game.create(20261031, 2);
   g.seen.fill(1);
   const isl = [...g.islands].sort((p, q) => q.land - p.land)[0], ship = g.myShips()[0];
-  for (const typ of ['holzfaeller', 'schaffarm', 'haus'] as const) g.unlocked.add(typ);
+  for (const typ of ['holzfaeller', 'schaffarm', 'haus', 'jagdhuette', 'fischer'] as const) g.unlocked.add(typ);
   outer: for (let y = isl.y0; y <= isl.y1; y++) for (let x = isl.x0; x <= isl.x1; x++) {
     if (!g.canPlace('kontor', x, y, 0, true).ok) continue;
     for (const [rx, ry] of g.ring({ type: 'kontor', x, y })) if (g.tiles[g.idx(rx, ry)] === 0) { ship.x = rx + 0.5; ship.y = ry + 0.5; break; }
@@ -79,7 +83,7 @@ async function main() {
   g.players[0].money = 1e7;
   const lager = g.lagerOf(0, isl.id)!;
   const voll = () => { for (const w of Object.keys(lager) as (keyof typeof lager)[]) lager[w] = 90; };
-  const setze = (typ: 'holzfaeller' | 'schaffarm' | 'haus', n: number, um?: Building): Building[] => {
+  const setze = (typ: 'holzfaeller' | 'schaffarm' | 'haus' | 'jagdhuette' | 'fischer', n: number, um?: Building): Building[] => {
     const aus: Building[] = [], c: [number, number, number][] = [];
     voll();
     for (let y = isl.y0; y <= isl.y1; y++) for (let x = isl.x0; x <= isl.x1; x++) if (g.canPlace(typ, x, y, 0).ok) c.push([x, y, um ? -Math.hypot(x - um.x, y - um.y) : g.siteEfficiency(typ, x, y)]);
@@ -113,7 +117,7 @@ async function main() {
     g.alpha = acc / 0.25;
     e.beginn(dt, dt); leute.beginn(); weide.beginn();
     for (const h of hf) {
-      leute.zeige(h, 'arbeiter', 'baum');
+      leute.zeige(h, 'arbeiter');
       leute.wo(h.id).forEach((w, j) => {
         tunA.add(w.tun);
         const key = `a${h.id}-${j}`, v = letzt.get(key);
@@ -163,36 +167,175 @@ async function main() {
     }
   }
   pruefe('Fußwege führen um Gebäude herum', wege > 50 && krumm > 5, `${wege} Wege, ${krumm} mit Knick`);
-  // 6) vorbereitete Arten: mit Ersatz-Netzen für alle übrigen Modelle durch Soldaten-, Karren- und Tierebene laufen lassen
-  const angaben: Record<string, string[]> = {
-    musketier: ['stehen', 'gehen', 'laufen', 'angreifen', 'fallen'], kanonier: ['stehen', 'gehen', 'laden_feuern', 'fallen'], kanone: ['stehen', 'rollen', 'rueckstoss'], reiter: ['stehen', 'gehen', 'laufen', 'angreifen', 'fallen'],
-    pferd: ['stehen', 'gehen', 'laufen'], karrenzieher: ['stehen', 'ziehen'], karren: ['rollen'], jaeger: ['stehen', 'gehen', 'schiessen'], fischer: ['rudern', 'fischen'], boot: ['schaukeln'],
-    schwein: ['stehen', 'gehen', 'grasen'], hirsch: ['stehen', 'gehen', 'grasen'], hirschkuh: ['stehen', 'gehen', 'grasen'],
-  };
-  for (const [id, l] of Object.entries(angaben)) metas.set(id, { id, hoehe: 1, massstab: 0.5, anker: ['sattel'], teile: id === 'karren' ? { ladung: [] } : {}, bewegungen: l.map((name) => ({ name, dauer: 1, weg: /gehen|laufen|ziehen|rollen/.test(name) ? 0.8 : 0, schleife: name !== 'fallen', treffer: 0.5 })) });
-  metas.get('kanonier')!.geschuetz = { stehen: [0.3, 0, 0.5], gehen: [0, 0, 0.8], passend: { gehen: 'rollen', laden_feuern: 'rueckstoss', stehen: 'stehen' } };
+  // 6) alle Soldaten, Karren, Jäger, Fischer und Tiere mit ihren echten Angaben (Netze sind hier einfache Kästen)
+  for (const id of alle) metas.set(id, { ...meta(id), anker: ['sattel'] });
   const e2 = new FigurenEbene();
   e2.setze(new Map([...metas].map(([id, m]) => [id, { file: id, meta: m }])));
   e2.lade = async (id) => ersatz(metas.get(id)!);
+  e2.vorladen(alle); await new Promise((r) => setTimeout(r, 80));
+  pruefe('alle Arten geladen', alle.every((id) => e2.bereit(id)), alle.join(', '));
   const units = new UnitLayer(g, () => 0.2, e2), carts = new CartLayer(g, () => 0.2, e2);
-  const [kx, ky] = g.center(g.kontor(0, isl.id)!);
-  const arten = ['infanterie', 'musketier', 'reiter', 'kanonier'] as const;
-  g.units.push(...arten.map((type, i) => ({ id: 700000 + i, type, owner: 0, x: kx + i, y: ky + 4, dir: 0, hp: 20, path: [], cd: 0 })) as unknown as typeof g.units);
-  g.carts.push({ id: 710000, x: kx + 0.5, y: ky + 3.5, state: 'go', n: 2, path: [], home: 1 } as unknown as (typeof g.carts)[number]);
-  g.occ[g.idx(Math.floor(kx + 0.5), Math.floor(ky + 3.5))] = 0;
-  const kam = new THREE.PerspectiveCamera(40, 2, 0.1, 200); kam.position.set(kx + 6, 8, ky + 9); kam.lookAt(kx, 0, ky + 3);
-  const bild = (n: number) => { for (let i = 0; i < n; i++) { e2.beginn(1 / 30, 1 / 30); carts.update(i / 30); units.update(i / 30, { x: kx, z: ky, dist: 14 }); e2.ende(kam); } };
-  bild(1); await new Promise((r) => setTimeout(r, 60)); bild(3);
-  for (const u of g.units) if (u.id >= 700000) u.x += 0.02;
-  bild(2);
-  pruefe('Reiter, Musketier, Kanonier, Karren mit neuen Modellen', ['pferd', 'reiter', 'musketier', 'kanonier', 'kanone', 'karrenzieher', 'karren'].every((id) => (e2.kennt(id, 700000 + Math.max(0, arten.findIndex((q) => SOLDATEN[q].art === id || SOLDATEN[q].dazu?.some((d) => d.art === id)))) ?? e2.kennt(id, 710000))?.bew), JSON.stringify(e2.gezeigt));
-  const pf = e2.kennt('pferd', 700002)!, re = e2.kennt('reiter', 700002)!;
-  pruefe('Reiter sitzt im Sattel', !!pf && !!re && Math.hypot(re.x - pf.x, re.z - pf.z) < 0.01 && re.y - pf.y > 0.4, `${(re.y - pf.y).toFixed(2)}`);
-  const ka = e2.kennt('kanonier', 700003)!, ko = e2.kennt('kanone', 700003)!;
-  pruefe('Kanone steht vor dem Kanonier', ko.z - ka.z > 0.2 && ko.z - ka.z < 0.45, `${(ko.x - ka.x).toFixed(2)}, ${(ko.z - ka.z).toFixed(2)}`);
-  units.die(g.units.find((u) => u.id === 700002)!); g.units = g.units.filter((u) => u.id !== 700002);
-  bild(400);
-  pruefe('Gefallene verschwinden wieder', !e2.kennt('pferd', 700002));
+  const kontor = g.kontor(0, isl.id)!, [kx, ky] = g.center(kontor);
+  const kam = new THREE.PerspectiveCamera(40, 2, 0.1, 200);
+  /** ein Bild: Spiel rechnen, dann alles zeigen */
+  let acc2 = 0, uhr2 = 0;
+  const bild = (n: number, spiel: boolean, mitte: [number, number], je?: () => void) => {
+    kam.position.set(mitte[0] + 6, 8, mitte[1] + 9); kam.lookAt(mitte[0], 0, mitte[1]); kam.updateMatrixWorld();
+    for (let i = 0; i < n; i++) {
+      uhr2 += dt;
+      if (spiel) { acc2 += dt; while (acc2 >= 0.25) { g.tick(0.25); acc2 -= 0.25; } g.alpha = acc2 / 0.25; }
+      e2.beginn(dt, dt); carts.update(uhr2); units.update(uhr2, { x: mitte[0], z: mitte[1], dist: 14 }); je?.(); e2.ende(kam);
+    }
+  };
+
+  // 6a) Gefecht auf freier Wiese: Mündungsfeuer an der Mündung, Pferd und Reiter gleich, Geschütz rutscht nicht
+  {
+    const frei = (x: number, y: number) => { for (let j = -5; j <= 5; j++) for (let i = -5; i <= 5; i++) { const k = g.idx(x + i, y + j); if (!g.inMap(x + i, y + j) || g.tiles[k] === 0 || g.tiles[k] === 4 || g.occ[k]) return false; } return true; };
+    let o: [number, number] = [kx, ky], bv = 1e9;
+    for (let y = isl.y0 + 6; y < isl.y1 - 6; y++) for (let x = isl.x0 + 6; x < isl.x1 - 6; x++) { const d = Math.hypot(x - kx, y - ky); if (d < bv && frei(x, y)) { bv = d; o = [x + 0.5, y + 0.5]; } }
+    let id = 700000;
+    const s = (type: string, owner: number, x: number, y: number) => { const u = { id: id++, type, owner, x: o[0] + x, y: o[1] + y, dir: 0, hp: 20, path: [], cd: 0 } as unknown as (typeof g.units)[number]; g.units.push(u); return u; };
+    const ich = [s('musketier', 0, -1.5, -2), s('musketier', 0, -0.5, -2), s('kanonier', 0, 1, -2.5), s('reiter', 0, 2.5, -2)], feind = [s('infanterie', 1, -1, 3), s('infanterie', 1, 0.5, 3.5), s('reiter', 1, 2, 3.5)];
+    bild(30, true, o);
+    pruefe('Reiter, Musketier, Kanonier mit Geschütz haben ihre Modelle', ['musketier', 'kanonier', 'kanone', 'pferd', 'reiter'].every((a) => ich.some((u) => e2.kennt(a, u.id)?.bew)), JSON.stringify(e2.gezeigt));
+    g.players[0].war = [1]; g.players[1].war = [0];
+    const schuesse: string[] = []; let falsch = 0, takt = 0, ungleich = 0, spring = 0;
+    g.ev.shot = (kind, fx, fy) => {
+      if (kind !== 'muskete' && kind !== 'kanone') return;
+      const m = units.muendung(fx, fy, kind), u = ich.find((q) => q.x === fx && q.y === fy)!, A = kind === 'muskete' ? 'musketier' : 'kanonier', f = e2.kennt(A, u.id)!, b = f.bew!;
+      schuesse.push(kind);
+      // Mündung: vor dem Schützen, in Schussrichtung, auf Höhe der Waffe
+      const vor = m ? (m.x - fx) * Math.sin(u.dir) + (m.z - fy) * Math.cos(u.dir) : -1;
+      if (!m || vor < 0.3 || vor > 0.8 || m.y < 0.2 + (kind === 'kanone' ? 0 : 0.1) || m.y > 0.8) { falsch++; console.log('   Mündung', kind, vor.toFixed(2), m?.y.toFixed(2)); }
+      // Haltung im Bild: höchstens ein Rechenschritt neben dem Augenblick des Schusses
+      if (schuesse.length > 3 && !(b.treffer > 0 && Math.abs(f.zeit - b.treffer) < 0.3)) { takt++; console.log('   Takt', kind, b.name, f.zeit.toFixed(2), b.treffer); }
+    };
+    let alt: [number, number, number] | null = null;
+    bild(30 * 25, true, o, () => {
+      for (const u of [...ich, ...feind]) u.hp = 20;
+      for (const u of [ich[3], feind[2]]) { const p = e2.kennt('pferd', u.id)!, m = e2.kennt('reiter', u.id)!; if (Math.hypot(p.x - m.x, p.y - m.y, p.z - m.z) > 1e-6 || p.bew?.name !== m.bew?.name || Math.abs(p.zeit - m.zeit) > 1e-4) ungleich++; }
+      const k = e2.kennt('kanone', ich[2].id)!; if (alt && Math.hypot(k.x - alt[0], k.z - alt[1]) > 0.05) spring++; alt = [k.x, k.z, k.dreh];
+    });
+    pruefe('Mündungsfeuer sitzt an der Mündung', schuesse.length > 12 && schuesse.includes('kanone') && falsch === 0, `${schuesse.length} Schüsse, ${falsch} daneben`);
+    pruefe('Schuss im richtigen Augenblick der Bewegung', takt === 0, `${takt} daneben`);
+    pruefe('Pferd und Reiter bewegen sich gleich', ungleich === 0, `${ungleich}`);
+    pruefe('Geschütz springt nicht', spring === 0, `${spring}`);
+    for (const u of [ich[3], ich[2]]) { units.die(u); g.units = g.units.filter((q) => q !== u); }
+    bild(20, false, o); const liegt = e2.kennt('pferd', ich[3].id)?.bew?.name;
+    bild(400, false, o);
+    pruefe('Gefallene fallen um und verschwinden wieder', liegt === 'fallen' && !e2.kennt('pferd', ich[3].id) && !e2.kennt('kanone', ich[2].id), String(liegt));
+    g.units = []; g.players[0].war = []; g.players[1].war = [];
+  }
+
+  // 6b) Karren: nie in Gebäuden, keine Sprünge, wenden statt rückwärts zu rutschen
+  {
+    // Betriebe rund ums Kontor mit Wegen (kürzester Weg über eigenes Land)
+    const nah: Building[] = [];
+    const anschliessen = (b: Building) => {
+      const N = g.size, von = new Map<number, number>(), q: number[] = [], ok = (k: number) => !g.occ[k] && g.own[k] === 0 && g.tiles[k] !== 0 && g.tiles[k] !== 4 && !g.roads[k];
+      for (const [x, y] of g.ring(b)) { const k = g.idx(x, y); if (g.roadLinked[k]) return true; if (ok(k)) { von.set(k, -1); q.push(k); } }
+      for (let h = 0; h < q.length; h++) {
+        const c = q[h], nb = [c - 1, c + 1, c - N, c + N];
+        if (nb.some((k) => g.roadLinked[k] || g.occ[k] === kontor.id)) { const z: [number, number][] = []; for (let k = c; k >= 0; k = von.get(k)!) z.push([k % N, (k / N) | 0]); g.placeRoads(z); g.recompute(); return true; }
+        for (const k of nb) if (!von.has(k) && ok(k)) { von.set(k, c); q.push(k); }
+      }
+      return false;
+    };
+    for (const typ of ['jagdhuette', 'schaffarm', 'holzfaeller', 'jagdhuette', 'fischer'] as const) {
+      const c: [number, number, number][] = [];
+      for (let y = Math.floor(ky) - 8; y < ky + 8; y++) for (let x = Math.floor(kx) - 8; x < kx + 8; x++) { const d = Math.hypot(x + 1 - kx, y + 1 - ky); if (d > 3.5 && d < 8 && g.canPlace(typ, x, y, 0).ok) c.push([x, y, d]); }
+      c.sort((p, q) => p[2] - q[2]); voll();
+      if (c.length && g.place(typ, c[0][0], c[0][1], 0).ok) { const b = g.buildings[g.buildings.length - 1]; if (anschliessen(b)) nah.push(b); }
+    }
+    g.recompute();
+    let da = 0, inHaus = 0, spr = 0, quer = 0, dreh = 0, zurueck = 0, ladung = 0; const fort = new Map<number, { x: number; z: number; dreh: number }>();
+    bild(30 * 120, true, [kx, ky], () => {
+      for (const b of nah) b.stock = Math.max(b.stock, 3);
+      for (const w of Object.keys(lager) as (keyof typeof lager)[]) lager[w] = 10;
+      for (const c of g.carts) {
+        const w = carts.wo(c.id), v = fort.get(c.id);
+        if (!w) { fort.delete(c.id); continue; }
+        da++;
+        const sn = Math.sin(w.dreh), co = Math.cos(w.dreh);
+        // ganzes Gespann: vom Zieher (vorn) bis zum Karrenende, beide Räder
+        for (const [l, h] of [[0, 0.36], [0, 0], [0.16, -0.14], [-0.16, -0.14], [0.1, -0.33], [-0.1, -0.33]]) if (drin(w.x + co * l + sn * h, w.z - sn * l + co * h)) { inHaus++; break; }
+        if (v) {
+          const s = Math.hypot(w.x - v.x, w.z - v.z); if (s > 0.16) spr++;
+          if (s > 0.004) { const a = Math.atan2(w.x - v.x, w.z - v.z) - w.dreh, d = Math.abs(a - Math.round(a / 6.28319) * 6.28319); if (d > 1.3) quer++; if (d > 2.4) zurueck++; }
+          const a = w.dreh - v.dreh; if (Math.abs(a - Math.round(a / 6.28319) * 6.28319) > 0.3) dreh++;
+        }
+        if (['saecke', 'fass', 'kiste'].some((t) => e2.kennt('karren', c.id) && c.n > 0 && t)) ladung++;
+        fort.set(c.id, w);
+      }
+    });
+    pruefe('Karren sind unterwegs', nah.length >= 1 && da > 1500 && ladung > 200, `${nah.length} Betriebe, ${da} Bilder, ${ladung} beladen`);
+    pruefe('Karren und Zieher nie in Gebäuden', inHaus === 0, `${inHaus} von ${da}`);
+    pruefe('Karren springen nicht', spr === 0 && dreh === 0, `${spr} Sprünge, ${dreh} ruckartige Drehungen`);
+    pruefe('Karren fahren vorwärts, nie seitlich oder rückwärts', quer <= da * 0.002 && zurueck <= da * 0.0005, `${quer} quer, ${zurueck} rückwärts`);
+  }
+
+  // 7) Jagd: Rudel, Jäger, Flucht
+  {
+    // Hütten, bei denen Wald zum Jagen ist, dazu ein Haus daneben
+    const jh = setze('jagdhuette', 2); for (const h of jh) setze('haus', 2, h);
+    const wild = new WildLeben(g, e2), jag = new JaegerLeben(g, e2, wild);
+    wild.umgebung = jag.umgebung = leute.umgebung;
+    const rudel: number[] = [];
+    for (let y = isl.y0; y <= isl.y1; y += 5) for (let x = isl.x0; x <= isl.x1; x += 5) if (g.tiles[g.idx(x, y)] === 3 && jh.some((h) => Math.hypot(h.x - x, h.y - y) < 12)) rudel.push(g.idx(x, y));
+    const tunJ = new Set<string>(), tunW = new Set<string>(), alt = new Map<string, [number, number]>(), fluchtAb = new Map<Wild, number>();
+    let schuesse = 0, daneben = 0, haus = 0, ruck = 0, fern = 0, beute = 0, tiere = 0, wasser = 0;
+    jag.schuss = (x, z) => { schuesse++; const j = jh.map((h) => jag.wo(h.id)!).find((q) => Math.hypot(q.x - x, q.z - z) < 0.01)!, ziel = [...wild.alle()].filter((w) => w.tun === 'tot' && w.t === 0).sort((p, q) => Math.hypot(p.x - x, p.z - z) - Math.hypot(q.x - x, q.z - z))[0]; if (ziel && Math.cos(Math.atan2(ziel.x - x, ziel.z - z) - j.blick) < 0.98) daneben++; for (const w of wild.alle()) if (w.tun === 'fliehen' && !fluchtAb.has(w)) fluchtAb.set(w, Math.hypot(w.x - x, w.z - z)); };
+    let zeit = 0, a3 = 0;
+    const traegt = new Map<number, boolean>();
+    for (let i = 0; i < 30 * 200; i++) {
+      zeit += dt; a3 += dt; while (a3 >= 0.25) { for (const h of jh) { g.linked.add(h.id); g.inReach.add(h.id); h.stock = 0; } g.tick(0.25); a3 -= 0.25; } g.alpha = a3 / 0.25;
+      e2.beginn(dt, dt); wild.beginn(); jag.beginn();
+      for (const k of rudel) wild.zeige(k, (k % g.size) + 0.5, ((k / g.size) | 0) + 0.5, 1);
+      for (const h of jh) {
+        jag.zeige(h); const w = jag.wo(h.id)!; tunJ.add(w.tun);
+        const key = `j${h.id}`, v = alt.get(key);
+        if (w.tun === 'heim') { alt.delete(key); traegt.set(h.id, false); continue; }
+        if (w.traegt && !traegt.get(h.id)) beute++; traegt.set(h.id, w.traegt);
+        if (drin(w.x, w.z)) haus++;
+        if (v && Math.hypot(w.x - v[0], w.z - v[1]) > 0.05) ruck++;
+        alt.set(key, [w.x, w.z]);
+      }
+      for (const w of wild.alle()) {
+        tunW.add(w.tun); tiere++;
+        const k = g.idx(Math.floor(w.x), Math.floor(w.z)); if (g.occ[k] || g.roads[k]) haus++; if (g.tiles[k] === 0) wasser++;
+        const key = `w${w.key}`, v = alt.get(key); if (v && w.tun !== 'fort' && w.t > 0.1 && Math.hypot(w.x - v[0], w.z - v[1]) > 0.09) ruck++; alt.set(key, [w.x, w.z]);
+      }
+      wild.ende(); jag.ende(); e2.ende(kam);
+    }
+    for (const [w, d] of fluchtAb) { void w; fern = Math.max(fern, d); }
+    pruefe('Jäger tun alles', ['heim', 'hin', 'schuss', 'holen', 'beute', 'zurueck'].every((x) => tunJ.has(x)), [...tunJ].join(', '));
+    pruefe('Jäger schießen und bringen Beute heim', schuesse >= 3 && beute >= 3 && daneben === 0, `${schuesse} Schüsse, ${daneben} am Ziel vorbei, ${beute}-mal Beute in ${Math.round(zeit)} s`);
+    pruefe('Wild flieht nach dem Schuss', fluchtAb.size >= 2 && tunW.has('fliehen') && tunW.has('tot') && tunW.has('aesen') && tunW.has('gehen'), `${fluchtAb.size} Tiere fliehen, ${[...tunW].join(', ')}`);
+    pruefe('Jäger und Wild nie in Gebäuden oder im Wasser', haus === 0 && wasser === 0 && tiere > 1000, `${haus} / ${wasser}, ${rudel.length} Rudel`);
+    pruefe('Jäger und Wild springen nicht', ruck === 0, `${ruck}`);
+  }
+
+  // 8) Fischer: rudern, Netz werfen, einholen, heim – immer auf dem Wasser
+  {
+    const fh = setze('fischer', 3), fi = new FischerLeben(g, e2), tun = new Set<string>(), alt = new Map<number, [number, number, number]>();
+    let netze = 0, land = 0, ruck = 0, da = 0, a4 = 0, schnell = 0; fi.netz = () => netze++;
+    for (let i = 0; i < 30 * 200; i++) {
+      a4 += dt; while (a4 >= 0.25) { for (const h of fh) { g.linked.add(h.id); g.inReach.add(h.id); h.stock = 0; } g.tick(0.25); a4 -= 0.25; } g.alpha = a4 / 0.25;
+      e2.beginn(dt, dt); fi.beginn();
+      for (const h of fh) {
+        fi.zeige(h); const w = fi.wo(h.id); if (!w) continue;
+        da++; tun.add(w.tun);
+        // Bug, Heck und beide Seiten auf dem Wasser
+        for (const [l, v] of [[0, 0.55], [0, -0.55], [0.22, 0], [-0.22, 0]]) if (!fi.wasser(w.x + Math.cos(w.dir) * l + Math.sin(w.dir) * v, w.z - Math.sin(w.dir) * l + Math.cos(w.dir) * v, 0)) { land++; break; }
+        const v = alt.get(h.id); if (v) { const s = Math.hypot(w.x - v[0], w.z - v[1]); if (s > 0.03) ruck++; schnell = Math.max(schnell, s / dt); if (Math.abs(w.dir - v[2]) > 0.05) ruck++; }
+        alt.set(h.id, [w.x, w.z, w.dir]);
+      }
+      fi.ende(); e2.ende(kam);
+    }
+    pruefe('Fischer rudern hinaus, fischen und kommen heim', fh.length >= 1 && da > 3000 && ['raus', 'fischen', 'heim', 'warten'].every((x) => tun.has(x)) && netze >= 4, `${fh.length} Hütten, ${[...tun].join(', ')}, ${netze} Netze`);
+    pruefe('Fischerboot bleibt auf dem Wasser', land === 0, `${land} von ${da}`);
+    pruefe('Fischerboot fährt ruhig', ruck === 0, `${ruck}, höchstens ${schnell.toFixed(2)} Felder/s`);
+  }
   console.log(fehler ? `\n${fehler} Prüfung(en) fehlgeschlagen` : '\nAlles in Ordnung');
   process.exit(fehler ? 1 : 0);
 }

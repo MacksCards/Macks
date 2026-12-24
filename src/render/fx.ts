@@ -232,10 +232,10 @@ export class Fx {
   }
   private ground(x: number, y: number) { return this.isWater(x, y) ? 0.02 : Math.max(0.02, this.height(x, y)); }
 
-  /** Mündungsfeuer + Pulverdampf an (x,y,z), Richtung (dx,dz) */
-  private muzzle(x: number, y: number, z: number, dx: number, dz: number, big: number) {
-    this.glow.spawn(K.Blitz, x + dx * 0.08, y, z + dz * 0.08, dx * 0.4, 0, dz * 0.4, 0.12 + big * 0.04);
-    this.glow.spawn(K.Blitz, x + dx * 0.18, y, z + dz * 0.18, dx * 0.8, 0.05, dz * 0.8, 0.09);
+  /** Mündungsfeuer + Pulverdampf an (x,y,z), Richtung (dx,dz); vor = Abstand des Blitzes (klein, wenn (x,y,z) genau die Mündung ist) */
+  private muzzle(x: number, y: number, z: number, dx: number, dz: number, big: number, vor = 1) {
+    this.glow.spawn(K.Blitz, x + dx * 0.08 * vor, y, z + dz * 0.08 * vor, dx * 0.4 * vor, 0, dz * 0.4 * vor, 0.12 + big * 0.04);
+    this.glow.spawn(K.Blitz, x + dx * 0.18 * vor, y, z + dz * 0.18 * vor, dx * 0.8 * vor, 0.05, dz * 0.8 * vor, 0.09);
     for (let i = 0; i < 5 + big * 7; i++) {
       const s = 0.4 + Math.random() * 1.4 * (0.6 + big * 0.4);
       this.soft.spawn(K.Rauch, x + dx * 0.12, y, z + dz * 0.12, dx * s + (Math.random() - 0.5) * 0.5, 0.1 + Math.random() * 0.3, dz * s + (Math.random() - 0.5) * 0.5, 2 + Math.random() * 2 * (big + 0.5));
@@ -275,7 +275,8 @@ export class Fx {
   }
 
   /** Schuss oder Schlag zeigen (Spielfeld-Koordinaten) */
-  shot(kind: ShotKind, fx: number, fy: number, tx: number, ty: number, hit: boolean) {
+  /** ab = Mündung der Waffe in der Welt (wenn die Figur zu sehen ist) */
+  shot(kind: ShotKind, fx: number, fy: number, tx: number, ty: number, hit: boolean, ab?: THREE.Vector3 | null) {
     let dx = tx - fx, dz = ty - fy;
     const d = Math.hypot(dx, dz) || 1;
     dx /= d; dz /= d;
@@ -295,7 +296,7 @@ export class Fx {
       }
       case 'muskete': {
         const y = this.ground(fx, fy) + 0.32;
-        this.muzzle(fx + dx * 0.15, y, fy + dz * 0.15, dx, dz, 0);
+        if (ab) this.muzzle(ab.x, ab.y, ab.z, dx, dz, 0, 0.3); else this.muzzle(fx + dx * 0.15, y, fy + dz * 0.15, dx, dz, 0);
         this.delayed.push({ t: this.time + 0.06 + d * 0.01, fn: () => {
           if (water && !hit) for (let i = 0; i < 4; i++) this.soft.spawn(K.Gischt, tx, 0.05, ty, (Math.random() - 0.5) * 0.3, 0.8 + Math.random(), (Math.random() - 0.5) * 0.3, 0.6);
           else { this.soft.spawn(K.Staub, tx, ty3, ty, 0, 0.3, 0, 0.7); this.glow.spawn(K.Funke, tx, ty3, ty, 0, 0.8, 0, 0.3); }
@@ -304,6 +305,7 @@ export class Fx {
       }
       case 'kanone': {
         const y = this.ground(fx, fy) + 0.16;
+        if (ab) { this.muzzle(ab.x, ab.y, ab.z, dx, dz, 1, 0.4); this.ball(ab.x, ab.y, ab.z, tx, ty3, ty, water, hit); break; }
         this.muzzle(fx + dx * 0.25, y, fy + dz * 0.25, dx, dz, 1);
         this.ball(fx + dx * 0.3, y, fy + dz * 0.3, tx, ty3, ty, water, hit);
         break;

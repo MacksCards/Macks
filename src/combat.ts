@@ -815,6 +815,8 @@ function acquire(g: Game, owner: number, x: number, y: number, r: number, opts: 
   return best;
 }
 
+/** Zeit zum Ausholen bzw. Anlegen vor dem ersten Schlag oder Schuss (s) – so sieht man die Waffe hochgehen, bevor es knallt */
+const ZIELEN: Record<UnitType, number> = { infanterie: 0.25, reiter: 0.25, musketier: 0.5, kanonier: 1 };
 function shotKind(type: UnitType): ShotKind {
   return type === 'musketier' ? 'muskete' : type === 'kanonier' ? 'kanone' : 'schwert';
 }
@@ -914,6 +916,9 @@ function tickUnit(g: Game, u: Unit, dt: number) {
       if (inRange) {
         u.path = [];
         u.dir = Math.atan2(tx - u.x, ty - u.y);
+        // frisch in Reichweite: erst ausholen bzw. anlegen, dann der erste Schlag oder Schuss
+        if (u.aim === undefined || g.time - u.aim > 1) u.cd = Math.max(u.cd, ZIELEN[u.type]);
+        u.aim = g.time;
         if (u.cd <= 0) {
           u.cd = d.interval;
           u.atk = g.time;

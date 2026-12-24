@@ -264,7 +264,8 @@ for (const id of ids) {
   const mesh = [nah.mesh, ...(fern ? [fern.mesh] : [])];
   mesh.forEach((m, i) => { nodes.push({ name: m.name, mesh: i, skin: 0 }); wurzeln.push(nodes.length - 1); });
   const tex = (i) => ({ index: i });
-  const mat = (g, i, name) => { const { alphaMode, alphaCutoff, doubleSided } = g.j.materials[0]; return { name, alphaMode, alphaCutoff, doubleSided, pbrMetallicRoughness: { baseColorTexture: tex(i), metallicRoughnessTexture: tex(i + 2) }, normalTexture: tex(i + 1), occlusionTexture: tex(i + 2) }; };
+  // metallicFactor bleibt erhalten: Bei Tieren ist er 0, weil der Metall-Kanal dort sagt, was wie gebacken bleibt (Hufe, Leder)
+  const mat = (g, i, name) => { const { alphaMode, alphaCutoff, doubleSided, pbrMetallicRoughness: { metallicFactor } = {} } = g.j.materials[0]; return { name, alphaMode, alphaCutoff, doubleSided, pbrMetallicRoughness: { baseColorTexture: tex(i), metallicRoughnessTexture: tex(i + 2), metallicFactor }, normalTexture: tex(i + 1), occlusionTexture: tex(i + 2) }; };
   const j = {
     asset: { version: '2.0', generator: 'figuren-spielfassung' }, extensionsUsed: ['EXT_texture_webp', 'EXT_meshopt_compression', 'KHR_mesh_quantization'], extensionsRequired: ['EXT_texture_webp', 'EXT_meshopt_compression', 'KHR_mesh_quantization'],
     scene: 0, scenes: [{ nodes: wurzeln }], nodes, meshes: mesh, skins: [{ joints: gelenke, inverseBindMatrices: ibm }], animations: animations.length ? animations : undefined,
@@ -278,7 +279,7 @@ for (const id of ids) {
   k2.writeUInt32LE(bin.length, 0); k2.writeUInt32LE(0x004e4942, 4);
   writeFileSync(join(ZIEL, `${id}.glb`), Buffer.concat([kopf, js, k2, bin]));
   // Eintrag für die Liste: alles, was das Spiel über die Figur wissen muss
-  const { datei, fern: _f, grenze_dreiecke, luft, ...rest } = meta;
+  const { datei, fern: _f, grenze_dreiecke, luft, sattel, dollen, griffe, zuendloch, ...rest } = meta; // (Maße nur für die Werkbank)
   manifest[`figur-${id}`] = { file: `figuren/spiel/${id}.glb`, art: 'figur', meta: { ...rest, id } };
   const gross = 28 + js.length + bin.length, bildBytes = auftrag.reduce((a, b) => a + b.groesse * b.groesse * 4 * 4 / 3, 0);
   console.log(`${id}: ${(gross / 1024).toFixed(0)} KB (vorher ${((readFileSync(nahDatei).length + (F ? readFileSync(fernDatei).length : 0)) / 1024).toFixed(0)}), Dreiecke ${nah.dreiecke}/${fern?.dreiecke ?? '–'}, Punkte ${nah.punkte}/${fern?.punkte ?? '–'}, Bilder im Grafikspeicher ${(bildBytes / 1048576).toFixed(1)} MB, Bilder je Bewegung: ${info.join(', ') || 'keine'}`);
