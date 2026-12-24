@@ -220,18 +220,20 @@ def ladestock():
 
 
 GLUT = (0.010, -0.004, 0.374)      # glimmendes Ende der Lunte, vom Griff aus
+LUNTE_UNTEN = -0.470               # Eisenspitze
 
 
 def lunte():
-    """Luntenstock: Stock mit eiserner Klemme, darum gewickelte Lunte mit glimmendem Ende."""
-    st = dreh_z([(-0.215, 0.0070), (-0.20, 0.0088), (0.0, 0.0092), (0.260, 0.0080)], 36, name='stock')
+    """Luntenstock: Stock mit eiserner Klemme, darum gewickelte Lunte mit glimmendem Ende; unten eine Eisenspitze, damit man ihn beim
+    Laden neben sich in den Boden stecken kann."""
+    st = dreh_z([(-0.436, 0.0080), (-0.20, 0.0088), (0.0, 0.0092), (0.260, 0.0080)], 36, name='stock')
     fein(st, 3)
     P = szene.punkte(st)
     sk.verschieben(st, 0.0006 * sk.rauschen(P, 45, 2, 6))
     szene.merkmal(st, 'faser', P)
     szene.merkmal(st, 'tonung', np.ones((len(P), 3)) * (1 - 0.35 * sk.weich(P[:, 2], 0.16, 0.26) - 0.2 * sk.maske_band(P[:, 2], -0.05, 0.05, 0.03))[:, None])
     material.zuweisen(st, material.holz('#6f4c2c', 'luntenholz', 0.8, schmutz=0.1))
-    ei = [dreh_z([(0.235, 0.0086), (0.237, 0.0104), (0.272, 0.0098), (0.284, 0.0048)], 32, name='tuelle')]
+    ei = [dreh_z([(LUNTE_UNTEN, 0.0004), (-0.464, 0.0026), (-0.440, 0.0056), (-0.437, 0.0094), (-0.404, 0.0098), (-0.402, 0.0084)], 32, name='spitze'), dreh_z([(0.235, 0.0086), (0.237, 0.0104), (0.272, 0.0098), (0.284, 0.0048)], 32, name='tuelle')]
     for s in (1, -1):
         ei.append(formen.schlauch([(0, 0, 0.276), (0, s * 0.012, 0.290), (0, s * 0.015, 0.308), (0, s * 0.006, 0.326), (0, s * 0.0035, 0.338), (0, s * 0.010, 0.350)], [0.0042, 0.0038, 0.0034, 0.0030, 0.0030, 0.0022], 0.001).netz('klemme', 0.0009))
     e = zusammen('klemme', *ei)
@@ -247,9 +249,9 @@ def lunte():
     glut, asche = sk.weich(ab, 0.007, 0.001), sk.weich(ab, 0.022, 0.008)
     szene.merkmal(lu, 'tonung', (np.ones((len(P), 3)) * (1 - 0.75 * asche)[:, None]) * (1 - glut)[:, None] + glut[:, None] * [1.0, 0.22, 0.05])
     material.zuweisen(lu, material.leinen('#b39a68', 'luntenschnur', 0.5, 0.1))
-    nah = zusammen('lunte_nah', dreh_z([(-0.215, 0.0080), (0.092, 0.0094)], 6, name='stock', deckel=True), dreh_z([(0.090, 0.0100), (0.096, 0.0156), (0.214, 0.0156), (0.224, 0.0100)], 8, name='wicklung', deckel=False), dreh_z([(0.222, 0.0098), (0.274, 0.0100), (0.290, 0.0060)], 6, name='tuelle', deckel=False),
+    nah = zusammen('lunte_nah', dreh_z([(LUNTE_UNTEN, 0.0008), (-0.438, 0.0092), (0.092, 0.0096)], 6, name='stock', deckel=False), dreh_z([(0.090, 0.0100), (0.096, 0.0156), (0.214, 0.0156), (0.224, 0.0100)], 8, name='wicklung', deckel=False), dreh_z([(0.222, 0.0098), (0.274, 0.0100), (0.290, 0.0060)], 6, name='tuelle', deckel=False),
                   *[roehre([(0, 0, 0.276), (0, s * 0.015, 0.303), (0, s * 0.0045, 0.332), (0, s * 0.010, 0.350)], [0.0044, 0.0038, 0.0034, 0.0024], 4, 'klemme') for s in (1, -1)], roehre(hoch[[0, 34, 70, 100, 129]], 0.0040, 4, 'lunte'), roehre(fall[[0, 24, 49]], 0.0038, 4, 'ende'))
-    fern = zusammen('lunte_fern', dreh_z([(-0.215, 0.0105), (0.280, 0.0115)], 3, name='stock', deckel=False), dreh_z([(0.27, 0.0130), (0.372, 0.0070)], 3, name='kopf'))
+    fern = zusammen('lunte_fern', dreh_z([(LUNTE_UNTEN, 0.0060), (0.280, 0.0115)], 3, name='stock', deckel=False), dreh_z([(0.27, 0.0130), (0.372, 0.0070)], 3, name='kopf'))
     alle = [st, e, lu]
     R, p = in_die_hand([nah, fern, *alle], 'l')
     sichern('n_lunte_form', nah, fern)

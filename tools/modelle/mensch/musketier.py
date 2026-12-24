@@ -37,7 +37,7 @@ def hut():
     ringe = [np.stack([KX * a * np.sin(w), -KY * a * np.cos(w), np.full(n, h)], 1) for a, h, _ in kr]
     rx, ry = KX * 1.11, KY * 1.11
     BR = 0.078 * (1.0 + 0.05 * np.cos(w) - 0.10 * np.exp(-((w - 1.45) / 0.8) ** 2))
-    hoch = np.exp(-(np.abs(w - 1.50) / 0.78) ** 2.6)          # links aufgeschlagen
+    hoch = np.exp(-(np.abs(w - 1.50) / 0.80) ** 2.0)          # links aufgeschlagen, mit weichem Übergang (keine Ecke vorn)
     m = 46
     t = np.linspace(0, 1, m)
     phi = np.radians(-9 + 6 * np.cos(2 * w + 0.4) + 7 * np.sin(3 * w + 0.6))[None] * t[:, None] ** 0.8 * (1 - hoch) + hoch * np.radians(94) * sk.weich(t, 0.02, 0.42)[:, None]
@@ -353,7 +353,7 @@ def tasche():
     nn /= np.linalg.norm(nn)
     q = np.cross(nn, [0, 0, 1.0])
     A = np.stack([q, nn, [0, 0, 1.0]], 1)          # quer, nach außen, oben
-    c = p + nn * 0.017
+    c = p + nn * 0.0125                                    # liegt am Schoß an
     B_ = formen.vereinen(formen.quader((0, 0, 0), (0.027, 0.0125, 0.029), 0.011), formen.ellipsoid((0, 0.003, -0.012), (0.028, 0.0155, 0.020)), weich=0.012)
     klappe = formen.vereinen(formen.quader((0, 0.0045, 0.010), (0.0285, 0.0118, 0.0215), 0.009), weich=0).minus(formen.quader((0, -0.006, -0.004), (0.05, 0.0165, 0.030), 0.004), 0.003)
     b, k = B_.netz('beutel', 0.0011), klappe.netz('klappe', 0.0011)
@@ -376,11 +376,15 @@ def tasche():
     tt = np.argmin(((Pn[:, None] - H_[None, ::3]) ** 2).sum(2), 1) / 29
     szene.merkmal(ho_, 'tonung', np.where(tt[:, None] > 0.74, [[0.55, 0.42, 0.22]], np.where(tt[:, None] < 0.06, [[0.35, 0.22, 0.12]], (1 - 0.55 * sk.weich(tt, 0.25, 0.8))[:, None] * np.array([[0.95, 0.88, 0.72]]) + 0.10 * sk.rauschen(Pn, (40, 40, 40), 3, 2)[:, None])))
     material.zuweisen(ho_, material.schlicht('#cdbb94', 0.38, 0, 'horn'))
-    alle = [b, k, kn, rie, ho_]
+    # Tragschnur des Horns: von beiden Enden hinauf unter die Leibbinde
+    sl = [formen.kurve(np.array(q), 40) for q in ([H_[4] + [0, 0.006, 0.010], (-0.034, 0.012, 0.038), (-0.020, 0.004, 0.056), (-0.014, -0.004, 0.070)], [H_[78] + [0, 0.004, 0.006], (-0.006, 0.0215, -0.030), (0.0065, 0.0225, 0.006), (0.0105, 0.0160, 0.036), (0.0085, 0.002, 0.056), (0.006, -0.004, 0.070)])]
+    schn = zusammen('hornschnur', *[seil(q, 0.0019, 0.007, 'hornschnur', 10) for q in sl])
+    material.zuweisen(schn, material.leder('#3f2917', 'hornschnur', schmutz=0.2))
+    alle = [b, k, kn, rie, ho_, schn]
     lb = formen.aussen_richten(formen.ringe('beutel', [formen.ring((0, y, z), rx, ry, 10, (0, 0, 1), (0, 1, 0), 3.0) for z, rx, ry, y in ((-0.032, 0.018, 0.009, 0.003), (-0.020, 0.0285, 0.0165, 0.003), (0.010, 0.0295, 0.0165, 0.002), (0.031, 0.0270, 0.0100, 0.000))], True, True))
     lr_ = riemen(formen.kurve(np.array([(0, -0.003, 0.018), (0, 0.004, 0.040), (0, -0.004, 0.068)]), 4), np.tile([0, 1.0, 0.1], (4, 1)), 0.018, 0.0036, 'halter', 0.0, 2)
     lh = roehre(H_[[0, 22, 45, 67, 89]], rr[[2, 22, 45, 67, 89]] * 1.05, 6, 'horn')
-    form = zusammen('tasche', lb, lr_, lh)
+    form = zusammen('tasche', lb, lr_, lh, roehre(sl[0][[0, 14, 27, 39]], 0.0024, 3, 'schnur', False), roehre(sl[1][[0, 10, 20, 30, 39]], 0.0024, 3, 'schnur', False))
     for o in [*alle, form]:
         szene.setze_punkte(o, szene.punkte(o) @ A.T + c)
     sichern('m_tasche_form', form)
@@ -589,7 +593,15 @@ def anhaengen(K, arm):
         d, i = baum.query(Q, k=4)
         g = 1 / (d + 1e-4)
         return (WW[i] * (g / g.sum(1, keepdims=True))[..., None]).sum(1)
-    skelett.setzen(K['bandelier'], arm, vom_wams(szene.punkte(K['bandelier'])))
+    # unter der Leibbinde geht der Riemen genau mit ihr und liegt tief genug, damit er beim Laufen nicht durchsticht
+    Q, B, WB = szene.punkte(K['bandelier']), szene.punkte(K['binde']), skelett.lesen(K['binde'], arm)
+    k = sk.weich(Q[:, 2], 0.645, 0.622)[:, None]
+    skelett.setzen(K['bandelier'], arm, vom_wams(Q) * (1 - k) + WB[cKDTree(B).query(Q)[1]] * k)
+    innen = (Q - [0, -0.010, 0]) * [1, 1, 0]
+    szene.setze_punkte(K['bandelier'], Q - innen / np.linalg.norm(innen, axis=1)[:, None] * 0.006 * k)
+    # Beutel und Horn dicht an den Schoß, der Halter bis an die Leibbinde
+    Q = szene.punkte(K['tasche'])
+    szene.setze_punkte(K['tasche'], Q + np.outer(0.009 + 0.011 * sk.weich(Q[:, 2], 0.560, 0.600), [1, 0.12, 0]))
     Q, E = szene.punkte(K['flaschen']), szene.kanten(K['flaschen'])
     n, nr = connected_components(coo_matrix((np.ones(len(E)), (E[:, 0], E[:, 1])), (len(Q), len(Q))), False)
     W1 = vom_wams(np.stack([Q[nr == k].mean(0) for k in range(n)]))
@@ -621,7 +633,7 @@ def TEILE():
         dict(name='bandelier', fertig=True, form=[('m_bandelier_form', 'bandelier')], fein=[('m_bandelier', n) for n in ('bandelier', 'nieten', 'schnuere')], nah=104, stuecke=2, gewichte=T.koller_gewichte, kaefig=0.004, umgebung=['kragen', 'flaschen']),
         dict(name='flaschen', fertig=True, form=[('m_bandelier_form', 'flaschen')], fein=[('m_bandelier', 'flaschen'), ('m_bandelier', 'schnuere')], nah=FLASCHEN * 34, stuecke=FLASCHEN, gewichte=flaschen_gewichte, kaefig=0.004, bild=1.1, glatt=0, umgebung=['koller', 'bandelier']),
         dict(name='binde', fertig=True, form=[('m_binde_form', 'binde')], fein=[('m_binde', 'binde'), ('m_binde', 'fransen')], nah=280, stuecke=6, weit=0.04, gewichte=binde_gewichte, kaefig=0.007, umgebung=[]),
-        dict(name='tasche', fertig=True, form=[('m_tasche_form', 'tasche')], fein=[('m_tasche', n) for n in ('beutel', 'klappe', 'beutelknopf', 'halter', 'horn')], nah=130, stuecke=8, gewichte=tasche_gewichte, kaefig=0.006, umgebung=[]),
+        dict(name='tasche', fertig=True, form=[('m_tasche_form', 'tasche')], fein=[('m_tasche', n) for n in ('beutel', 'klappe', 'beutelknopf', 'halter', 'horn', 'hornschnur')], nah=172, stuecke=10, gewichte=tasche_gewichte, kaefig=0.006, umgebung=[]),
         dict(name='hose', form=T.hose_mit_futter, fein=[('m_hose', 'hose')], nah=300, stuecke=5, unter=['schoesse'], weg=lambda c: c[:, 2] > 0.535, umgebung=['schoesse'], tiefe=0.03, rand=6, weit=0.03, kaefig=0.012, gewichte=T.hose_gewichte, schnitt=T.hose_schmal),
         dict(name='struempfe', form=[('a_strumpf_roh', 'strumpf')], fein=[('m_strumpf', 'strumpf')], nah=132, stuecke=4, bild=0.7, unter=['schuhe'], tiefe=0.03, rand=5),
         dict(name='schuhe', form=T.gefuellt([('a_schuhe', n) for n in ('schuh_l', 'sohle_l', 'schuh_r', 'sohle_r')]), fein=[('a_schuhe', n) for n in ('schuh_l', 'sohle_l', 'schuh_r', 'sohle_r')], nah=360, wichtig=T.schuh_wichtig, stuecke=8, bild=0.8, kaefig=0.010),
@@ -643,10 +655,10 @@ def binde_gewichte(P, W, namen):
 
 
 def tasche_gewichte(P, W, namen):
-    """Beutel und Horn liegen auf dem rechten Schoß und gehen als Ganzes ein wenig mit dem Schenkel."""
-    Z = T.nur_huefte(P, W, namen) * 0.70
-    Z[:, namen.index('oberschenkel_r')] = 0.30
-    return Z
+    """Beutel und Horn liegen auf dem rechten Schoß und gehen als Ganzes genau mit ihm; Halter und Schnur stecken oben fest in der Leibbinde."""
+    m = P[P[:, 2] < 0.565].mean(0)[None]
+    k = sk.weich(P[:, 2], 0.560, 0.594)[:, None]
+    return np.repeat(T.schoss_gewichte(m, np.zeros((1, len(namen))), namen), len(P), 0) * (1 - k) + T.nur_huefte(P, W, namen) * k
 
 
 BESITZER = ('feder', 'binde', 'hose')
@@ -703,3 +715,23 @@ def haare_ordnen(P):
     k = sk.weich(P[:, 1], -0.060, -0.030)
     q[:, :2] = m + d * (1 + (f - 1) * k)[:, None]
     return q
+
+
+def scheitel(L):
+    """Kopfhaut in Haarfarbe malen, so weit das Haar reicht: Fällt der Hut ab, sieht man zwischen den Strähnen keine nackte Haut."""
+    import alltag_kopf as A
+    o, a = L['kopf'], A.ART[KZ]
+    Q = K.kopfmass()[1](szene.punkte(o))
+    x, y, z = np.abs(Q[:, 0]), Q[:, 1], Q[:, 2]
+    linie = np.interp(y, [-0.085, -0.055, -0.040, -0.022, 0.004, 0.02, 0.03], [0.972, 0.962, 0.945, 0.925, 0.895, 0.876, 0.872])
+    k = sk.weich(z, linie - 0.004, linie + 0.004) * (1 - sk.maske_kugel(np.c_[x, y, z], (0.052, -0.011, 0.916), (0.016, 0.018, 0.024), 0.7))
+    # Strähnen als feine Rillen, vom Wirbel nach außen gekämmt
+    w = np.arctan2(Q[:, 0], Q[:, 1] - 0.020)
+    r = np.hypot(Q[:, 0], Q[:, 1] - 0.020)
+    str_ = sk.rauschen(np.c_[np.cos(w) * 0.05, np.sin(w) * 0.05, r * 0.10 + z * 0.10], 420, 3, 4)
+    sk.verschieben(o, k * sk.weich(z, 0.945, 0.965) * (0.0010 + 0.0011 * str_))
+    k = k[:, None]
+    lin = lambda h: (np.array([int(h[i:i + 2], 16) for i in (1, 3, 5)]) / 255) ** 2.2  # noqa: E731
+    dunkel = lin(a['haar']) / lin(a['haut']) * (0.70 + 0.55 * str_)[:, None]
+    szene.merkmal(o, 'tonung', A._ton(o) * (1 - k) + dunkel * k)
+    print('Kopfhaut in Haarfarbe:', round(float((k > 0.5).mean()), 3), flush=True)

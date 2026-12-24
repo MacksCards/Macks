@@ -2,6 +2,7 @@
 Alle Punkte in Figur-Achsen: x zu seiner Linken, −y nach vorn, z nach oben, Figur 1 hoch."""
 import os
 import numpy as np
+from scipy.spatial.transform import Rotation
 import bewegungen as be
 from lib import bewegung as bw
 from lib.bewegung import dreh, verlauf
@@ -21,6 +22,19 @@ class Bew(be.Bew):
         if self.schleife:      # Phase 1 ist wieder Phase 0
             schluessel = {p: v for p, v in schluessel.items() if p < 1}
         return super().werkzeug(seite, schluessel, **kw)
+
+    def werkzeug_steht(self, seite, von, bis):
+        """Zwischen zwei Phasen lässt die Hand das Werkzeug los: Es bleibt genau dort stehen, wo es bei „von“ war."""
+        k, fest = f'werkzeug_{seite}', {}
+
+        def f(ph, D, H):
+            if not von <= ph < bis:
+                return None
+            if not fest:
+                fest['z'] = D[self.rig.nr[k]].copy(), H[self.rig.nr[k]].copy()
+            return fest['z']
+        self.welt = {**self.welt, k: f}
+        return self
 
     def _loese_arm(self, ph, R, D, H, h):
         """Der Unterarm nimmt einen Teil der Handdrehung mit. Dreht die Hand über 180° hinaus, bleibt er auf seinem Weg, statt umzuklappen."""
@@ -277,14 +291,22 @@ def musketier(arm, so):
     b.pose(TR, {'huefte': (0.000, -0.041, -0.042)}, **plus(ZIEL, brust=(0.8, 0, 0)))
     b.pose(TR + 0.030, {'huefte': (-0.004, -0.018, -0.044)}, **plus(ZIEL, huefte=(-4, -5, 0), bauch=(-3, -2, 0), brust=(-9, -6, -1), hals=(-2, 3, 0), kopf=(-6, 5, 2), schulter_r=(0, -10, 5)))
     b.pose(TR + 0.075, {'huefte': (-0.003, -0.020, -0.042)}, **plus(ZIEL, huefte=(-3, -4, 0), bauch=(-2, -1, 0), brust=(-6, -4, -1), hals=(-2, 3, 0), kopf=(-4, 5, 3), schulter_r=(0, -6, 3)))
-    b.pose(0.615, {'huefte': (0.000, -0.024, -0.034)}, huefte=(3, -22, 0), bauch=(3, -4, 0), brust=(5, -6, 0), hals=(4, 9, 0), kopf=(8, 8, -1), schulter_l=(0, -8, 0), schulter_r=(0, 4, 0))
-    b.pose(0.70, {'huefte': (-0.004, -0.012, -0.030)}, huefte=(3, -14, 1), bauch=(4, -3, -1), brust=(8, -5, -1), hals=(7, 4, 0), kopf=(13, 0, 0), schulter_l=(0, -5, 0), schulter_r=(0, 5, 0))
-    b.pose(0.80, {'huefte': (-0.008, -0.004, -0.028)}, huefte=(2, -10, 2), bauch=(3, -2, -1), brust=(6, -3, -1), hals=(5, 4, 0), kopf=(9, 2, 0), schulter_l=(0, -2, 0), schulter_r=(0, 3, 2))
-    b.pose(0.92, {'huefte': (-0.012, 0.003, -0.016)}, **plus(RUMPF, brust=(-1.5, 0, 0)))
+    b.pose(0.615, {'huefte': (0.000, -0.024, -0.034)}, huefte=(3, -20, 0), bauch=(3, -5, 0), brust=(6, -6, 0), hals=(4, 9, 0), kopf=(8, 8, -1), schulter_l=(0, -8, 0), schulter_r=(0, 4, 4))
+    LADEN = dict(huefte=(4, -8, 1), bauch=(5, -4, -1), brust=(9, -8, -2), hals=(5, 10, -4), kopf=(6, 18, -5), schulter_l=(0, -12, -4), schulter_r=(0, 8, 4))
+    b.pose(0.69, {'huefte': (-0.004, -0.012, -0.034)}, **LADEN)
+    b.pose(0.735, {'huefte': (-0.005, -0.013, -0.036)}, **plus(LADEN, brust=(1.5, 0, 0), kopf=(3, 0, 0)))
+    b.pose(0.785, {'huefte': (-0.006, -0.010, -0.034)}, **LADEN)
+    b.pose(0.85, {'huefte': (-0.008, -0.004, -0.028)}, huefte=(3, -9, 2), bauch=(3, -2, -1), brust=(6, -3, -1), hals=(5, 4, 0), kopf=(9, 2, 0), schulter_l=(0, -3, 0), schulter_r=(0, 3, 3))
+    b.pose(0.94, {'huefte': (-0.012, 0.003, -0.016)}, **plus(RUMPF, brust=(-1.5, 0, 0)))
     vr = (0.0, -0.02, -1.0)
     ANL = np.array([-0.082, -0.205, 0.800])
     rauf = ((-0.215, -0.225, 0.720), (-0.12, -0.10, 0.98), (0.25, -0.96, 0.0))        # fast senkrecht vor der rechten Schulter
-    port = lambda dz, n=0.0: ((-0.150, -0.232, 0.645 + dz), (0.16, -0.10 - n, 0.98), (0.10, -0.99, 0.0))  # noqa: E731
+    LU = e([0.71, -0.17, 0.70])
+    LP = np.array([-0.170, -0.190, 0.560])
+    RUTSCH = 0.170                                    # so weit gleitet die Muskete dabei durch die rechte Hand, bis die linke an die Mündung reicht
+    lad = lambda dz: (tuple(LP + LU * dz), tuple(LU), (0.10, -0.95, -0.30))  # noqa: E731
+    from musketier import MUENDUNG
+    MU = LP + LU * (float(MUENDUNG[2]) - RUTSCH)                # Laufmündung beim Laden
     # Schulterlage in Figur-Achsen umrechnen: Brust in der Ausgangspose
     Dq = dreh(*RUMPF['huefte']) @ dreh(*RUMPF['bauch']) @ dreh(*RUMPF['brust'])
     t0 = Neu(rig, 'hilfe', 0.1)
@@ -302,15 +324,14 @@ def musketier(arm, so):
         TR + 0.022: (tuple(ANL + [-0.004, 0.036, 0.010]), (-0.01, -0.985, 0.150), (0.0, -0.15, -0.985)),
         TR + 0.060: (tuple(ANL + [-0.003, 0.026, 0.006]), (-0.01, -0.990, 0.105), (0.0, -0.10, -0.99)),
         TR + 0.105: (tuple(ANL + [0.0, 0.010, -0.004]), (0.0, -0.998, 0.040), vr),
-        0.655: ((-0.140, -0.240, 0.700), (0.10, -0.62, 0.78), (0.05, -0.78, -0.62)),
-        0.715: port(0.012),
-        0.748: port(-0.030, 0.02),
-        0.775: port(0.010),
-        0.800: port(-0.022, 0.02),
-        0.830: port(0.030),
+        0.635: ((-0.150, -0.235, 0.620), (0.26, -0.52, 0.81), (0.05, -0.78, -0.62)),
+        0.685: lad(0.0), 0.720: lad(0.004), 0.755: lad(0.0), 0.785: lad(0.006),          # Mündung tief vor der linken Hand: Pulver und Kugel hinein
+        0.815: lad(-0.030), 0.840: lad(0.020), 0.862: lad(-0.022),                       # zweimal aufstoßen, damit die Ladung sitzt
         0.900: ((-0.150, -0.200, 0.735), (-0.18, 0.14, 0.97), (0.33, -0.92, 0.18)),
         0.970: s0, 1.0: s0}, pol=(0.95, 0.25, -0.75), ruhe=G['r'],
-               spin={0.0: 0, 0.10: 15, 0.19: 65, 0.29: 118, TR: 120, TR + 0.105: 120, 0.655: 50, 0.715: 8, 0.80: 0, 0.97: 0})      # die Hand greift um: beim Zielen von rechts unten, Ellenbogen gesenkt
+               spin={0.0: 0, 0.10: 15, 0.19: 65, 0.29: 118, TR: 120, TR + 0.105: 120, 0.635: 45, 0.685: 10, 0.80: 0, 0.97: 0})      # die Hand greift um: beim Zielen von rechts unten, Ellenbogen gesenkt
+    glitt = verlauf({0.0: 0.0, 0.605: 0.0, 0.680: RUTSCH, 0.865: RUTSCH, 0.930: 0.0, 1.0: 0.0}, False, False)
+    b.zusatz.append(lambda ph, R, t: t.__setitem__(rig.nr['werkzeug_r'], -np.asarray(G['r'][1]) * float(np.ravel(glitt(ph))[0])))
     # Gabel: aufheben, vor sich setzen; Auflage genau unter dem Lauf
     S1 = np.array([-0.020, -0.470, 0.0])
     auflage = ANL + np.array([0, -1.0, 0.012]) * 0.155 + [0, 0, -0.012]
@@ -319,14 +340,16 @@ def musketier(arm, so):
     l1 = np.linalg.norm(auflage - S1)
     GABEL_PASST.append(round(float(l1), 4))
     nach = lambda dy, dz: (tuple(np.array(vor[0]) + [0, dy, dz]), vor[1], vor[2])  # noqa: E731
+    fuell = lambda dx, dy, dz: (tuple(MU + [dx, dy, dz]), (0.16, -0.16, 0.97), (-0.55, -0.82, -0.05))  # noqa: E731      Hand kippt das Pulver in den Lauf
     b.werkzeug('l', {
         0.00: WACHE_G,
         0.12: ((0.165, -0.255, 0.700), (0.02, 0.02, 1.0), (0.35, -0.93, 0.0)),
         0.21: ((0.045, -0.330, 0.705), (-0.02, 0.16, 0.985), (0.18, -0.97, 0.1)),
         0.27: vor, TR: vor, TR + 0.022: nach(0.012, 0.0), TR + 0.075: vor, 0.575: vor,
-        0.66: ((0.080, -0.320, 0.695), (0.05, 0.10, 0.99), (0.25, -0.96, 0.0)),
-        0.78: ((0.190, -0.215, 0.678), (0.00, 0.02, 1.0), (0.42, -0.90, 0.0)),
-        0.88: WACHE_G, 1.0: WACHE_G}, pol=(0.55, 0.5, -0.8), ruhe=G['l'])
+        0.63: ((0.130, -0.300, 0.760), (0.10, 0.02, 0.99), (0.10, -0.98, 0.10)),
+        0.690: fuell(0.050, 0.030, -0.030), 0.715: fuell(0.030, 0.0, 0.028), 0.735: fuell(0.034, 0.010, 0.020), 0.755: fuell(0.030, 0.0, 0.028), 0.785: fuell(0.050, 0.020, 0.0),
+        0.85: ((0.205, -0.225, 0.740), (0.06, 0.02, 1.0), (0.42, -0.90, 0.0)),
+        0.93: WACHE_G, 1.0: WACHE_G}, pol=(0.55, 0.5, -0.8), ruhe=G['l'])
     b.pose(0.0, feder=(0, 0, 0))
     b.pose(TR, feder=(0, 0, 0))
     b.pose(TR + 0.03, feder=(14, 0, 0))
@@ -345,11 +368,12 @@ def musketier(arm, so):
     LIEGT_G = ((0.345, 0.300, 0.036), (0.16, 0.985, -0.006), (0.98, -0.16, 0.05))
     b = sturz(rig, so, Neu, G, (H0['huefte'], RUMPF), FU, huelle('m', ('kopf', 'kragen', 'koller', 'schoesse')), {
         0.00: s0,
-        0.12: ((-0.262, -0.095, 0.732), (-0.30, 0.10, 0.95), (-0.10, -0.98, 0.08)),
-        0.30: ((-0.325, 0.020, 0.600), (-0.38, 0.12, 0.92), (-0.70, -0.60, -0.10)),
-        0.50: ((-0.350, 0.200, 0.360), (-0.38, 0.40, 0.84), (-0.85, -0.40, -0.10)),
-        0.64: ((-0.345, 0.325, 0.150), (-0.37, 0.72, 0.58), (-0.90, -0.40, 0.0)),
-        0.71: (LIEGT[0], (-0.36, 0.90, 0.16), LIEGT[2]), 0.76: (LIEGT[0], (-0.36, 0.92, 0.05), LIEGT[2]), 0.82: LIEGT, 1.0: LIEGT}, {
+        0.10: ((-0.262, -0.095, 0.732), (-0.44, 0.06, 0.90), (-0.10, -0.98, 0.08)),
+        0.22: ((-0.320, -0.020, 0.650), (-0.72, 0.06, 0.69), (-0.60, -0.62, -0.50)),
+        0.34: ((-0.345, 0.060, 0.520), (-0.80, 0.26, 0.54), (-0.55, -0.70, -0.45)),
+        0.48: ((-0.352, 0.200, 0.350), (-0.70, 0.62, 0.36), (-0.70, -0.68, -0.20)),
+        0.60: ((-0.350, 0.315, 0.165), (-0.50, 0.84, 0.20), (-0.86, -0.50, -0.05)),
+        0.68: (LIEGT[0], (-0.38, 0.92, 0.07), LIEGT[2]), 0.74: (LIEGT[0], (-0.36, 0.93, -0.01), LIEGT[2]), 0.82: LIEGT, 1.0: LIEGT}, {
         0.00: WACHE_G,
         0.12: ((0.268, -0.140, 0.725), (0.30, -0.10, 0.95), (0.60, -0.80, 0.0)),
         0.30: ((0.345, 0.000, 0.640), (0.55, 0.25, 0.80), (0.80, -0.55, 0.0)),
@@ -397,7 +421,7 @@ def meta_musketier():
 
 
 # ---------------------------------------------------------------- Kanonier
-KANONE = dict(stehen=(0.56, -0.10), schieben=1.285)      # Radachse des Geschützes, vom Kanonier aus (links, vorn) bzw. Abstand nach vorn beim Schieben
+KANONE = dict(stehen=(0.62, -0.10), schieben=1.285)      # Radachse des Geschützes, vom Kanonier aus (links, vorn) bzw. Abstand nach vorn beim Schieben
 ROHR_Z, MUND_Y, LOCH = 0.462, -0.590, (0.0, 0.205, 0.530)
 
 
@@ -472,7 +496,30 @@ def kanonier(arm, so):
     gang(b, rig, so, W, spur=0.044, stand=0.48, hub=0.066, mitte=0.085, auftritt=-8, abdruck=52)
     B.append(b)
 
-    # --- laden_feuern: Lunte ans Zündloch, Schuss, vor zur Mündung, auswischen und stopfen, zurück ---
+    # --- marsch: Gang ohne Geschütz, der Ladestock dient als Wanderstab, der Luntenstock pendelt in der Linken ---
+    W = 0.76
+    b = Neu(rig, 'marsch', 1.10, W)
+    b.halbschritt(0.0, {'huefte': (0, 0, -0.018)}, huefte=(4, -6, 1.0), bauch=(1, 3, 0), brust=(2, 6, -1), hals=(-2, -2, 0), kopf=(-2, -2, 0))
+    b.halbschritt(0.14, {'huefte': (0.009, 0, -0.014)}, huefte=(5, -3, -3.2), bauch=(1, 2, 2.0), brust=(3, 4, 1), hals=(-3, -2, 0.5), kopf=(-2, -1, 0))
+    b.halbschritt(0.30, {'huefte': (0.012, 0, 0.002)}, huefte=(4, 2, -2.6), bauch=(1, -1, 2.0), brust=(2, -2, 1.4), hals=(-2, 1, 0), kopf=(-2, 0.5, 0))
+    AUF, AB, y0 = 0.96, 0.42, -0.320      # der Stab steht mit dem linken Fuß und schwingt dann nach vorn
+    K_ = {}
+    for ph in np.linspace(0, 1, 25)[:-1]:
+        x, d = (ph - AUF) % 1.0, (AB - AUF) % 1.0
+        if x <= d:
+            tip = (-0.215, y0 + W * x, 0.0)
+        else:
+            u = (x - d) / (1 - d)
+            w = u * u * (3 - 2 * u)
+            tip = (-0.215 - 0.045 * np.sin(np.pi * u), y0 + W * d * (1 - w), 0.075 * np.sin(np.pi * u) ** 0.7)
+        K_[float(ph)] = st((tip[0], tip[1], 0.0), (-0.218, -0.160 - 0.060 * np.cos(2 * np.pi * (ph - AUF - 0.02))), tip[2])
+    b.werkzeug('r', K_, pol=(0.8, 0.6, -0.5), ruhe=G['r'])
+    tr = lambda dy, dz: ((0.232, -0.110 + dy, 0.560 + dz), (0.06, -0.62, 0.78), (0.10, -0.77, -0.62))  # noqa: E731
+    b.werkzeug('l', {0.0: tr(0.045, 0.004), 0.25: tr(0.0, -0.004), 0.5: tr(-0.055, 0.012), 0.75: tr(0.0, -0.004)}, pol=(0.6, 0.9, -0.4), ruhe=G['l'])
+    gang(b, rig, so, W, spur=0.050, stand=0.61, hub=0.046)
+    B.append(b)
+
+    # --- laden_feuern: Lunte ans Zündloch, Schuss, Luntenstock in den Boden, vor zur Mündung, mit beiden Händen auswischen und stopfen, zurück ---
     T = 4.5
     s = lambda t: t / T  # noqa: E731
     b = Neu(rig, 'laden_feuern', T)
@@ -496,60 +543,86 @@ def kanonier(arm, so):
         q = np.cross(u, v)
         w = np.radians(grad)
         return tuple(v * np.cos(w) + q * np.sin(w) + u * (u @ v) * (1 - np.cos(w)))
-    ZU = zuenden((-0.80, -0.22, 0.56), roll((0.80, 0.22, -0.56), (0.35, -0.90, -0.1), ROLL))
-    ZU2 = (tuple(np.array(ZU[0]) + [-0.006, 0, 0.050]), tuple(e(np.array(ZU[1]) + [0, 0, 0.10])), ZU[2])
-    HB = plus(RUMPF, huefte=(1, 20, 0), bauch=(1, 6, 1), brust=(3, 10, 3), hals=(0, 4, 0), kopf=(3, 6, 0), schulter_l=(0, 0, -6))
+    HD = np.array([-0.52, -0.50, 0.70])           # der Stock kommt von vorn oben: sein hinteres Ende bleibt vor dem Gesicht frei
+    ZU = zuenden(HD, roll(-HD, (0.35, -0.90, -0.1), ROLL))
+    ZU2 = (tuple(np.array(ZU[0]) + [-0.010, -0.008, 0.050]), tuple(e(np.array(ZU[1]) + [0, 0, 0.10])), ZU[2])
+    HB = plus(RUMPF, huefte=(2, 16, 1), bauch=(2, 5, 2), brust=(3, 8, 5), hals=(0, 6, 0), kopf=(3, 9, 0), schulter_l=(0, -8, -4))
     b.pose(0.0, H0, **RUMPF)
-    b.pose(s(0.26), {'huefte': (0.034, 0.000, -0.024)}, **plus(HB, kopf=(-1, 0, 0)))
-    b.pose(s(0.44), {'huefte': (0.040, 0.000, -0.028)}, **HB)
-    b.pose(s(0.50), {'huefte': (0.040, 0.000, -0.030)}, **HB)
-    b.pose(s(0.68), {'huefte': (0.010, 0.010, -0.040)}, **plus(RUMPF, huefte=(3, -4, 1), bauch=(3, -3, 0), brust=(6, -7, -2), hals=(4, -14, 2), kopf=(8, -24, 4), schulter_l=(0, 0, -12), schulter_r=(0, 0, 10)))       # duckt sich weg
-    b.pose(s(0.92), {'huefte': (0.000, -0.010, -0.034)}, **plus(RUMPF, huefte=(3, 0, 0), brust=(3, 0, 0), kopf=(3, 0, 0)))
-    b.pose(s(1.18), {'huefte': (-0.012, -0.300, -0.030)}, huefte=(7, 8, -1), bauch=(3, -2, 0), brust=(4, -6, 0), hals=(0, 6, 0), kopf=(2, 12, 0), schulter_l=(0, 0, 0), schulter_r=(0, 0, 0))
-    b.pose(s(1.46), {'huefte': (0.040, -0.680, -0.036)}, huefte=(8, 30, 0), bauch=(4, 4, 0), brust=(6, 4, 0), hals=(0, 8, 0), kopf=(3, 14, 0))
-    RAM = lambda n, w, y, x=0.0: ({'huefte': (0.215 + x, y, -0.078)}, dict(huefte=(15 + n, 62 + w, 0), bauch=(11, 8 + w, 0), brust=(13, 8 + w, 0), hals=(-4, 2 - w, 0), kopf=(-3, 6 - 2 * w, 0), schulter_l=(0, 0, 0), schulter_r=(0, 16, -4)))  # noqa: E731
-    for t, n, w, y in ((1.80, 0, -6, -1.000), (2.16, 4, 13, -0.915), (2.26, 4, 14, -0.912), (2.52, 0, -5, -0.978), (2.86, 5, 14, -0.912), (2.96, 5, 14, -0.910), (3.22, 0, 0, -0.960)):
+    b.pose(s(0.26), {'huefte': (0.040, 0.000, -0.024)}, **plus(HB, kopf=(-1, 0, 0)))
+    b.pose(s(0.44), {'huefte': (0.052, -0.004, -0.028)}, **HB)
+    b.pose(s(0.50), {'huefte': (0.052, -0.004, -0.030)}, **HB)
+    b.pose(s(0.66), {'huefte': (0.012, 0.010, -0.040)}, **plus(RUMPF, huefte=(3, -4, 1), bauch=(3, -3, 0), brust=(6, -7, -2), hals=(4, -14, 2), kopf=(8, -24, 4), schulter_l=(0, 0, -12), schulter_r=(0, 0, 10)))       # duckt sich weg
+    # Luntenstock links hinter sich in den Boden stecken (und am Ende wieder greifen)
+    BUECK = ({'huefte': (0.012, 0.010, -0.074)}, dict(huefte=(9, 16, 6), bauch=(6, 6, 6), brust=(6, 8, 7), hals=(2, 8, 0), kopf=(6, 14, 0), schulter_l=(0, 6, 7), schulter_r=(0, 0, 4)))
+    b.pose(s(0.90), BUECK[0], **BUECK[1])
+    b.pose(s(0.99), BUECK[0], **BUECK[1])
+    b.pose(s(1.24), {'huefte': (-0.012, -0.300, -0.030)}, huefte=(7, 8, -1), bauch=(3, -2, 0), brust=(4, -6, 0), hals=(0, 6, 0), kopf=(2, 12, 0), schulter_l=(0, 0, 0), schulter_r=(0, 0, 0))
+    b.pose(s(1.50), {'huefte': (0.090, -0.700, -0.036)}, huefte=(8, 34, 0), bauch=(4, 4, 0), brust=(6, 4, 0), hals=(0, 8, 0), kopf=(3, 14, 0))
+    RAM = lambda n, w, y, x=0.0: ({'huefte': (0.300 + x, y, -0.080)}, dict(huefte=(15 + n, 62 + w, 0), bauch=(11, 8 + w, 0), brust=(13, 8 + w, 0), hals=(-4, 2 - w, 0), kopf=(-3, 6 - 2 * w, 0), schulter_l=(0, -8, 0), schulter_r=(0, 16, -4)))  # noqa: E731
+    for t, n, w, y in ((1.84, 0, -6, -1.000), (2.16, 4, 13, -0.915), (2.26, 4, 14, -0.912), (2.52, 0, -5, -0.978), (2.86, 5, 14, -0.912), (2.96, 5, 14, -0.910), (3.24, 0, 0, -0.955)):
         l_, k_ = RAM(n, w, y)
         b.pose(s(t), l_, **k_)
-    b.pose(s(3.52), {'huefte': (0.050, -0.640, -0.034)}, huefte=(4, 26, 0), bauch=(3, 4, 0), brust=(4, 4, 0), hals=(0, 6, 0), kopf=(4, 14, 0), schulter_l=(0, 0, 0), schulter_r=(0, 0, 0))
-    b.pose(s(3.86), {'huefte': (0.000, -0.260, -0.030)}, huefte=(1, 10, -1), bauch=(1, 2, 0), brust=(2, 2, 0), hals=(0, 4, 0), kopf=(2, 14, 0))
-    b.pose(s(4.18), {'huefte': (0.006, -0.030, -0.022)}, **plus(RUMPF, brust=(1, 0, 0), kopf=(1, 5, 0)))
-    b.pose(s(4.36), H0, **RUMPF)
+    b.pose(s(3.50), {'huefte': (0.060, -0.620, -0.034)}, huefte=(4, 26, 0), bauch=(3, 4, 0), brust=(4, 4, 0), hals=(0, 6, 0), kopf=(4, 14, 0), schulter_l=(0, 0, 0), schulter_r=(0, 0, 0))
+    b.pose(s(3.76), {'huefte': (0.004, -0.260, -0.030)}, huefte=(1, 14, 1), bauch=(1, 4, 0), brust=(2, 4, 0), hals=(0, 6, 0), kopf=(6, 20, 0))
+    b.pose(s(4.02), BUECK[0], **BUECK[1])
+    b.pose(s(4.09), BUECK[0], **BUECK[1])
+    b.pose(s(4.32), {'huefte': (0.006, 0.000, -0.022)}, **plus(RUMPF, brust=(1, 0, 0), kopf=(1, 3, 0)))
+    b.pose(s(4.44), H0, **RUMPF)
+
     # Rohrachse in Figur-Achsen; das untere Ende des Ladestocks (Wischer) fährt in die Mündung
     def rohr(tief, neig=0.0):
         spitze = np.array([GX, GY + MUND_Y + tief, ROHR_Z])
         u = e([0.0 - neig, -1.0, neig * 0.5])
         return tuple(spitze + u * STAB), tuple(u), (0.55, 0.0, -0.83)
+    LINKS = 0.140          # so weit vor der rechten Hand (zur Mündung hin) fasst die linke den Ladestock
+
+    def an_stange(tief, neig=0.0, ab=0.0):
+        p, u, _ = rohr(tief, neig)
+        return tuple(np.array(p) - np.array(u) * LINKS + [-0.6 * ab, 0, ab]), u, (0.80, 0.0, -0.60)
     frei = lambda x, y, z, u, v=V_ST: ((x, y, z), u, v)  # noqa: E731
     b.werkzeug('r', {
-        0.0: WACHE, s(0.46): st(TIP, (-0.215, -0.125)), s(0.66): st(TIP, (-0.224, -0.118)), s(0.80): st(TIP, (-0.225, -0.140)),
-        s(0.98): frei(-0.225, -0.240, 0.660, (0.05, -0.20, 0.98)),
-        s(1.24): frei(-0.225, -0.560, 0.650, (-0.05, -0.55, 0.83)),
-        s(1.50): frei(-0.080, -1.060, 0.640, (-0.30, -0.80, 0.52), (0.1, -0.4, -0.9)),
-        s(1.70): (tuple(np.array(rohr(-0.06, 0.18)[0]) + [-0.02, 0, 0.05]), rohr(0, 0.22)[1], rohr(0)[2]),
-        s(1.84): rohr(0.07), s(2.16): rohr(0.330), s(2.26): rohr(0.335), s(2.52): rohr(0.110), s(2.86): rohr(0.350), s(2.96): rohr(0.355), s(3.16): rohr(0.07),
-        s(3.28): (tuple(np.array(rohr(-0.07, 0.18)[0]) + [-0.02, 0, 0.05]), rohr(0, 0.22)[1], rohr(0)[2]),
-        s(3.50): frei(-0.070, -0.960, 0.660, (-0.30, -0.70, 0.65), (0.1, -0.5, -0.85)),
-        s(3.80): frei(-0.215, -0.470, 0.660, (-0.05, -0.30, 0.95)),
-        s(4.10): frei(-0.225, -0.200, 0.672, (0.02, 0.00, 1.0)), s(4.28): WACHE, 1.0: WACHE}, pol=(0.75, 0.6, -0.6), ruhe=G['r'])
+        0.0: WACHE, s(0.46): st(TIP, (-0.200, -0.125)), s(0.66): st(TIP, (-0.224, -0.118)), s(0.90): st(TIP, (-0.206, -0.128)), s(0.99): st(TIP, (-0.206, -0.128)),
+        s(1.12): frei(-0.225, -0.260, 0.660, (0.05, -0.20, 0.98)),
+        s(1.30): frei(-0.225, -0.560, 0.650, (-0.05, -0.55, 0.83)),
+        s(1.54): frei(-0.050, -1.060, 0.640, (-0.30, -0.80, 0.52), (0.1, -0.4, -0.9)),
+        s(1.72): (tuple(np.array(rohr(-0.06, 0.18)[0]) + [-0.02, 0, 0.05]), rohr(0, 0.22)[1], rohr(0)[2]),
+        s(1.86): rohr(0.07), s(1.94): rohr(0.125), s(2.16): rohr(0.330), s(2.26): rohr(0.335), s(2.52): rohr(0.110), s(2.86): rohr(0.350), s(2.96): rohr(0.355), s(3.14): rohr(0.07),
+        s(3.26): (tuple(np.array(rohr(-0.07, 0.18)[0]) + [-0.02, 0, 0.05]), rohr(0, 0.22)[1], rohr(0)[2]),
+        s(3.50): frei(-0.080, -0.900, 0.660, (-0.30, -0.70, 0.65), (0.1, -0.5, -0.85)),
+        s(3.72): frei(-0.215, -0.470, 0.660, (-0.05, -0.30, 0.95)),
+        s(3.98): st(TIP, (-0.206, -0.128), 0.004), s(4.09): st(TIP, (-0.206, -0.128)), s(4.36): WACHE, 1.0: WACHE}, pol=(0.75, 0.6, -0.6), ruhe=G['r'])
     seit = lambda x, y, z, u=(0.10, -0.42, 0.90), v=(0.15, -0.90, -0.42): ((x, y, z), u, v)  # noqa: E731
+    from kanonier import LUNTE_UNTEN
+    STECK, ST_U = np.array([0.196, 0.075, -0.020]), e([0.03, -0.06, 1.0])
+    PFLANZ = (tuple(STECK - ST_U * LUNTE_UNTEN), tuple(ST_U), (0.55, -0.83, 0.0))
+    los = lambda p, dz: ((p[0][0] + 0.004, p[0][1] - 0.01, p[0][2] + dz), p[1], p[2])  # noqa: E731
+    AUF = ((0.285, -0.060, 0.640), tuple(e([0.14, -0.08, 0.98])), (0.50, -0.86, 0.0))
+    ZA, ZE = rahmen(ZU[1], ZU[2]), rahmen(AUF[1], AUF[2])
+
+    def zwi(q, ort_):          # Zwischenlage auf dem kürzesten Weg vom Zündloch in die Senkrechte: der Stock schwingt außen herum
+        D = Rotation.from_matrix(ZA) * Rotation.from_rotvec(q * Rotation.from_matrix(ZA.T @ ZE).as_rotvec())
+        M_ = D.as_matrix()
+        return ort_, tuple(M_[:, 0]), tuple(M_[:, 1])
     b.werkzeug('l', {
-        0.0: LUNTE, s(0.20): ((0.262, -0.060, 0.760), tuple(e([0.75, 0.15, 0.62])), roll((0.75, 0.15, 0.62), (0.45, -0.85, -0.3), ROLL)), s(0.38): ZU2, s(0.47): ZU, s(0.52): ZU,
-        s(0.64): ((0.285, -0.150, 0.690), tuple(e([0.55, -0.20, 0.80])), roll((0.55, -0.20, 0.80), (0.45, -0.85, -0.3), ROLL)), s(0.90): seit(0.240, -0.160, 0.620),
-        s(1.22): seit(0.215, -0.480, 0.610), s(1.50): seit(0.300, -0.760, 0.640, (0.45, 0.25, 0.86), (0.85, -0.10, -0.42)),
-        s(1.84): seit(0.320, -0.750, 0.585, (0.15, 0.62, 0.77), (0.90, 0.20, -0.33)), s(2.20): seit(0.300, -0.640, 0.560, (0.10, 0.66, 0.75), (0.90, 0.20, -0.33)), s(2.52): seit(0.320, -0.750, 0.585, (0.15, 0.62, 0.77), (0.90, 0.20, -0.33)),
-        s(2.90): seit(0.300, -0.640, 0.560, (0.10, 0.66, 0.75), (0.90, 0.20, -0.33)), s(3.22): seit(0.320, -0.690, 0.580, (0.25, 0.50, 0.82), (0.90, 0.10, -0.35)),
-        s(3.52): seit(0.275, -0.620, 0.620, (0.30, 0.0, 0.95), (0.60, -0.70, -0.20)), s(3.86): seit(0.230, -0.380, 0.610), s(4.20): LUNTE, 1.0: LUNTE}, pol=(0.75, 0.6, -0.4), ruhe=G['l'])
+        0.0: LUNTE, s(0.20): ((0.292, -0.110, 0.730), tuple(e([0.55, 0.10, 0.82])), roll((0.55, 0.10, 0.82), (0.45, -0.85, -0.3), ROLL)), s(0.38): ZU2, s(0.47): ZU, s(0.52): ZU,
+        s(0.60): zwi(0.30, (0.320, -0.125, 0.760)), s(0.69): zwi(0.70, (0.325, -0.090, 0.735)), s(0.78): (AUF[0], AUF[1], AUF[2]), s(0.85): los(PFLANZ, 0.060), s(0.91): PFLANZ, s(0.99): PFLANZ,
+        s(1.10): ((0.235, -0.060, 0.520), (0.05, -0.50, 0.86), (0.40, -0.80, -0.45)), s(1.30): ((0.225, -0.500, 0.560), (0.05, -0.60, 0.80), (0.40, -0.75, -0.50)),
+        s(1.62): ((0.370, -0.960, 0.560), (-0.10, -0.90, 0.40), (0.75, -0.30, -0.58)), s(1.86): an_stange(0.07, 0.0, 0.012), s(1.94): an_stange(0.125),
+        s(2.16): an_stange(0.330), s(2.26): an_stange(0.335), s(2.52): an_stange(0.110), s(2.86): an_stange(0.350), s(2.96): an_stange(0.355),
+        s(3.08): an_stange(0.330, 0.0, 0.035), s(3.22): ((0.400, -0.985, 0.570), (-0.05, -0.90, 0.43), (0.75, -0.35, -0.56)), s(3.46): ((0.290, -0.800, 0.560), (0.0, -0.75, 0.66), (0.60, -0.55, -0.55)), s(3.72): ((0.235, -0.330, 0.540), (0.05, -0.50, 0.86), (0.40, -0.80, -0.45)),
+        s(3.92): los(PFLANZ, 0.050), s(4.02): PFLANZ, s(4.09): PFLANZ, s(4.20): los(PFLANZ, 0.120), s(4.40): LUNTE, 1.0: LUNTE}, pol=(0.75, 0.6, -0.4), ruhe=G['l'])
+    b.faust('l', {0.0: 0, s(0.97): 0, s(1.06): 26, s(1.80): 30, s(1.94): 0, s(2.98): 0, s(3.08): 28, s(3.92): 28, s(4.04): 0})
+    b.werkzeug_steht('l', s(0.97), s(4.05))
     lf, rf = FU['l'], FU['r']
     beine(b, rig,
-          wege(rig, 'l', [(0, 0, *lf), (s(1.09), s(1.33), 0.010, -0.640, 26), (s(1.59), s(1.84), 0.175, -0.800, 58), (s(3.18), s(3.42), 0.040, -0.500, 30), (s(3.74), s(3.97), *lf)], 0.055),
-          wege(rig, 'r', [(0, 0, *rf), (s(0.82), s(1.07), -0.050, -0.300, 0), (s(1.35), s(1.57), 0.210, -1.010, 52), (s(3.44), s(3.72), -0.040, -0.230, 4), (s(3.99), s(4.24), *rf)], 0.055), (0.20, -1, 0), (-0.20, -1, 0))
+          wege(rig, 'l', [(0, 0, *lf), (s(1.18), s(1.40), 0.010, -0.640, 26), (s(1.63), s(1.86), 0.245, -0.800, 58), (s(3.14), s(3.36), 0.050, -0.500, 30), (s(3.62), s(3.84), *lf)], 0.055),
+          wege(rig, 'r', [(0, 0, *rf), (s(0.98), s(1.18), -0.050, -0.300, 0), (s(1.41), s(1.62), 0.285, -1.010, 52), (s(3.37), s(3.61), -0.040, -0.230, 4), (s(3.85), s(4.06), *rf)], 0.055), (0.20, -1, 0), (-0.20, -1, 0))
     b.extra = dict(treffer=0.5)
     B.append(b)
 
     # --- fallen ---
     LI_R = ((-0.352, 0.300, 0.028), (-0.10, 0.993, 0.0), (-0.99, -0.10, 0.05))
-    LI_L = ((0.350, 0.320, 0.028), (0.42, 0.905, 0.0), (0.90, -0.42, 0.05))
+    LI_L = ((0.350, 0.320, 0.028), (0.20, 0.980, 0.0), (0.98, -0.20, 0.05))
     b = sturz(rig, so, Neu, G, (H0['huefte'], RUMPF), FU, huelle('n', ('kopf', 'kopftuch', 'kragen', 'hemd', 'weste')), {
         0.00: WACHE,
         0.12: ((-0.290, -0.130, 0.740), (-0.25, -0.05, 0.97), (-0.60, -0.80, 0.0)),
@@ -560,15 +633,15 @@ def kanonier(arm, so):
         0.00: LUNTE,
         0.12: ((0.272, -0.095, 0.732), (0.25, -0.30, 0.92), (0.45, -0.85, -0.2)),
         0.30: ((0.335, 0.020, 0.620), (0.40, 0.10, 0.91), (0.70, -0.60, -0.10)),
-        0.50: ((0.352, 0.200, 0.380), (0.42, 0.45, 0.79), (0.85, -0.40, -0.10)),
-        0.64: ((0.350, 0.310, 0.160), (0.42, 0.78, 0.46), (0.90, -0.40, 0.0)),
-        0.71: ((0.350, 0.320, 0.040), (0.42, 0.90, 0.10), LI_L[2]), 0.80: LI_L, 1.0: LI_L}, ((0.8, 0.6, -0.5), (0.7, 0.8, -0.4)), spiegel=True)
+        0.50: ((0.352, 0.200, 0.380), (0.32, 0.55, 0.77), (0.88, -0.40, -0.10)),
+        0.64: ((0.350, 0.310, 0.190), (0.24, 0.88, 0.40), (0.95, -0.30, 0.0)),
+        0.71: ((0.350, 0.320, 0.050), (0.20, 0.97, 0.05), LI_L[2]), 0.80: LI_L, 1.0: LI_L}, ((0.8, 0.6, -0.5), (0.7, 0.8, -0.4)), spiegel=True)
     B.append(b)
     return B
 
 
 def meta_kanonier():
-    mit = ['stehen', 'laden_feuern', 'fallen']
+    mit = ['stehen', 'marsch', 'laden_feuern', 'fallen']
     a, c = KANONE['stehen'], KANONE['schieben']
     st = [a[0], 0.0, -a[1]]
     sch = [0.0, 0.0, c]

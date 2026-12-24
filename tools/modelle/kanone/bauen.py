@@ -143,7 +143,7 @@ def leicht(nah):
     zu.append(sk.wulst(m + np.stack([0 * w, np.sin(w) * 0.032, np.cos(w) * 0.054], 1), 0.0150, True, 'seil', ecken=6 if nah else 3))
     dazu('zubehoer', szene.verbinden(zu, 'zubehoer_l'), ['zubehoer'], 'lafette', 0.012, 16 if nah else 9, 0.7)
     # Rad (links); das rechte ist nach dem Backen sein Spiegelbild
-    seg = 36 if nah else 16
+    seg = 36 if nah else 28
     F = [(-0.0215, 0.2718), (0.0215, 0.2718), (0.0240, 0.3310), (0.0245, 0.3375), (0.0205, 0.3412), (-0.0205, 0.3412), (-0.0245, 0.3375), (-0.0240, 0.3310), (-0.0215, 0.2718)] if nah else \
         [(-0.0225, 0.272), (0.0225, 0.272), (0.0245, 0.342), (-0.0245, 0.342), (-0.0225, 0.272)]
     zu = [lathe(F, seg, 'x', (STURZ, 0, 0), 'felge')]
@@ -184,8 +184,10 @@ def _stuecke_rad(ob):
     return np.where(felge, 1000 + art * 10 + w, lab)
 
 
-def stufe_leicht():
+def stufe_leicht(nur=None):
     for nah in (True, False):
+        if nur and ('nah' if nah else 'fern') not in nur:
+            continue
         szene.leeren()
         T = leicht(nah)
         info = {}
@@ -339,9 +341,10 @@ if __name__ == '__main__':
         szene.leeren()
         alle()
         szene.speichern(f'{LAGER}/g_fein.blend')
+    nur = next((w[4:].split('+') for w in was if w.startswith('nur=')), None)      # nur=fern: nur diese Fassung neu
     if 'leicht' in was:
-        stufe_leicht()
+        stufe_leicht(nur)
     if 'backen' in was:
-        stufe_backen(1 if 'probe' in was else 2)
+        stufe_backen(1 if 'probe' in was else 2, nur)
     if 'figur' in was:
         stufe_figur()
