@@ -393,7 +393,7 @@ export class WeideLeben {
       const vx = nx + Math.sin(t.dir) * 0.2, vz = nz + Math.cos(t.dir) * 0.2;
       let voll = false;
       for (const o of h.tiere) if (o !== t && Math.hypot(o.x - vx, o.z - vz) < 0.36 && Math.hypot(o.x - vx, o.z - vz) < Math.hypot(o.x - t.x, o.z - t.z)) voll = true;
-      if (d < 0.07 || t.t > t.dauer || voll || !this.frei(h, nx, nz, 0.16)) this.ruhe(t, voll); else { t.x = nx; t.z = nz; }
+      if (d < 0.07 || t.t > t.dauer || voll || !this.frei(h, nx, nz, 0.16)) this.ruhe(t, voll, A.bew.has('wuehlen')); else { t.x = nx; t.z = nz; }
       return;
     }
     if (t.tun === 'hinlegen') { if (t.t >= (A.bew.get('hinlegen')?.dauer ?? 0)) this.setze(t, 'ruhen', 14 + this.rnd() * 26); return; }
@@ -401,9 +401,9 @@ export class WeideLeben {
     if (t.t < t.dauer) return;
     if (t.tun === 'grasen' && (f.bew?.name === 'grasen' || f.bew?.name === 'wuehlen')) { const ph = f.zeit / f.bew.dauer; if (ph > 0.12 && ph < 0.93) return; } // erst den Kopf heben
     if (t.tun === 'ruhen') { this.setze(t, A.bew.has('aufstehen') ? 'aufstehen' : 'stehen', 2); return; }
-    const r = this.rnd();
+    const r = this.rnd(), munter = A.bew.has('wuehlen'); // Schweine sind unruhiger als Schafe
     if (r < 0.1 && A.bew.has('hinlegen')) { this.setze(t, 'hinlegen', 9); return; }
-    if (r < 0.62) {
+    if (r < (munter ? 0.8 : 0.62)) {
       // ein Stück weiter ziehen
       for (let v = 0; v < 12; v++) {
         const w = t.dir + (this.rnd() - 0.5) * (v < 6 ? 2.4 : 6.2), l = 0.35 + this.rnd() * 1.1, x = t.x + Math.sin(w) * l, z = t.z + Math.cos(w) * l;
@@ -414,9 +414,9 @@ export class WeideLeben {
         t.zx = x; t.zz = z; t.v = 0; this.setze(t, 'gehen', 14); return;
       }
     }
-    this.ruhe(t, r > 0.85);
+    this.ruhe(t, r > 0.85, munter);
   }
-  private ruhe(t: Tier, stehen: boolean) { if (stehen) this.setze(t, 'stehen', 2 + this.rnd() * 5); else this.setze(t, 'grasen', 6 + this.rnd() * 16); }
+  private ruhe(t: Tier, stehen: boolean, munter = false) { if (stehen) this.setze(t, 'stehen', 2 + this.rnd() * 5); else this.setze(t, 'grasen', munter ? 3 + this.rnd() * 8 : 6 + this.rnd() * 16); }
   private setze(t: Tier, tun: Tier['tun'], dauer: number) { t.tun = tun; t.t = 0; t.dauer = dauer; }
 }
 const ECKEN = [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]] as const;

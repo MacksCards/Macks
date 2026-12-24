@@ -231,7 +231,8 @@ if (nur.includes('jagd')) {
   }
   console.log('Jäger', [...t0].join());
   for (let i = 0; i < 600; i++) if (await page.evaluate(() => { F.lauf(0.2, false); const a = window.__view.life.jaeger.wo(F.b.id); return a && a.tun === 'hin'; })) break;
-  await film('jagd-film', 22, () => { const w = window.__view.life.jaeger.wo(F.b.id), r = window.__view.rig; if (w) { r.tx += (w.x - r.tx) * 0.1; r.tz += (w.z - r.tz) * 0.1; } r.dist = 6; });
+  if ('film' in opt) await page.evaluate(() => { for (let i = 0; i < 1200; i++) { F.lauf(0.1, false); const a = window.__view.life.jaeger.wo(F.b.id); if (a?.tun === 'hin' && a.ziel) { F.blick((a.x + a.ziel.x) / 2, (a.z + a.ziel.z) / 2, 6); break; } } });
+  await film('jagd-film', 20, () => { const w = window.__view.life.jaeger.wo(F.b.id), r = window.__view.rig; if (w && w.tun !== 'heim') { const q = w.ziel && w.tun !== 'zurueck' ? [(w.x + w.ziel.x) / 2, (w.z + w.ziel.z) / 2] : [w.x, w.z]; r.tx += (q[0] - r.tx) * 0.06; r.tz += (q[1] - r.tz) * 0.06; } });
 }
 if (nur.includes('fischer')) {
   await neu();
@@ -245,7 +246,7 @@ if (nur.includes('schweine')) {
   await neu();
   console.log('schweine', JSON.stringify(await page.evaluate(async () => { const b = F.b = F.setze('schweinezucht', 1)[0]; F.blick(b.x + 1.5, b.y + 1.5, 8); await F.laden('schwein'); F.lauf(3, false); return [b.x, b.y]; })));
   for (let i = 0; i < 5; i++) { await page.evaluate((i) => { const b = F.b, t = window.__view.life.weide.tiere(b.id)[i]; if (i && t) F.blick(t.x, t.z, 4.2, Math.PI * (0.25 + i * 0.4)); F.lauf(i ? 7 : 0.1, 'letztes'); }, i); await bild(`schweine-${i + 1}`); }
-  await film('schweine-film', 8);
+  await film('schweine-film', 12, () => { const r = window.__view.rig, T = window.__view.life.weide.tiere(F.b.id); if (!T.length) return; const x = T.reduce((s, t) => s + t.x, 0) / T.length, z = T.reduce((s, t) => s + t.z, 0) / T.length; r.tx = x; r.tz = z; r.dist = 5; });
 }
 if (nur.includes('messen')) {
   await neu();

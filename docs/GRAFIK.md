@@ -64,7 +64,7 @@ In der Pause (und bei offenem Menü oder im Hochformat) steht das ganze Bild sti
 - Jede Datei wird nur einmal geladen, auch wenn mehrere Gebäude sie nutzen (z. B. Werft und Große Werft). Alle Kopien teilen sich Form und Oberflächenbilder im Grafikspeicher.
 
 ## Budget fürs iPhone (ehrliche Zahlen, Stand 01.11.2026)
-- **Dreiecke:** Wohnhäuser ≈ 6 000–7 000 (davon stehen viele), Einzelgebäude bis ≈ 30 000 (Kontor 29 000, Triumphbogen 29 000, die meisten 9 000–24 000), Schiffe ≈ 16 000. Figuren ≤ 6 000, Tiere ≤ 4 000 (noch aus Code).
+- **Dreiecke:** Wohnhäuser ≈ 6 000–7 000 (davon stehen viele), Einzelgebäude bis ≈ 30 000 (Kontor 29 000, Triumphbogen 29 000, die meisten 9 000–24 000), Schiffe ≈ 16 000. Figuren ≤ 6 000, Tiere ≤ 4 000 (nah), in der Ferne ≤ 1 200.
 - **Oberflächenbilder (WebP):** je Modell drei Bilder – Farbe, Normalen (feine Unebenheiten) und Metall/Rauheit (Glanz).
   - Normalen und Metall/Rauheit: immer 512 × 512.
   - Farbbild: 1024 × 1024 bei Häusern, Schiffen und Dateien, die ein Gebäude mit Grundfläche 3 nutzt (z. B. Burg = auch Große Burg); 512 × 512 bei kleinen Gebäuden (Grundfläche 1–2).
@@ -72,13 +72,28 @@ In der Pause (und bei offenem Menü oder im Hochformat) steht das ganze Bild sti
   - Größe aller Modelldateien ≈ 18 MB (vorher 22 MB); das Spiel selbst ≈ 1,2 MB.
 - Wenige hundert Zeichenaufrufe pro Bild. Viele gleiche Dinge (Bäume, Gras, Tiere) als „Instanzen“ zeichnen (ein Aufruf für alle).
 
+## Menschen und Tiere im Spiel (`src/render/figuren.ts`)
+Alle Figuren der ersten Welle sind im Spiel: Schwertkämpfer, Musketier, Reiter mit Pferd, Kanonier mit Geschütz, Karrenzieher mit Karren, Holzfäller (Arbeiter), Jäger, Fischer mit Boot, Schaf, Schwein, Hirsch und Hirschkuh.
+- **Dateien:** Die fein ausgearbeiteten Modelle liegen in `public/models/figuren/`, das Spiel lädt nur die sparsame Fassung aus `public/models/figuren/spiel/` (nahe und ferne Form, kleinere Bilder, ausgedünnte Bewegungen). Nach jeder Änderung an einem Modell: `node scripts/figuren-spielfassung.mjs <name>`.
+- **Laden:** Eine Art wird erst geladen, wenn sie gebraucht wird. Nur bis dahin sind die einfachen alten Figuren aus dem Code zu sehen.
+- **Zeichnen:** Alle Figuren einer Art werden mit einem Aufruf gezeichnet. Weit weg nimmt das Spiel die einfache Form; sind viele Figuren im Bild, beginnt „weit weg“ früher (Obergrenze `NAH_BUDGET`).
+- **Bewegung passt zum Weg:** Die Beine (und Räder, Hufe, Ruder) bewegen sich genau so weit, wie die Figur wirklich vorankommt – nichts rutscht. In der Pause steht alles still.
+- **Kämpfen (`units.ts`):** Der Schaden im Spiel fällt genau auf den Schlag oder den Schuss der Bewegung; Blitz und Rauch sitzen an der Mündung. Pferd und Reiter laufen im gleichen Takt, der Kanonier schiebt sein Geschütz und tritt zum Schießen daneben. Gefallene stürzen um und verschwinden nach einer Weile.
+- **Karren (`carts.ts`):** Der Karren folgt seinem Weg wie an einer Schnur, hält vor jeder Kehre an und dreht dann erst um. Alle fahren rechts der Wegmitte, so kommen zwei Karren aneinander vorbei. Ladung je Ware: Stämme (Holz), Bruchsteine (Stein, Erz, Gold), Säcke (Getreide, Mehl, Wolle, Tabak, Gewürze, Kakao, Zuckerrohr), Fässer (Nahrung, Alkohol), Kisten (alles andere).
+- **Wild und Jäger (`jagdundfang.ts`):** Rudel äsen auf der offensten Stelle am Waldrand, ziehen weiter und heben den Kopf. Der Jäger schleicht sich an, zielt, schießt mit der Armbrust, holt das Reh und trägt es heim; die anderen Tiere fliehen. Auch marschierende Soldaten schrecken sie auf. Wie viele Tiere zu sehen sind, richtet sich nach dem Wildbestand.
+- **Fischer:** rudert hinaus, wirft das Netz, holt es ein, rudert mit dem Fang heim. Das Boot liegt auf den Wellen, innen bleibt es trocken.
+- Holzfäller, Jäger und Karren suchen sich ihren Weg um Gebäude herum; Tiere stehen nie auf Wegen oder in Gebäuden.
+- **Prüfen:** `scripts/figuren-test.ts` rechnet Minuten im Spiel durch (Wege, Sprünge, Treffer, Mündung, Karren, Jagd, Fischfang). `node scripts/figuren-spiel.mjs <ordner> [--film]` macht Bilder und kurze Filme aus dem echten Spiel und misst Zeichenaufwand und Speicher.
+- **Gemessen (24.12.2026, 852 × 393; 200 Soldaten aller vier Arten, 60 Karren, 20 Betriebe mit Schafen, Schweinen, Jägern und Holzfällern, 3 Fischer; in Klammern dasselbe Bild mit den alten Code-Figuren):** Figuren kosten je Bild 39–47 Zeichenaufrufe (140–186) und samt Schatten 0,52 / 0,58 / 0,96 / 1,11 Mio. Dreiecke bei Kameraabstand 8 / 14 / 30 / 60 (0,93 / 0,94 / 1,09 / 1,13). Rechenzeit je Bild für Figuren, Karren und Tiere 0,69 ms (0,68). Grafikspeicher aller 16 Figurenarten zusammen 60 MB (je Art 3,5–3,9 MB). Gemessen ohne echte Grafikkarte – die Bildrate auf dem iPhone steht noch aus.
+
 ## Bauen im Wald (`src/render/placehelp.ts`, `trees.ts`)
 Beim Platzieren eines Gebäudes werden Bäume und Gras auf der Grundfläche nicht gezeichnet (beim Bau werden sie dort ohnehin gefällt). Bäume davor – in einem schmalen Streifen zwischen Kamera und Vorschau – werden ganz **ausgeblendet**, am Rand dieses Streifens und direkt an der Grundfläche nur kleiner. (Vorher wurden sie fein gerastert durchsichtig; dieses Punktmuster wirkte körnig und flimmerte.) Die Grundfläche zeigt eine farbige Fläche mit klarem Rahmen (grün = geht, rot = geht nicht), verdeckte Teile der Vorschau scheinen als zarter Umriss durch. Dafür ändern sich nur zwei Werte im gemeinsamen Bäume-Material – die Bäume werden nicht neu aufgebaut, es bleibt flüssig.
 
 **Ring des Arbeitsbereichs** (beim Bauen und beim angewählten Betrieb, samt der zarten Ergiebigkeits-Scheibe): folgt dem Gelände – jeder Punkt liegt auf der Bodenhöhe an seiner Stelle, am Berg also auf dem Hang, über dem Meer auf dem Wasser (vorher lag er flach auf Meereshöhe und schwebte am Berg über dem Hang bzw. verschwand im Hügel). Wo Bäume, Häuser oder ein Hügel davor stehen, scheint er **schwächer durch**: im Wald bleibt er sichtbar, und in der Stadt sieht man, dass er hinter den Häusern liegt (vorher wurde er über alles gemalt, auch über die Dächer). Die Form wird nur neu berechnet, wenn sich Mitte oder Größe ändern.
 
 ## Nächste Grafik-Schritte
-- Figuren und Tiere: Probe (Arbeiter, Soldat, Schaf) liegt in `public/models/figuren/`, vom Nutzer am 24.12.2026 freigegeben, Einbau läuft. Dazu die übrigen Menschen und Tiere, alle mit Skelett und Bewegungen.
+- Figuren, zweite Welle (mit dem Stadtleben G3b): Bewohner je Stufe, Handwerker, Feuerwehr, Arzt, Möwe, Hund, Hühner – gleiche Werkbank, gleicher Weg ins Spiel (siehe „Menschen und Tiere im Spiel“).
+- Im Meshy-Modell der Schaffarm stehen zwei starre, zu große Schafe: herausschneiden oder das Gebäude neu bauen.
 - Die 16 noch fehlenden Gebäude selbst modellieren (Liste in `docs/OFFEN.md`, G5c).
 - Schatten näher an die Füße (heute etwa 0,1 Felder daneben, `bias` in `src/render/scene.ts`).
 - Test auf dem iPhone des Nutzers (Grafikspeicher, Bildrate, Akku).

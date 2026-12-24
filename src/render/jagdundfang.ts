@@ -208,7 +208,7 @@ export class JaegerLeben {
   beginn() { this.bild++; }
   ende() { if (this.bild % 120 === 0) for (const [id, a] of this.leute) if (a.bild < this.bild - 60) { if (a.wild) a.wild.gejagt = false; this.leute.delete(id); } }
   /** Wo ist der Jäger dieser Hütte? (für Tests) */
-  wo(id: number) { const a = this.leute.get(id); return a && { tun: a.tun, x: a.x, z: a.z, blick: a.blick, traegt: a.traegt }; }
+  wo(id: number) { const a = this.leute.get(id); return a && { tun: a.tun, x: a.x, z: a.z, blick: a.blick, traegt: a.traegt, ziel: a.wild }; }
 
   private setzeWeg(a: Jaeger, w: [number, number][]) { a.weg = w; a.laenge = weglaenge(w); a.s = 0; a.ox = a.oz = 0; a.fassung = this.g.buildVersion; }
   /** freie Schussbahn: kein Haus und kein Baumstamm dazwischen */
@@ -273,6 +273,12 @@ export class JaegerLeben {
         const p = fussweg(g, a.x, a.z, tx, tz);
         if (!p || weglaenge(p) > 14) return true;
         this.setzeWeg(a, p); a.laenge = Math.max(0.5, a.laenge - 0.6);
+        // am Waldrand stehen bleiben und Ausschau halten, statt minutenlang unter den Baumkronen zu verschwinden
+        for (let i = 1, s = 0; i < p.length; i++) {
+          const [ax, az] = p[i - 1], [bx, bz] = p[i], l = Math.hypot(bx - ax, bz - az);
+          for (let q = 0; q < l; q += 0.25) if (this.wild.deckung(ax + ((bx - ax) * q) / l, az + ((bz - az) * q) / l) > 3) { a.laenge = Math.min(a.laenge, Math.max(0.5, s + q)); i = p.length; break; }
+          s += l;
+        }
       }
       a.tun = 'hin'; a.blick = Math.atan2(a.weg[1][0] - a.x, a.weg[1][1] - a.z); a.tempo = 0.3;
     }

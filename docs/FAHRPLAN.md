@@ -25,7 +25,7 @@ Akt 2 und 3 werden **erst nach Akt 1** gebaut. Vorher gibt es dafür ein eigenes
 | Punkte, Spielziele, Rangliste, richtiges Ende (S5) | ❌ fehlt |
 | Szenarien (F2) | ❌ fehlt |
 | Prestigebauten Palast, Kathedrale, Denkmal; Plätze; Anlegesteg; Flüsse und Brücken (L3, L5-Rest) | ❌ fehlt |
-| Figuren, Soldaten, Tiere als richtige Modelle mit Bewegung (G5d) | 🔧 Probe freigegeben (24.12.2026). Welle 1: Arbeiter, Karrenzieher, Jäger, Fischer, vier Soldatenarten, Schaf, Schwein, Hirsch, Pferd. Welle 2: Bewohner je Stufe, Handwerker, Feuerwehr, Arzt, Möwe, Hund, Hühner (mit G3b) |
+| Figuren, Soldaten, Tiere als richtige Modelle mit Bewegung (G5d) | 🔧 Welle 1 ist im Spiel (24.12.2026): Arbeiter, Karrenzieher, Jäger, Fischer, vier Soldatenarten, Schaf, Schwein, Hirsch, Pferd. Es fehlt Welle 2: Bewohner je Stufe, Handwerker, Feuerwehr, Arzt, Möwe, Hund, Hühner (mit G3b) |
 | 16 Gebäude ohne richtiges Modell, z. B. Marktplatz, Badehaus, Jagdhütte, Weberei (G5c) | ❌ fehlt, werden selbst modelliert |
 | Bewohner und Arbeiter in der Stadt (G3b) | ❌ fehlt |
 | Landschaft: Berge, Nord- und Südinseln, Bäume, Schiffe mit bewegten Segeln (G4) | teilweise |
@@ -34,7 +34,7 @@ Akt 2 und 3 werden **erst nach Akt 1** gebaut. Vorher gibt es dafür ein eigenes
 
 ### Reihenfolge
 1. ✅ Große Inseln (Version 11), Gegner (Version 12).
-2. Figuren-Probe ist gezeigt; nach Freigabe alle Figuren, Soldaten und Tiere, dann die 16 fehlenden Gebäude.
+2. ✅ Figuren, Soldaten und Tiere der ersten Welle sind im Spiel. Als Nächstes die 16 fehlenden Gebäude.
 3. Felder und Weiden (L4), Leben in der Stadt (G3b).
 4. Ureinwohner (S4), Kampf-Feinheiten (M2).
 5. Prestigebauten, Plätze, Flüsse und Brücken (L3/L5).
