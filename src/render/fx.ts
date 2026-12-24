@@ -29,6 +29,8 @@ class Particles {
   private n: number;
   private pos: Float32Array; private col: Float32Array; private size: Float32Array; private alpha: Float32Array;
   private vel: Float32Array; private age: Float32Array; private life: Float32Array; private kind: Uint8Array;
+  /** Größe je Teilchen (1 = wie in LOOK) */
+  private mass: Float32Array;
   private next = 0;
   private c0 = new THREE.Color(); private c1 = new THREE.Color();
   live = 0;
@@ -43,7 +45,7 @@ class Particles {
     this.pos = new Float32Array(n * 3); this.col = new Float32Array(n * 3);
     this.size = new Float32Array(n); this.alpha = new Float32Array(n);
     this.vel = new Float32Array(n * 3); this.age = new Float32Array(n).fill(1); this.life = new Float32Array(n).fill(1);
-    this.kind = new Uint8Array(n);
+    this.kind = new Uint8Array(n); this.mass = new Float32Array(n).fill(1);
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
     geo.setAttribute('pcol', new THREE.BufferAttribute(this.col, 3));
@@ -103,8 +105,9 @@ class Particles {
     this.points.visible = false;
   }
 
-  spawn(kind: K, x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number) {
+  spawn(kind: K, x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, mass = 1) {
     const i = this.next;
+    this.mass[i] = mass;
     this.next = (this.next + 1) % this.n;
     this.pos[i * 3] = x; this.pos[i * 3 + 1] = y; this.pos[i * 3 + 2] = z;
     this.vel[i * 3] = vx; this.vel[i * 3 + 1] = vy; this.vel[i * 3 + 2] = vz;
@@ -138,7 +141,7 @@ class Particles {
       const t = Math.min(1, a);
       this.c0.setHex(L.c0); this.c1.setHex(L.c1); this.c0.lerp(this.c1, t);
       this.col[i * 3] = this.c0.r; this.col[i * 3 + 1] = this.c0.g; this.col[i * 3 + 2] = this.c0.b;
-      this.size[i] = L.s0 + (L.s1 - L.s0) * t;
+      this.size[i] = (L.s0 + (L.s1 - L.s0) * t) * this.mass[i];
       const k = this.kind[i];
       this.alpha[i] = a >= 1 ? 0 : L.a * Math.min(1, a * (k === K.Qualm ? 4 : 12)) * (1 - t) ** (k === K.Rauch ? 1.2 : k === K.Qualm ? 0.6 : 0.8);
     }
@@ -350,6 +353,19 @@ export class Fx {
         // dunkle, dichte Rauchsäule, die hoch aufsteigt und mit dem Wind abzieht
         if (Math.random() < 0.7) this.soft.spawn(K.Qualm, x + ox * 0.5, y + 0.45, z + oz * 0.5, (Math.random() - 0.5) * 0.15, 0.4 + Math.random() * 0.3, (Math.random() - 0.5) * 0.15, 3 + Math.random() * 1.6);
       } else this.soft.spawn(K.Rauch, x + ox, y + 0.15, z + oz, 0, 0.25 + Math.random() * 0.2, 0, 2.5 + Math.random() * 2);
+    }
+    this.burnAcc.set(key, a);
+  }
+
+  /** Kleines Kochfeuer (Feuerstelle im Dorf): niedrige Flammen, Glutschein, ab und zu ein Funke – ohne Brandrauch */
+  herd(key: string, x: number, y: number, z: number, dt: number) {
+    let a = (this.burnAcc.get(key) ?? Math.random()) + dt * 9;
+    while (a >= 1) {
+      a -= 1;
+      const w = Math.random() * 6.283, r = Math.sqrt(Math.random()) * 0.085;
+      this.flames.spawn(K.Flamme, x + Math.cos(w) * r, y + 0.07, z + Math.sin(w) * r, 0, 0.05 + Math.random() * 0.06, 0, 0.45 + Math.random() * 0.35, 0.17 + Math.random() * 0.09);
+      if (Math.random() < 0.35) this.glow.spawn(K.Feuer, x, y - 0.01, z, 0, 0, 0, 0.7, 0.75);
+      if (Math.random() < 0.05) this.glow.spawn(K.Funke, x, y + 0.12, z, (Math.random() - 0.5) * 0.25, 0.7 + Math.random() * 0.4, (Math.random() - 0.5) * 0.25, 0.3, 0.4);
     }
     this.burnAcc.set(key, a);
   }

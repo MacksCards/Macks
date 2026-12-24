@@ -12,6 +12,7 @@ import { BUILDINGS } from '../data';
 import { Game } from '../game';
 import { T } from '../world';
 import { LAND_Y, Terrain } from './terrain';
+import { baumfrei, dorfAnlagen, grasfrei } from './dorfplan';
 import { feldUni } from './feldbild';
 import { laubbaum, nadelbaum, palme, treeMaterials, placeClear, Lod } from './trees';
 
@@ -339,6 +340,8 @@ export class Vegetation {
     for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) this.slots.delete(y * N + x);
     const plants: Plant[] = [];
     let ng = 0;
+    // (S4) Dörfer: keine einzelnen Bäume zwischen den Hütten, kein Gras auf Pfaden und Dorfplatz
+    const doerfer = dorfAnlagen(g, (x, z) => this.terrain.heightAt(x, z)).filter((d) => d.x + d.r > x0 - 1 && d.x - d.r < x1 + 1 && d.z + d.r > y0 - 1 && d.z - d.r < y1 + 1);
     const m = TMP.m, q = TMP.q, up = TMP.up;
     for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
       const i = y * N + x;
@@ -395,7 +398,7 @@ export class Vegetation {
           // der Kreuzung); weiter weg so groß, dass die Krone nicht über den Weg ragt
           const dr = roadNear ? this.roadDist(px, pz) : 9;
           const cap = dr < 3 ? (dr + ROAD_OVER) / CROWN[kind] : 9;
-          if (dr >= 1) {
+          if (dr >= 1 && !doerfer.some((d) => baumfrei(d, px, pz))) {
             s = Math.min(s, cap);
             plants.push({ kind, x: px, y: this.terrain.heightAt(px, pz) - 0.02, z: pz, rot, s, sy: s, m: 1, r: 1, g: 1, b: 1, half: true, tile: i, solo: true, hs: Math.max(1, Math.min(HALF_SCALE, cap / s)) });
           }
@@ -404,6 +407,7 @@ export class Vegetation {
         for (let k = 0; k < tufts; k++) {
           const px = x + rnd(), pz = y + rnd(), s = 0.7 + rnd() * 0.8;
           if (roadNear && this.roadDist(px, pz) < ROAD_TUFT) continue;
+          if (doerfer.some((d) => grasfrei(d, px, pz))) continue;
           q.setFromAxisAngle(up, rnd() * 6.28);
           m.compose(TMP.v.set(px, this.terrain.heightAt(px, pz), pz), q, TMP.s.set(s, s * (0.7 + rnd() * 0.6), s));
           const dry = t === T.Sand ? 0.25 : rnd() * 0.15;

@@ -21,7 +21,7 @@ Akt 2 und 3 werden **erst nach Akt 1** gebaut. Vorher gibt es dafür ein eigenes
 | Mauern, Türme, Burgen, vier Soldatenarten, Schiffe mit Kanonen, Belagerung, Eroberung, Piraten, Diplomatie | ✅ drin, Feinheiten offen (Piratennest, Bestechen, Tribut: M2) |
 | Händlerschiff, Aufträge, Handelsrouten | ✅ drin |
 | Sichtbare Felder und Weiden, nachgepflanzter Wald (L4) | ✅ fertig, auch für die Computergegner (gleiche Preise und Regeln); Arbeiter auf den Feldern kommen mit den Figuren (G3b) |
-| Ureinwohner mit Dörfern und Tauschhandel (S4) | 🟡 spielbar, Aussehen der Dörfer folgt |
+| Ureinwohner mit Dörfern und Tauschhandel (S4) | 🟡 spielbar, Dörfer mit eigenem Aussehen; Bewohner folgen mit den Figuren |
 | Punkte, Spielziele, Rangliste, richtiges Ende (S5) | ❌ fehlt |
 | Szenarien (F2) | ❌ fehlt |
 | Prestigebauten Palast, Kathedrale, Denkmal; Plätze; Anlegesteg; Flüsse und Brücken (L3, L5-Rest) | ❌ fehlt |
@@ -36,7 +36,7 @@ Akt 2 und 3 werden **erst nach Akt 1** gebaut. Vorher gibt es dafür ein eigenes
 1. ✅ Große Inseln (Version 11), Gegner (Version 12), Felder und Weiden (Version 13).
 2. 🔧 Figuren-Probe freigegeben, Welle 1 in Arbeit: alle Figuren, Soldaten und Tiere, dann die 16 fehlenden Gebäude.
 3. ✅ Felder und Weiden (L4); offen: Leben in der Stadt (G3b).
-4. Ureinwohner (S4: Spielregeln fertig, Aussehen folgt), Kampf-Feinheiten (M2).
+4. Ureinwohner (S4: Spielregeln und Dörfer fertig, Bewohner folgen), Kampf-Feinheiten (M2).
 5. Prestigebauten, Plätze, Flüsse und Brücken (L3/L5).
 6. Punkte, Ziele und Ende (S5), Szenarien (F2), Klänge (A1), Landschaft (G4), Feinschliff.
 

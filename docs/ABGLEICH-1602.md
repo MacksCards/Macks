@@ -64,7 +64,7 @@ Die Prozente sind eine grobe Schätzung: Wie viel vom Spielgefühl von 1602 ist 
 | Feuerwehr, Arzt, Galgen | Schutz gegen Feuer, Pest und Verbrechen | als Gebäude mit Kosten und Reichweite vorbereitet, aber noch nicht baubar und ohne Wirkung (data.ts:248–252, events.ts ist ein leeres Gerüst); kommen zusammen mit den Katastrophen (siehe 2.9) | ❌ |
 | Prachtbauten | Palast, Kathedrale, Denkmal, Zierbaum | Palast, Kathedrale, Denkmal und Zierbaum sind in der Datentabelle vorbereitet, aber noch nicht baubar (data.ts:255–261); nach dem Theater haben Aristokraten kaum noch Ziele | ❌ |
 | Plätze, Brücken, Anlegesteg | Plätze I–III, Holz- und Steinbrücken über Flüsse, Steg | fehlen; nur Feldweg und Pflasterweg, keine Flüsse | ❌ |
-| Ureinwohner | Dörfer, Tauschhandel, Fluch | **behoben (S4):** 1–3 Dörfer, Tausch 1 : 1,5 mit Schiff, Kontor oder Route, Fluch und versiegendes Gold (src/natives.ts); eigenes Aussehen der Hütten folgt | 🟡 |
+| Ureinwohner | Dörfer, Tauschhandel, Fluch | **behoben (S4):** 1–3 Dörfer, Tausch 1 : 1,5 mit Schiff, Kontor oder Route, Fluch und versiegendes Gold (src/natives.ts); eigene Dörfer mit Hütten, Feuerstelle und Booten; Bewohner folgen mit den Figuren | 🟡 |
 | Punkte und Endwertung | Punkte für Einwohner, Kasse und Siege; Endwertung | score.ts ist ein leeres Gerüst (0 Punkte, nur das Ziel „Endlos“); ein Sieg beendet das Spiel nicht, er schaltet nur den Triumphbogen frei | ❌ |
 | Szenarien | 26 Szenarien (+20 in der Erweiterung) | keine; nur das freie Spiel mit 24 Aufgaben | ❌ |
 | Mehrspieler, Karteneditor | ja (Editor in der Erweiterung) | fehlen vorerst; jetzt als bewusste Abweichung in 1602-INHALT.md (Abschnitt 12) eingetragen | ❌ (bewusst) |
@@ -266,7 +266,7 @@ Statistik, Meldungen, Übersichtskarte, Schiffsliste und Spielstände stehen in 
 | Computergegner: Handel und Schiffe | handeln und fahren eigene Schiffe | handeln nie mit dir; im Frieden stehen ihre Schiffe nach der Gründung still (im Krieg bauen sie ein Kriegsschiff und fahren Überfälle) | ❌ |
 | Computergegner: Charakter | eigene Persönlichkeit, richten ihr Tempo nach dem Spieler | nur Name und Farbe | ❌ |
 | Computergegner gründen | – | zuverlässig und nach denselben Regeln wie du | ✅ |
-| Ureinwohner | Dörfer, Tausch Ware gegen Ware (etwa 1 : 1,5), Fluch bei Angriff | **behoben (S4):** Dörfer, Tausch 1 : 1,5 ohne Taler, Warnung, Rückfrage, Fluch; eigenes Aussehen der Hütten folgt | 🟡 |
+| Ureinwohner | Dörfer, Tausch Ware gegen Ware (etwa 1 : 1,5), Fluch bei Angriff | **behoben (S4):** Dörfer, Tausch 1 : 1,5 ohne Taler, Warnung, Rückfrage, Fluch; eigene Dörfer mit Hütten, Feuerstelle und Booten; Bewohner folgen mit den Figuren | 🟡 |
 | Feuer | Brände springen über, die Feuerwehr löscht | fehlt: events.ts ist ein leeres Gerüst (`ignite` tut nichts), die Feuerwehr ist nicht baubar | ❌ |
 | Pest, Kriminalität | Arzt, Galgen | fehlen (Gerüst events.ts; Arzt und Galgen nicht baubar) | ❌ |
 | Dürre, Schatz, Vulkan | ja (Vulkan in der Erweiterung) | fehlen (`droughtOn` liefert immer „nein“); im Fenster „Neues Spiel“ gibt es die Wahl aus / mild / normal, sie wirkt aber noch nicht | ❌ |

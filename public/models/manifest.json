@@ -369,5 +369,46 @@
   "building": "hochschule",
   "tier": 0,
   "size": 3
+ },
+ "dorf-huette-a": {
+  "file": "dorf.glb",
+  "art": "gebaeude",
+  "building": "huette",
+  "tier": 0,
+  "size": 1.854,
+  "knoten": "huette-a",
+  "hoehe": 1.52
+ },
+ "dorf-huette-b": {
+  "file": "dorf.glb",
+  "art": "gebaeude",
+  "building": "huette",
+  "tier": 1,
+  "size": 1.74,
+  "knoten": "huette-b",
+  "hoehe": 1.44
+ },
+ "dorf-huette-c": {
+  "file": "dorf.glb",
+  "art": "gebaeude",
+  "building": "huette",
+  "tier": 2,
+  "size": 1.885,
+  "knoten": "huette-c",
+  "hoehe": 1.29
+ },
+ "dorf-haeuptling": {
+  "file": "dorf.glb",
+  "art": "gebaeude",
+  "building": "haeuptling",
+  "tier": 0,
+  "size": 2.813,
+  "knoten": "haeuptling",
+  "hoehe": 2.48
+ },
+ "dorf": {
+  "file": "dorf.glb",
+  "art": "gebaeude",
+  "building": "haeuptling"
  }
 }

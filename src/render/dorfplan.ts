@@ -1,0 +1,260 @@
+// Lageplan eines Dorfs der Ureinwohner für das Bild (Paket S4): wohin schauen die Hütten, wo laufen die ausgetretenen
+// Pfade, wo stehen Feuerstelle, Sitzstämme, Speicher, Boote und Netze – und wo ist Platz für die späteren Bewohner.
+//
+// Alles wird aus der Lage der Hütten und des Dorfplatzes berechnet (natives.ts) und ist je Dorf immer gleich; im
+// Spielstand steht davon nichts. Gelände (dorfboden.ts), Bewuchs (vegetation.ts), Gebäude (scene.ts) und die Bild-Ebene
+// (dorf.ts) lesen denselben Plan, damit Pfade, Türen und Hausrat zusammenpassen.
+import type { Building, Game } from '../game';
+import { dorfVon, villages, type NativeVillage } from '../natives';
+import { T } from '../world';
+
+type Hoehe = (x: number, z: number) => number;
+export type DorfTeil = 'feuer' | 'sitzplatz' | 'vorrat' | 'fischgestell' | 'boot' | 'netzgestell';
+export interface Teil { was: DorfTeil; x: number; z: number; rot: number; gruppe: 'platz' | 'strand' }
+/** vorgemerkte Plätze für die Bewohner (kommen mit dem Figurenpaket): was sie dort tun und wohin sie schauen */
+export interface Platz { tun: 'sitzen' | 'kochen' | 'weben' | 'netze' | 'boot' | 'gehen' | 'wache'; x: number; z: number; rot: number }
+/** ein Pfad: Punkte und halbe Breite */
+interface Pfad { p: [number, number][]; r: number }
+
+export interface DorfAnlage {
+  dorf: NativeVillage;
+  /** Mitte und Halbmesser von allem zusammen (schneller Ausschluss) */
+  x: number; z: number; r: number;
+  feuer: [number, number];
+  pfade: Pfad[];
+  /** kahl getretene Kreise: x, z, Halbmesser, Stärke */
+  kreise: [number, number, number, number][];
+  haeuser: [number, number, number][];
+  teile: Teil[];
+  plaetze: Platz[];
+  strand: [number, number] | null;
+}
+
+const hash = (n: number) => { const v = Math.sin(n * 12.9898 + 4.1414) * 43758.5453; return v - Math.floor(v); };
+const glatt = (x: number, a: number, b: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+/** Welche der drei Hütten-Formen (Ausbaustufe im Modellverzeichnis) ein Dorfgebäude hat; andere Gebäude: ihre Stufe */
+export function modellStufe(b: Building): number { return b.type === 'huette' ? b.id % 3 : b.tier; }
+
+/** Blickrichtung eines Dorfgebäudes: Tür zum Dorfplatz (die Hütten leicht unterschiedlich); null = kein Dorfgebäude */
+export function dorfRichtung(g: Game, b: { type: string; x: number; y: number; id: number }): number | null {
+  if (b.type !== 'huette' && b.type !== 'haeuptling') return null;
+  const v = dorfVon(g, b as Building), m = b.type === 'haeuptling' ? 1 : 0.5;
+  if (!v) return 0;
+  return Math.atan2(v.platz[0] - b.x - m, v.platz[1] - b.y - m) + (m === 1 ? 0 : (hash(b.id * 3.7) - 0.5) * 0.5);
+}
+
+const speicher = new WeakMap<Game, Map<NativeVillage, DorfAnlage>>();
+
+/** Lagepläne aller Dörfer dieser Welt (einmal berechnet) */
+export function dorfAnlagen(g: Game, h: Hoehe): DorfAnlage[] {
+  let m = speicher.get(g);
+  if (!m) speicher.set(g, m = new Map());
+  const out: DorfAnlage[] = [];
+  for (const v of villages(g)) {
+    if (v.weg) continue; // zerstört: Pfade und Hausrat verschwinden, das Gras kommt zurück
+    let a = m.get(v);
+    if (!a) m.set(v, a = plane(g, v, h));
+    out.push(a);
+  }
+  return out;
+}
+
+/** geschwungener Pfad von a nach b */
+function pfad(a: [number, number], b: [number, number], r: number, nr: number): Pfad {
+  const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1, s = (hash(nr) - 0.5) * l * 0.34, w = (hash(nr + 0.5) - 0.5) * 0.3;
+  const p: [number, number][] = [];
+  const n = Math.max(3, Math.round(l / 0.4));
+  for (let i = 0; i <= n; i++) {
+    const t = i / n, q = Math.sin(t * Math.PI) * s + Math.sin(t * Math.PI * 2) * w;
+    p.push([a[0] + dx * t - (dz / l) * q, a[1] + dz * t + (dx / l) * q]);
+  }
+  return { p, r };
+}
+
+function plane(g: Game, v: NativeVillage, h: Hoehe): DorfAnlage {
+  const [px, pz] = v.platz, N = g.size;
+  const pfade: Pfad[] = [], kreise: DorfAnlage['kreise'] = [[px, pz, 1.25, 1]], haeuser: DorfAnlage['haeuser'] = [];
+  const teile: Teil[] = [], plaetze: Platz[] = [];
+  const chief = g.byId.get(v.chief);
+  const cx = chief ? chief.x + 1 : px, cz = chief ? chief.y + 1 : pz, cr = chief ? dorfRichtung(g, chief)! : 0;
+  const vor = (x: number, z: number, rot: number, d: number, q = 0): [number, number] => [x + Math.sin(rot) * d + Math.cos(rot) * q, z + Math.cos(rot) * d - Math.sin(rot) * q];
+  // Rand des Platzes in Richtung eines Punktes
+  const rand = (x: number, z: number, r = 0.95): [number, number] => { const l = Math.hypot(x - px, z - pz) || 1; return [px + ((x - px) / l) * r, pz + ((z - pz) / l) * r]; };
+  if (chief) {
+    haeuser.push([cx, cz, 1.55]);
+    const t = vor(cx, cz, cr, 1.35);
+    kreise.push([...t, 0.62, 1], [cx, cz, 1.25, 0.8]);
+    pfade.push(pfad(t, rand(...t), 0.3, v.chief));
+    plaetze.push({ tun: 'wache', ...xz(vor(cx, cz, cr, 1.35, 0.75)), rot: cr }, { tun: 'gehen', ...xz(t), rot: cr });
+  }
+  const tueren: { a: number; t: [number, number]; id: number }[] = [];
+  for (const id of v.huts) {
+    const b = g.byId.get(id);
+    if (!b) continue;
+    const x = b.x + 0.5, z = b.y + 0.5, rot = dorfRichtung(g, b)!, t = vor(x, z, rot, 0.98);
+    haeuser.push([x, z, 1.0]);
+    kreise.push([x, z, 0.78, 0.72], [...t, 0.34, 0.95]);
+    pfade.push(pfad(t, rand(...t), 0.17, id));
+    tueren.push({ a: Math.atan2(t[1] - pz, t[0] - px), t, id });
+    if (b.id % 3 === 2) plaetze.push({ tun: 'weben', ...xz(vor(x, z, rot, 0.72, -0.3)), rot: rot + Math.PI });
+    plaetze.push({ tun: 'gehen', ...xz(t), rot });
+  }
+  // Trampelpfade von Tür zu Tür
+  tueren.sort((a, b) => a.a - b.a);
+  for (let i = 0; i + 1 < tueren.length; i++) {
+    const a = tueren[i], b = tueren[i + 1];
+    if (Math.hypot(a.t[0] - b.t[0], a.t[1] - b.t[1]) < 3.4 && hash(a.id * 1.3) < 0.7) pfade.push(pfad(a.t, b.t, 0.1, a.id * 7));
+  }
+  // Dorfplatz: Feuer in der Mitte, Sitzstämme mit der offenen Seite zur Häuptlingshütte
+  teile.push({ was: 'feuer', x: px, z: pz, rot: hash(v.chief) * 6, gruppe: 'platz' }, { was: 'sitzplatz', x: px, z: pz, rot: Math.atan2(cx - px, cz - pz), gruppe: 'platz' });
+  for (const w of [10, 62, 128, 178]) {
+    const q = Math.atan2(cx - px, cz - pz) + Math.PI / 2 + (w * Math.PI) / 180;
+    plaetze.push({ tun: 'sitzen', x: px + Math.sin(q) * 0.74, z: pz + Math.cos(q) * 0.74, rot: q + Math.PI });
+  }
+  plaetze.push({ tun: 'kochen', x: px + 0.42, z: pz + 0.1, rot: -Math.PI / 2 });
+  // Speicher und Fischgestell am Rand des Platzes: dort, wo zwischen den Hütten am meisten Luft ist
+  const aufWeg = (x: number, z: number) => { let m = 0; for (const p of pfade) m = Math.max(m, pfadWert(p, x, z)); return m; };
+  for (const [was, luft] of [['vorrat', 0.55], ['fischgestell', 0.6], ['vorrat', 0.55]] as [DorfTeil, number][]) {
+    let best: [number, number] | null = null, bw = 0.12;
+    for (let i = 0; i < 48; i++) for (const r of [1.9, 2.3, 2.7, 3.3]) {
+      const a = (i / 48) * Math.PI * 2, x = px + Math.cos(a) * r, z = pz + Math.sin(a) * r, k = Math.floor(z) * N + Math.floor(x);
+      if (!g.inMap(Math.floor(x), Math.floor(z)) || g.isWater(k) || g.steil(k) || g.tiles[k] === T.Berg || g.tiles[k] === T.Wald || h(x, z) < 0.2) continue;
+      let w = 9;
+      // die Sicht vom Platz auf die Häuptlingshütte bleibt frei
+      if ((x - px) * (cx - px) + (z - pz) * (cz - pz) > 0 && Math.abs((x - px) * (cz - pz) - (z - pz) * (cx - px)) / (Math.hypot(cx - px, cz - pz) || 1) < 1.5) continue;
+      for (const [hx, hz, hr] of haeuser) w = Math.min(w, Math.hypot(x - hx, z - hz) - hr - luft + 0.15);
+      for (const t of teile) if (t.was !== 'feuer') w = Math.min(w, Math.hypot(x - t.x, z - t.z) - luft - (t.was === 'sitzplatz' ? 0.85 : 0.75));
+      w = Math.min(w, 0.6) - aufWeg(x, z) * 0.5 - Math.abs(r - 2.2) * 0.05;
+      if (w > bw) { bw = w; best = [x, z]; }
+    }
+    if (!best) continue;
+    teile.push({ was, x: best[0], z: best[1], rot: Math.atan2(px - best[0], pz - best[1]) + (hash(best[0]) - 0.5) * 0.5, gruppe: 'platz' });
+    kreise.push([...best, 0.45, 0.6]);
+  }
+  // Strand: Boote nebeneinander auf dem flachen Ufer, Netze dahinter
+  const strand = strandPlatz(g, h, cx, cz, haeuser);
+  if (strand) {
+    const { x, z, nx, nz } = strand, tx = -nz, tz = nx;
+    const ufer = (q: number): [number, number] | null => { // Stelle auf gleicher Höhe, q Felder am Ufer entlang
+      let best: [number, number] | null = null, bd = 0.09;
+      for (let s = -1; s <= 1; s += 0.08) { const xx = x + tx * q + nx * s, zz = z + tz * q + nz * s, d = Math.abs(h(xx, zz) - 0.13) + Math.abs(s) * 0.02; if (d < bd) { bd = d; best = [xx, zz]; } }
+      return best;
+    };
+    const frei = (xx: number, zz: number, r: number) => {
+      const k = Math.floor(zz) * N + Math.floor(xx);
+      return g.inMap(Math.floor(xx), Math.floor(zz)) && !g.occ[k] && !g.roads[k] && g.tiles[k] !== T.Wald && haeuser.every(([hx, hz, hr]) => Math.hypot(xx - hx, zz - hz) > hr + r) && teile.every((t) => t.gruppe === 'strand' || Math.hypot(xx - t.x, zz - t.z) > 0.8 + r);
+    };
+    let n = 0;
+    for (const q of [0, 1.02, -1.02, 2.04]) {
+      if (n >= 3) break;
+      const u = ufer(q);
+      if (!u || !frei(u[0], u[1], 0.75)) continue;
+      const schief = (hash(v.chief + q * 5) - 0.5) * 0.3, zur = Math.atan2(nz, -nx) + schief, rein = 0.38 + hash(q + v.chief) * 0.25;
+      teile.push({ was: 'boot', x: u[0] - nx * rein, z: u[1] - nz * rein, rot: zur, gruppe: 'strand' });
+      plaetze.push({ tun: 'boot', x: u[0] - nx * 0.5 + tx * 0.5, z: u[1] - nz * 0.5 + tz * 0.5, rot: Math.atan2(-tx, -tz) });
+      kreise.push([u[0] - nx * 0.7, u[1] - nz * 0.7, 0.45, 0.6]);
+      n++;
+    }
+    // Netze: landeinwärts oder seitlich neben den Booten
+    let netze = 0;
+    for (const [q, s] of [[0.5, 1.55], [-0.9, 1.6], [1.9, 1.5], [-2.0, 0.5], [2.9, 0.5], [0.5, 2.1], [-2.6, 0.7]]) {
+      if (netze >= 2) break;
+      const xx = x + tx * q - nx * s, zz = z + tz * q - nz * s;
+      if (h(xx, zz) < 0.12 || !frei(xx, zz, 0.6) || teile.some((t) => t.gruppe === 'strand' && Math.hypot(xx - t.x, zz - t.z) < 1.05)) continue;
+      const rot = Math.atan2(nx, nz) + (hash(q + v.chief) - 0.5) * 0.5;
+      teile.push({ was: netze ? 'fischgestell' : 'netzgestell', x: xx, z: zz, rot, gruppe: 'strand' });
+      kreise.push([xx, zz, 0.5, 0.6]);
+      plaetze.push({ tun: 'netze', x: xx + Math.sin(rot) * 0.45, z: zz + Math.cos(rot) * 0.45, rot: rot + Math.PI });
+      netze++;
+    }
+    // Weg vom Vorplatz der Häuptlingshütte seitlich vorbei zum Strand
+    const seite = Math.sign((x - cx) * Math.cos(cr) - (z - cz) * Math.sin(cr)) || 1;
+    const ecken = [vor(cx, cz, cr, 1.7), vor(cx, cz, cr, 1.2, seite * 1.45), vor(cx, cz, cr, -0.3, seite * 1.75), [x - nx * 0.75, z - nz * 0.75] as [number, number]];
+    pfade.push({ p: kurve(ecken), r: 0.22 });
+  }
+  let x0 = px, x1 = px, z0 = pz, z1 = pz;
+  const mit = (x: number, z: number, r: number) => { x0 = Math.min(x0, x - r); x1 = Math.max(x1, x + r); z0 = Math.min(z0, z - r); z1 = Math.max(z1, z + r); };
+  for (const [x, z, r] of kreise) mit(x, z, r * 1.6);
+  for (const p of pfade) for (const [x, z] of p.p) mit(x, z, p.r * 2);
+  return { dorf: v, x: (x0 + x1) / 2, z: (z0 + z1) / 2, r: Math.max(x1 - x0, z1 - z0) / 2 + 0.3, feuer: [px, pz], pfade, kreise, haeuser, teile, plaetze, strand: strand ? [strand.x, strand.z] : null };
+}
+const xz = (p: [number, number]) => ({ x: p[0], z: p[1] });
+
+/** weiche Kurve durch die Punkte */
+function kurve(e: [number, number][]): [number, number][] {
+  const out: [number, number][] = [];
+  for (let i = 0; i + 1 < e.length; i++) {
+    const a = e[Math.max(0, i - 1)], b = e[i], c = e[i + 1], d = e[Math.min(e.length - 1, i + 2)];
+    for (let k = 0; k < 7; k++) {
+      const t = k / 7, f = (j: 0 | 1) => 0.5 * (2 * b[j] + (c[j] - a[j]) * t + (2 * a[j] - 5 * b[j] + 4 * c[j] - d[j]) * t * t + (3 * b[j] - a[j] - 3 * c[j] + d[j]) * t * t * t);
+      out.push([f(0), f(1)]);
+    }
+  }
+  out.push(e[e.length - 1]);
+  return out;
+}
+
+/** flaches Ufer nahe der Häuptlingshütte: Stelle knapp über dem Wasser und Richtung zum Wasser */
+function strandPlatz(g: Game, h: Hoehe, cx: number, cz: number, haeuser: [number, number, number][]): { x: number; z: number; nx: number; nz: number } | null {
+  const N = g.size;
+  let best: { x: number; z: number; nx: number; nz: number } | null = null, bv = -1e9;
+  for (let r = 2.2; r <= 8; r += 0.3) for (let i = 0; i < 72; i++) {
+    const a = (i / 72) * Math.PI * 2, x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
+    if (x < 3 || z < 3 || x > N - 3 || z > N - 3) continue;
+    const y = h(x, z);
+    if (y < 0.09 || y > 0.17) continue;
+    const k = Math.floor(z) * N + Math.floor(x);
+    if (g.occ[k] || g.tiles[k] === T.Wald || g.tiles[k] === T.Berg) continue;
+    const gx = h(x - 0.5, z) - h(x + 0.5, z), gz = h(x, z - 0.5) - h(x, z + 0.5), l = Math.hypot(gx, gz);
+    if (l < 0.08) continue;
+    const nx = gx / l, nz = gz / l;
+    // landeinwärts trocken, seewärts Wasser, am Ufer entlang möglichst gerade
+    if (h(x - nx * 1.1, z - nz * 1.1) < 0.2 || h(x + nx * 1.3, z + nz * 1.3) > -0.1) continue;
+    let krumm = 0;
+    for (const q of [-1.6, -0.9, 0.9, 1.6]) krumm += Math.abs(h(x - nz * q, z + nx * q) - y);
+    let luft = 1;
+    for (const [hx, hz, hr] of haeuser) luft = Math.min(luft, Math.hypot(x - hx, z - hz) - hr - 0.75);
+    if (luft < 0) continue;
+    const v = -r * 0.35 - krumm * 5 - l * 1.2 + (g.tiles[k] === T.Sand ? 0.4 : 0) + luft * 0.5;
+    if (v > bv) { bv = v; best = { x, z, nx, nz }; }
+  }
+  return best;
+}
+
+function pfadWert(p: Pfad, x: number, z: number): number {
+  const w = p.r * 1.75; // weiter weg wirkt der Pfad nicht mehr: Stück gleich überspringen
+  let d2 = w * w;
+  for (let i = 0; i + 1 < p.p.length; i++) {
+    const a = p.p[i], b = p.p[i + 1], ax = a[0], az = a[1], bx = b[0], bz = b[1];
+    if (x < ax - w && x < bx - w || x > ax + w && x > bx + w || z < az - w && z < bz - w || z > az + w && z > bz + w) continue;
+    const dx = bx - ax, dz = bz - az;
+    const t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))), ex = x - ax - dx * t, ez = z - az - dz * t;
+    d2 = Math.min(d2, ex * ex + ez * ez);
+  }
+  return d2 >= w * w ? 0 : 1 - glatt(Math.sqrt(d2), p.r * 0.35, w);
+}
+
+/** Wie kahl getreten ist der Boden hier (0 = Wiese … 1 = nackte, feste Erde)? */
+export function kahl(a: DorfAnlage, x: number, z: number): number {
+  if (Math.abs(x - a.x) > a.r || Math.abs(z - a.z) > a.r) return 0;
+  let v = 0;
+  for (const k of a.kreise) { const dx = x - k[0], dz = z - k[1], r = k[2], s = k[3], d = Math.sqrt(dx * dx + dz * dz); if (d < r * 1.55) v = Math.max(v, s * (1 - glatt(d, r * 0.55, r * 1.5))); }
+  for (const p of a.pfade) if (v < 1) v = Math.max(v, pfadWert(p, x, z));
+  return v;
+}
+
+/** Wächst hier kein Gras? (festgetretener Boden, Boote, Gestelle – sonst sticht es durch) */
+export function grasfrei(a: DorfAnlage, x: number, z: number): boolean {
+  if (Math.abs(x - a.x) > a.r || Math.abs(z - a.z) > a.r) return false;
+  return kahl(a, x, z) > 0.42 || a.teile.some((t) => {
+    const dx = x - t.x, dz = z - t.z, c = Math.cos(t.rot), s = Math.sin(t.rot), l = dx * c - dz * s, q = dx * s + dz * c;
+    return t.was === 'boot' ? Math.abs(l) < 1.05 && q > -0.6 && q < 0.25 : Math.abs(l) < 0.6 && Math.abs(q) < 0.4;
+  });
+}
+
+/** Steht hier etwas so nah, dass kein einzelner Baum wachsen soll? */
+export function baumfrei(a: DorfAnlage, x: number, z: number): boolean {
+  if (Math.abs(x - a.x) > a.r + 1 || Math.abs(z - a.z) > a.r + 1) return false;
+  return a.haeuser.some(([hx, hz, r]) => Math.hypot(x - hx, z - hz) < r + 0.95) || a.teile.some((t) => Math.hypot(x - t.x, z - t.z) < (t.was === 'sitzplatz' ? 1.9 : 1.35)) || kahl(a, x, z) > 0.15;
+}

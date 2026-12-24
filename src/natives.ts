@@ -451,11 +451,13 @@ function anlegen(g: Game) {
   if (nr < NUMMERN_AB) g.nextId = nr;
 }
 
-/** Dorfplatz und Zugang zur Häuptlingshütte frei von Bäumen */
+/** Dorfplatz und das Land dicht um die Hütten frei von Bäumen (sonst verschwinden sie im Wald) */
 function dorfplatz(g: Game, p: Plan) {
-  const [px, py] = p.platz, R = 3;
+  const [px, py] = p.platz, R = 8;
+  // Kreise: Dorfplatz, Häuptlingshütte mit Vorplatz und Weg zum Strand, jede Hütte
+  const kreise: [number, number, number][] = [[px, py, 2.6], [p.chief[0] + 1, p.chief[1] + 1, 3.6], ...p.huts.map(([x, y]): [number, number, number] => [x + 0.5, y + 0.5, 2.1])];
   for (let y = Math.floor(py) - R; y <= py + R; y++) for (let x = Math.floor(px) - R; x <= px + R; x++) {
-    if (!g.inMap(x, y) || Math.hypot(x + 0.5 - px, y + 0.5 - py) > 2.6) continue;
+    if (!g.inMap(x, y) || !kreise.some(([kx, ky, r]) => Math.hypot(x + 0.5 - kx, y + 0.5 - ky) <= r)) continue;
     const k = g.idx(x, y);
     if (g.tiles[k] === T.Wald) { g.tiles[k] = T.Gras; g.trees[k] = 0; g.wild[k] = 0; g.weide[k] = 1; }
   }

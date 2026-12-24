@@ -27,6 +27,7 @@ import { SignLayer, paintBerg, paintCluster, paintIsland, paintUnit, paintWarn }
 import { inselZeichen } from '../erkunden';
 import { BuildAnims } from './buildanim';
 import { GroundRing, PlaceHelp } from './placehelp';
+import { dorfRichtung, modellStufe } from './dorfplan';
 import type { CameraSpot, RenderLayer } from './layers';
 import { FeldVorschau } from './feldvorschau';
 import { SelectionMarks } from './selmark';
@@ -222,14 +223,14 @@ export class View {
       for (const b of this.g.buildings) {
         if (!what.buildings.has(b.type)) continue;
         const v = this.views.get(b.id);
-        if (v && this.lib.shownKey(b.type, b.tier) !== v.glbKey) {
+        if (v && this.lib.shownKey(b.type, modellStufe(b)) !== v.glbKey) {
           // wächst das Gebäude gerade noch aus dem Boden, wächst das neue Modell an derselben Stelle weiter
           const t = this.anims.riseTime(b.id);
           if (t >= 0) this.resumeRise.set(b.id, t);
           this.removeBuilding(b, false); this.addBuilding(b, false);
         }
       }
-      if (what.others.size) this.ships?.resetViews();
+      if ([...what.others].some((id) => id !== 'dorf')) this.ships?.resetViews();
       // Vorschau beim Platzieren: Meshy-Modell ist jetzt da → austauschen
       if (this.ghostArgs && what.buildings.has(this.ghostArgs[0])) this.setGhost(...this.ghostArgs);
     };
@@ -782,7 +783,7 @@ export class View {
   // ---------- Gebäude ----------
 
   private facing(b: { type: BuildingId; x: number; y: number; id: number; rot?: number }): number {
-    return this.facingAt(b.type, b.x, b.y, turnOf(b));
+    return dorfRichtung(this.g, b) ?? this.facingAt(b.type, b.x, b.y, turnOf(b));
   }
 
   /**
@@ -848,8 +849,8 @@ export class View {
     const mask = isWall ? this.wallMask(b) : isGate ? this.gateTurn(b) : 0;
     const level = b.level ?? 0;
     const model = buildingModel(b.type, isWall ? mask : b.tier, { level, variant: b.id % 4 });
-    const glbKey = this.lib.shownKey(b.type, b.tier);
-    const glb = glbKey ? this.lib.building(b.type, b.tier) : null;
+    const glbKey = this.lib.shownKey(b.type, modellStufe(b));
+    const glb = glbKey ? this.lib.building(b.type, modellStufe(b)) : null;
     const mesh: THREE.Object3D = glb ?? new THREE.Mesh(model.geo, this.mat);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
@@ -862,7 +863,7 @@ export class View {
     // Fahnen in Besitzerfarbe (gemeinsam für alle Gebäude gezeichnet, siehe marks.ts)
     mesh.updateMatrixWorld(true);
     const marks: MarkDef[] = [];
-    if (glb) marks.push(this.ownerMark(glb, b));
+    if (glb) { if (!this.g.players[b.owner]?.natives) marks.push(this.ownerMark(glb, b)); } // Dörfer tragen keine Spielerfarben
     else for (const [fx, fy, fz] of model.flags ?? []) {
       const p = mesh.localToWorld(new THREE.Vector3(fx, fy, fz));
       marks.push({ cloth: Cloth.Flag, x: p.x, y: p.y, z: p.z, scale: 1, pole: Pole.None, px: 0, py: 0, pz: 0 });
@@ -936,7 +937,7 @@ export class View {
   private landSideMark(glb: THREE.Object3D, b: Building, cloth: Cloth, scale: number, big: boolean): MarkDef | null {
     glb.updateMatrixWorld(true);
     // je Modell nur einmal tasten (Lage im Modell merken; alle Kontore desselben Modells sind gleich)
-    const key = this.lib.shownKey(b.type, b.tier) ?? b.type;
+    const key = this.lib.shownKey(b.type, modellStufe(b)) ?? b.type;
     let local = this.landSideAt.get(key);
     if (local === undefined) {
       const s = BUILDINGS[b.type].size;
@@ -1030,7 +1031,7 @@ export class View {
       // neue Ausbaustufe (Haus) oder Kontorstufe → Modell nur austauschen, wenn sich das gezeigte Modell wirklich ändert
       const up = b.tier > v.tier || level > v.level;
       v.tier = b.tier; v.level = level;
-      const key = this.lib.shownKey(b.type, b.tier);
+      const key = this.lib.shownKey(b.type, modellStufe(b));
       let cur = v;
       if (key !== v.glbKey || v.rot !== turnOf(b) || (!key && buildingModel(b.type, b.tier, { level, variant: b.id % 4 }).geo !== v.geo)) {
         this.removeBuilding(b, false);

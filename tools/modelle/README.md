@@ -127,6 +127,21 @@ Mit `ab=backen` oder `ab=figur` geht es schneller, wenn nur Farben oder Bewegung
 - **Umschalten auf die Fern-Fassung** erst ab etwa Kameraabstand 18, vorher sieht man die gröberen Gesichter.
 - **Relief:** `ausgabe.RELIEF_SAUBER = True` sorgt dafür, dass auch nach dem Packen kein Bildpunkt nach innen zeigt.
 
+## Dorf der Ureinwohner (`dorf/`)
+
+Gebäude statt Figuren, deshalb ein eigener Weg: **ein** Oberflächenbild für alles, darauf leichte Körper.
+
+```bash
+$BLENDER_PY tools/modelle/dorf/bauen.py <ordner> [bilder] [rechnen] [nur=huette-a,boot] [grob]
+PAKETE=<ordner mit npm-paketen> node tools/modelle/dorf/packen.mjs <ordner>/dorf-roh.glb public/models/dorf.glb
+node tools/modelle/dorf/schau.mjs public/models/dorf.glb <bild.png> [huette-a,boot] [--winkel=35,215] [--steil=38]
+```
+
+- `streifen.py`: das Oberflächenbild (1024 × 2048), je Material ein waagerechter Streifen, der seitlich nahtlos weiterläuft. Schilfdach, Flechtwand und Rutenwand sind erst feine Körper aus Zehntausenden Halmen und Streifen (zusammen über 500 000 Flächen) und werden daraus gebacken (`bilder`, etwa 7 Minuten, Ergebnis `fein.npz`); Holz, Schnitzwerk, Ton, Korb, Netz sind gerechnet (`rechnen`, Sekunden).
+- `netzbau.py`: Bausteine (Rundholz, Seil, Brett, Tafel, Drehkörper, Dachlagen mit ausgeschnittenen Fransen, lose Halme), Schatten in den Ecken als Punktfarben, Ausgabe als eine Datei mit einem Teil je Modell.
+- `modelle.py`: die vier Häuser und sechs Teile (Feuerstelle, Sitzplatz, Boot, Netzgestell, Fischgestell, Speicher). Vorderseite −y, Boden z = 0.
+- Neue Teile: Funktion in `modelle.py`, in `MODELLE` oder `TEILE` eintragen; Häuser zusätzlich in `public/models/manifest.json` (`knoten`, `size` = größte Breite ÷ 0,96, `hoehe`).
+
 ## Schaf (`schaf/`)
 
 `$BLENDER_PY tools/modelle/schaf/bauen.py <arbeitsordner>` baut alles; einzelne Stufen anhängen, um Zeit zu sparen

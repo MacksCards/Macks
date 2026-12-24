@@ -37,6 +37,8 @@ interface Entry {
   fahne?: [number, number, number];
   /** Schornstein-Öffnungen im Modell (Modell-Koordinaten): dort steigt Rauch auf (geprüft an Bildern, siehe docs/GRAFIK.md) */
   rauch?: [number, number, number][];
+  /** nur dieser benannte Teil der Datei (mehrere Modelle in einer Datei mit gemeinsamen Bildern, z. B. dorf.glb) */
+  knoten?: string;
   /** höchstens so hoch (in Feldern); sonst gilt MAX_HEIGHT je Grundfläche */
   hoehe?: number;
 }
@@ -156,7 +158,7 @@ export class ModelLibrary {
 
   private async fetchModel(key: string) {
     const e = this.entries.get(key)!;
-    const raw = await this.file(e.file);
+    const datei = await this.file(e.file), raw = datei && e.knoten ? knoten(datei, e.knoten) : datei;
     let model: THREE.Object3D | false = false;
     if (raw) {
       if (e.building && e.size) {
@@ -201,6 +203,13 @@ export class ModelLibrary {
   }
 }
 
+/** Ein benannter Teil einer Datei, eigenständig verpackt (seine Lage im Modell bleibt) */
+function knoten(datei: THREE.Object3D, name: string): THREE.Object3D | null {
+  const o = datei.getObjectByName(name);
+  if (!o) { console.warn('Modellteil fehlt:', name); return null; }
+  return new THREE.Group().add(o.clone(true));
+}
+
 /** Liest eine Textdatei mit base64-Inhalt und gibt die Bytes zurück */
 async function base64File(url: string): Promise<ArrayBuffer> {
   const res = await fetch(url);
@@ -234,15 +243,17 @@ function fitToFootprint(obj: THREE.Object3D, e: Entry): THREE.Object3D {
   const dim = box.getSize(new THREE.Vector3());
   // auf die Grundfläche passen, aber nicht höher als sinnvoll (gleichmäßig verkleinern, nie stauchen)
   const maxH = e.hoehe ?? MAX_HEIGHT[size] ?? size * 1.2;
-  const s = Math.min((size * 0.96) / Math.max(dim.x, dim.z, 0.001), maxH / Math.max(dim.y, 0.001));
+  const s = Math.min((size * 0.96) / Math.max(dim.x, dim.z, 0.001), maxH / Math.max(box.max.y - (e.knoten ? 0 : box.min.y), 0.001));
+  // eigene Modelle in einer gemeinsamen Datei: y = 0 ist der Boden, Pfähle und Steine reichen tiefer (Hang, Ufer)
+  const unten = e.knoten ? 0 : box.min.y;
   const wrap = new THREE.Group();
   obj.scale.multiplyScalar(s);
   const c = box.getCenter(new THREE.Vector3());
-  obj.position.set(-c.x * s, -box.min.y * s, -c.z * s);
+  obj.position.set(-c.x * s, -unten * s, -c.z * s);
   wrap.add(obj);
   wrap.updateMatrixWorld(true);
   wrap.userData.peak = highestPoint(wrap);
-  wrap.userData.height = dim.y * s;
+  wrap.userData.height = (box.max.y - unten) * s;
   if (e.nabe) {
     wrap.userData.hub = new THREE.Vector3(...e.nabe).applyMatrix4(obj.matrix).toArray();
     wrap.userData.hubR = (e.fluegel ?? 0.9) * s;
