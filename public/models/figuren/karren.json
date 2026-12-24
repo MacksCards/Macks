@@ -32,19 +32,17 @@
    "stehen",
    "rollen_schwer"
   ],
-  "kiste": [
-   "stehen",
-   "rollen_schwer"
-  ],
-  "fass": [
-   "stehen",
-   "rollen_schwer"
-  ]
+  "kiste": [],
+  "fass": [],
+  "staemme": [],
+  "steine": []
  },
  "ladung": [
   "saecke",
   "kiste",
-  "fass"
+  "fass",
+  "staemme",
+  "steine"
  ],
  "zieher": {
   "figur": "karrenzieher",

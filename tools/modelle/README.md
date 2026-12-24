@@ -159,7 +159,7 @@ Karrenzieher, Jäger und Fischer haben Körper und Skelett des Arbeiters, aber e
 - **Passt zusammen:** `fahrzeuge/masse.py` ist die eine Quelle für alles Gemeinsame – Höhe der Deichselgriffe, Radumfang und Schrittlänge, Ruderbank,
   Riemenschlag. Wer dort etwas ändert, baut Mensch **und** Fahrzeug neu.
   - Karren: steht `versatz` hinter dem Karrenzieher; zu `ziehen` gehört `rollen_schwer`, zu `ziehen_leer` gehört `rollen` (die Räder drehen sich genau so
-    weit, wie der Mann geht), zu `stehen` gehört `stehen`. Ladung (`saecke`, `kiste`, `fass`) einzeln ein- und ausblenden.
+    weit, wie der Mann geht), zu `stehen` gehört `stehen`. Ladung (`saecke`, `kiste`, `fass`, `staemme`, `steine`): immer höchstens eine zeigen, sie füllt die ganze Pritsche.
   - Boot: der Fischer sitzt bei `plaetze` auf der Bank; `rudern` läuft bei beiden im selben Takt (gleich lang, gleichzeitig starten). Beim Netzwerfen
     und Einholen spielt das Boot `treiben` (Riemen eingezogen). `wasser` nennt die Höhe des Wasserspiegels am Rumpf.
   - In `stehen` ruht der Karren auf seinen Stützen; der Karrenzieher steht dann frei davor und hält ihn nicht.

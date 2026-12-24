@@ -232,7 +232,9 @@ def pruefe(pfad, grenze_dreiecke=None, still=False):
     mpfad = pfad.replace('-fern.glb', '.glb')[:-4] + '.json'
     meta = json.load(open(mpfad)) if os.path.exists(mpfad) else {}
     g = grenze_dreiecke or (GRENZEN['fern'] if fern else meta.get('grenze_dreiecke', GRENZEN['dreiecke']))
-    zeile(len(f.F) <= g, f'{len(f.F)} Dreiecke (höchstens {g}), {len(f.P)} Punkte')
+    lad = [z for n, z, _ in f.extra if n in meta.get('ladung', [])]     # von mehreren Ladungen ist immer nur eine zu sehen
+    zu = len(f.F) - (sum(lad) - max(lad) if len(lad) > 1 else 0)
+    zeile(zu <= g, f'{zu} Dreiecke (höchstens {g}), {len(f.P)} Punkte' + (f' – mit der größten Ladung, alle zusammen {len(f.F)}' if zu != len(f.F) else ''))
     zeile(len(j.get('materials', [])) == 1 and sum(len(m['primitives']) for m in j['meshes']) - len(f.extra) == 1, f"{len(j.get('materials', []))} Material, {sum(len(m['primitives']) for m in j['meshes'])} Netz-Teil (Ziel 1 und 1)")
     bilder = [(j['images'][i].get('mimeType'), f.g.bild(i).size, j['bufferViews'][j['images'][i]['bufferView']]['byteLength']) for i in range(len(j.get('images', [])))]
     zeile(all(b[0] == 'image/webp' and max(b[1]) <= GRENZEN['bild'] for b in bilder), 'Bilder: ' + ', '.join(f'{b[1][0]}×{b[1][1]} {b[2] / 1024:.0f} KB' for b in bilder))

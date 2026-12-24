@@ -1,4 +1,5 @@
-"""Zweirädriger Holzkarren mit Speichenrädern, Pritsche und Deichselholmen. Säcke, Kiste und Fass sind eigene Teile (ein- und ausschaltbar).
+"""Zweirädriger Holzkarren mit Speichenrädern, Pritsche und Deichselholmen. Säcke, Kisten, Fässer, Stämme und Steine sind eigene Teile:
+Es ist immer nur eine Ladung zu sehen (die Pritsche ist dann gut gefüllt), welche, sagt das Spiel.
 
 Aufruf:  $BLENDER_PY karren.py [bild=<datei.png>] [probe] [nurbild] [ziel=<ordner>]
 Lage: Der Ursprung liegt am Boden mitten unter der Achse; vorn ist −y (im GLB +z). Der Karrenzieher steht ACHSE davor.
@@ -249,7 +250,16 @@ def _eckig_ring(h, i, mehr):
 
 
 # --- Ladung ---
-def sack(b, mitte, richtung, laenge, breite, hoehe, saat, farbe, neigung=0.0, voll=1.0):
+def _dazu(b, wie, leicht, fein, gruppe, **kw):
+    """Teil einer Ladung anmelden. wie = Namen eines gleichen Stücks, dessen Bild mitbenutzt wird (dann ohne feine Fassung)."""
+    if wie is not None:
+        for f in fein:
+            szene.loeschen(f)
+        fein = []
+    return b.dazu(leicht, fein, 'wagen', gruppe, wie=wie, **kw)
+
+
+def sack(b, mitte, richtung, laenge, breite, hoehe, saat, farbe, neigung=0.0, voll=1.0, wie=None):
     """Gefüllter Leinensack, liegend: prall, unten breitgedrückt, am Hals zugebunden mit offenem Schopf."""
     d = einheit([richtung[0], richtung[1], 0])
     q = np.array([-d[1], d[0], 0])
@@ -289,7 +299,7 @@ def sack(b, mitte, richtung, laenge, breite, hoehe, saat, farbe, neigung=0.0, vo
     sp = np.linspace(0, n, 14, endpoint=False).astype(int)
     le = raster(o, n, (0, 4, 14, 34, 60, 86, 108, 122, 129, 140, 149), sp, (True, False), 'sack')
     le.data.shade_smooth()
-    fe = raster(o, n, (0, 14, 60, 108, 129), np.linspace(0, n, 7, endpoint=False).astype(int), (True, True), 'sack_f')
+    fe = raster(o, n, (0, 26, 98, 129), np.linspace(0, n, 6, endpoint=False).astype(int), (True, True), 'sack_f')
     fein_glatt(o)
     P = szene.punkte(o)
     rel = P - mitte
@@ -315,7 +325,7 @@ def sack(b, mitte, richtung, laenge, breite, hoehe, saat, farbe, neigung=0.0, vo
     r0 = 0.17 * breite / 2 * 1.25
     s_ = seil(c + np.outer(np.cos(w2) * r0, q) + np.outer(np.sin(w2) * r0 * hoehe / breite * 1.0, k) + np.outer(np.linspace(-0.004, 0.004, 60), d), 0.0028)
     material.zuweisen(s_, material.leinen('#8a744d', 'sackschnur', muster=0.7))
-    b.dazu(le, [o, s_], 'wagen', 'saecke', kaefig=0.010, stuecke=3, fern=fe)
+    return _dazu(b, wie, le, [o, s_], 'saecke', kaefig=0.010, stuecke=3, fern=fe)
 
 
 def fein_glatt(o):
@@ -324,17 +334,23 @@ def fein_glatt(o):
 
 def saecke(b):
     z = BODEN
-    sack(b, np.array([-0.072, 0.205, z + 0.052]), (-0.12, -1.0), 0.330, 0.158, 0.112, 1, ('#a8946c', False))
-    sack(b, np.array([0.078, 0.212, z + 0.054]), (0.08, -1.0), 0.320, 0.152, 0.116, 2, ('#9a8c74', True))
-    sack(b, np.array([-0.040, 0.220, z + 0.142]), (0.55, -1.0), 0.310, 0.156, 0.108, 3, ('#b09a70', False), neigung=0.05)
-    sack(b, np.array([0.072, 0.262, z + 0.150]), (-1.0, -0.35), 0.280, 0.140, 0.100, 4, ('#978565', False), neigung=0.04)
+    n = [sack(b, np.array([-0.072, 0.205, z + 0.052]), (-0.12, -1.0), 0.330, 0.158, 0.112, 1, ('#a8946c', False)),
+         sack(b, np.array([0.078, 0.212, z + 0.054]), (0.08, -1.0), 0.320, 0.152, 0.116, 2, ('#9a8c74', True)),
+         sack(b, np.array([-0.040, 0.220, z + 0.142]), (0.55, -1.0), 0.310, 0.156, 0.108, 3, ('#b09a70', False), neigung=0.05),
+         sack(b, np.array([0.072, 0.262, z + 0.150]), (-1.0, -0.35), 0.280, 0.140, 0.100, 4, ('#978565', False), neigung=0.04)]
+    # vorn noch einmal dieselben Säcke, anders gelegt
+    sack(b, np.array([0.074, -0.118, z + 0.052]), (0.10, 1.0), 0.330, 0.158, 0.112, 1, ('#a8946c', False), wie=n[0])
+    sack(b, np.array([-0.078, -0.125, z + 0.054]), (-0.06, 1.0), 0.320, 0.152, 0.116, 2, ('#9a8c74', True), wie=n[1])
+    sack(b, np.array([0.004, -0.135, z + 0.146]), (0.85, 1.0), 0.310, 0.156, 0.108, 3, ('#b09a70', False), neigung=-0.04, wie=n[2])
+    sack(b, np.array([-0.006, 0.050, z + 0.132]), (1.0, 0.12), 0.280, 0.140, 0.100, 4, ('#978565', False), wie=n[3])
 
 
-def kiste(b):
+def kiste(b, wo=(-0.076, -0.205), dreh=0.05, wie=None):
     """Vernagelte Kiste mit Leisten, Deckel und Tragstricken."""
     br, em = material.holz('#96794e', 'kistenholz', schmutz=0.2), EISEN()
-    m, X, Y, Z = np.array([-0.076, -0.205, BODEN]), 0.066, 0.102, 0.150
-    c, s = np.cos(0.05), np.sin(0.05)
+    m, X, Y, Z = np.array([wo[0], wo[1], BODEN + (wo[2] if len(wo) > 2 else 0)]), 0.066, 0.102, 0.150
+    c, s = np.cos(dreh), np.sin(dreh)
+    namen = []
     dr = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1.0]])
     ab = lambda *p: m + dr @ np.array(p, float)  # noqa: E731
     vx, vy = dr[:, 0], dr[:, 1]
@@ -345,7 +361,7 @@ def kiste(b):
         for p, n in nag:
             f.append(nagel(p, n, 0.0026, 0.0010, True, saat))
             material.zuweisen(f[-1], em)
-        b.dazu(q.leicht, f, 'wagen', 'kiste', muster=streifen, fern=False, **kw)
+        namen.append(_dazu(b, wie and wie[len(namen)], q.leicht, f, 'kiste', muster=streifen, fern=False, **kw))
     k = 0
     for i, (z0, z1) in enumerate(((0.002, 0.047), (0.0485, 0.0935), (0.095, 0.139))):
         zm, h = (z0 + z1) / 2, z1 - z0
@@ -364,12 +380,13 @@ def kiste(b):
     fk = _kasten((0, 0, Z / 2), (X + 0.006, Y + 0.003, Z / 2 + 0.002))
     szene.setze_punkte(fk, szene.punkte(fk) @ dr.T + m)
     b.teile[-1]['fern'] = fk
+    return namen
 
 
-def fass(b):
+def fass(b, wo=(0.083, -0.215), wie=None):
     """Kleines Fass aus Dauben mit vier Eisenreifen, Deckel mit Spund."""
     ho, em = material.holz('#7b5a36', 'dauben', schmutz=0.25), EISEN()
-    M = np.array([0.083, -0.215, BODEN])
+    M = np.array([*wo, BODEN])
     H, r0, r1 = 0.196, 0.058, 0.0715
     rad_ = lambda z: r0 + (r1 - r0) * (1 - ((z / H) * 2 - 1) ** 2)  # noqa: E731
     n, m, D = 256, 90, 16
@@ -406,12 +423,57 @@ def fass(b):
     sp = formen.aussen_richten(formen.ringe('spund', np.array([M + ri[::8] * k + [0, 0, H - 0.0115 + z] + [0.024, 0, 0] for k, z in ((0.0095, -0.001), (0.0088, 0.0060), (0.0075, 0.0072), (0.0003, 0.0074))])))
     material.zuweisen(sp, material.holz('#a58a5e', 'spundholz'))
     f.append(sp)
-    k = np.linspace(0, n, 20, endpoint=False).astype(int)
+    k = np.linspace(0, n, 16, endpoint=False).astype(int)
     kr = lambda r_, z, k=k: M + ri[k] * r_ + [0, 0, z]  # noqa: E731
     le = ringnetz([kr(rad_(0) + 0.0008, 0.0), *[kr(rad_(z) + 0.0010, z) for z in (0.032, 0.068, 0.098, 0.128, 0.164)], kr(rad_(H) + 0.0008, H), kr(rad_(H) - 0.0080, H), kr(rad_(H) - 0.0090, H - 0.0115, k[::2])], (True, True), 'fass')
     le.data.shade_smooth()
     fe = ringnetz([kr(r0, 0.0, k[::2]), kr(r1, H / 2, k[::2]), kr(r0, H, k[::2])], (True, True), 'fass_f')
-    b.dazu(le, f, 'wagen', 'fass', kaefig=0.006, stuecke=4, bild=2.6, fern=fe)
+    return _dazu(b, wie, le, f, 'fass', kaefig=0.006, stuecke=4, bild=1.8, fern=fe)
+
+
+def staemme(b):
+    """Sechs gefällte Stämme mit rissiger Rinde und hellen Schnittflächen, die oberen schauen hinten etwas heraus."""
+    ri = material.holz('#5b4a3a', 'rinde', schmutz=0.45, relief=1.6)
+    z, namen = BODEN, []
+    for i, (x, zz, r, y0, y1, w) in enumerate(((-0.104, 0.050, 0.0490, -0.310, 0.345, 0.008), (0.000, 0.052, 0.0510, -0.305, 0.340, -0.008), (0.104, 0.049, 0.0480, -0.300, 0.348, 0.004), (-0.096, 0.150, 0.0490, -0.255, 0.450, -0.008), (0.004, 0.153, 0.0490, -0.300, 0.415, 0.008), (0.101, 0.149, 0.0480, -0.270, 0.440, 0.004))):
+        wie = None if i < 2 else namen[i % 2]
+        L = np.array([(x + w * np.sin(3 * t), y0 + (y1 - y0) * t, z + zz + 0.004 * np.sin(5 * t + i)) for t in np.linspace(0, 1, 7)])
+        q = Balken(L, lambda t, r=r: 2 * r * (1 - 0.14 * t), lambda t, r=r: 2 * r * (1 - 0.14 * t), name='stamm', saat=300 + i, mat=ri, uneben=0.0022, risse=1.6, rund=True, ecken=10, stuecke=3, ton=0.05)
+        o = q.fein
+        P = szene.punkte(o)
+        a = (P[:, 1] - y0) / (y1 - y0)
+        # längs laufende Rindenfurchen, an den Enden helles Holz mit Jahresringen
+        ende = (a < 0.004) | (a > 0.996)
+        t = np.clip(a, 0, 1)
+        C = np.stack([np.interp(t, np.linspace(0, 1, 7), L[:, k]) for k in range(3)], 1)
+        d = P - C
+        wi = np.arctan2(d[:, 0], d[:, 2])
+        fu = sk.weich(sk.grate(np.c_[np.sin(wi) * 0.16, np.cos(wi) * 0.16, P[:, 1] * 0.35], 34, 3, 310 + i), 0.62, 0.95)
+        sk.verschieben(o, np.where(ende, 0, -0.0042 * fu + 0.0016 * sk.rauschen(P, 70, 2, i)))
+        to = (1.10 - 0.55 * fu)[:, None] * np.array([1, 0.97, 0.92])
+        szene.merkmal(o, 'tonung', np.where(ende[:, None], np.array([3.4, 3.1, 2.5]), to))
+        namen.append(_dazu(b, wie, q.leicht, [o], 'staemme', muster=streifen, bild=0.8, kaefig=0.009, stuecke=2, fern=q.form([0, 1], 6)))
+
+
+def steine(b):
+    """Grob behauene Bruchsteine, in zwei Lagen geschichtet."""
+    st = material.schlicht('#8f8b82', 0.92, 0.0, 'bruchstein', relief=0.5)
+    rng = np.random.default_rng(77)
+    lage = [(x, y, 0.0) for y in (-0.255, -0.120, 0.015, 0.150, 0.285) for x in (-0.078, 0.078)] + [(x, y, 0.082) for y, x in ((-0.190, -0.070), (-0.180, 0.080), (-0.045, 0.010), (0.085, -0.075), (0.090, 0.078), (0.225, -0.076), (0.230, 0.074))]
+    namen = []
+    for i, (x, y, h) in enumerate(lage):
+        k = i % 4 if i >= 4 else None
+        a = rng.uniform(-0.16, 0.16)
+        l, br, ho = [(0.142, 0.116, 0.080), (0.132, 0.122, 0.074), (0.146, 0.108, 0.084), (0.128, 0.118, 0.078)][i % 4]
+        d = np.array([np.cos(a), np.sin(a), 0]) * l / 2 * (1 if i % 3 else -1)
+        m = np.array([x + rng.uniform(-0.005, 0.005), y + rng.uniform(-0.006, 0.006), BODEN + h + ho / 2 + 0.001])
+        q = Balken([m - d, m + d], br, ho, kante=0.013, name='stein', saat=340 + i, mat=st, uneben=0.0030, risse=0.0, ecken=8, ton=0.05, schritt=0.0030)
+        o = q.fein
+        P = szene.punkte(o)
+        sk.verschieben(o, 0.0040 * sk.rauschen(P, 17, 2, 350 + i) + 0.0022 * np.abs(sk.rauschen(P, 48, 3, 360 + i)) - 0.0030 * sk.weich(sk.grate(P, 26, 2, 370 + i), 0.86, 0.98))
+        g = np.clip(1.0 + 0.30 * sk.rauschen(P, 20, 3, 380 + i) + 0.22 * sk.rauschen(P, 160, 2, 390 + i), 0.45, 1.5)
+        szene.merkmal(o, 'tonung', g[:, None] * (1 + rng.uniform(-0.10, 0.10)) * np.array([1.0, 0.985, 0.94]))
+        namen.append(_dazu(b, None if k is None else namen[k], q.leicht, [o], 'steine', muster=streifen, bild=0.9, kaefig=0.012, stuecke=2, fern=q.form([0, 1], 4)))
 
 
 # --- Bewegung ---
@@ -451,6 +513,8 @@ def bewegungen(rig):
     return B
 
 
+LADUNG = ['saecke', 'kiste', 'fass', 'staemme', 'steine']
+
 if __name__ == '__main__':
     opt = dict(w.split('=', 1) for w in sys.argv[1:] if '=' in w)
     b = Bau('karren', 'karren')
@@ -458,17 +522,23 @@ if __name__ == '__main__':
     rad(b, 'r', namen)
     gestell(b)
     saecke(b)
-    kiste(b)
-    fass(b)
+    k = kiste(b)
+    for wo, d in (((0.079, -0.200), -0.03), ((-0.077, 0.022), -0.04), ((0.078, 0.030), 0.06), ((0.004, 0.235), 1.52), ((0.012, -0.085, 0.158), 0.42)):
+        kiste(b, wo, d, k)
+    f = fass(b, (0.079, -0.238))
+    for wo in ((-0.077, -0.232), (0.076, -0.082), (-0.079, -0.076), (0.078, 0.076), (-0.076, 0.082), (0.077, 0.236), (-0.078, 0.240)):
+        fass(b, wo, f)
+    staemme(b)
+    steine(b)
     melde('Dreiecke', b.zahl())
     if 'bild' in opt:
-        schau(opt['bild'], b.feine(), strahlen=int(opt.get('strahlen', 10)), ziel=(0, -0.1, 0.28), abstand=2.3, hoehe=22)
+        schau(opt['bild'], b.feine([None, opt['nur']] if 'nur' in opt else None), strahlen=int(opt.get('strahlen', 10)), ziel=(0, -0.1, 0.28), abstand=2.3, hoehe=22)
     if 'leicht' in opt:
-        schau(opt['leicht'], b.leichte(), strahlen=6, ziel=(0, -0.1, 0.28), abstand=2.3, hoehe=22)
+        schau(opt['leicht'], [t['leicht'] for t in b.teile if 'nur' not in opt or t['gruppe'] in (None, opt['nur'])], strahlen=6, ziel=(0, -0.1, 0.28), abstand=2.3, hoehe=22)
     if 'nurbild' not in sys.argv:
         b.abwickeln()
         if 'fertig' not in sys.argv:            # „fertig“: vorhandene Bilder aus dem Lager nehmen
             b.backen(ueber=1 if 'probe' in sys.argv else 2, ao=6 if 'probe' in sys.argv else 16)
-        ok = b.fertig(KNOCHEN, bewegungen, opt.get('ziel'), teile={k: ['stehen', 'rollen_schwer'] for k in ('saecke', 'kiste', 'fass')},
-                      ladung=['saecke', 'kiste', 'fass'], zieher=dict(figur='karrenzieher', versatz=[0, 0, ACHSE]), griffe=[[HOLM, GRIFF_Z, -GRIFF_Y], [-HOLM, GRIFF_Z, -GRIFF_Y]])
+        ok = b.fertig(KNOCHEN, bewegungen, opt.get('ziel'), teile={k: ['stehen', 'rollen_schwer'] if k == 'saecke' else [] for k in LADUNG},
+                      ladung=LADUNG, zieher=dict(figur='karrenzieher', versatz=[0, 0, ACHSE]), griffe=[[HOLM, GRIFF_Z, -GRIFF_Y], [-HOLM, GRIFF_Z, -GRIFF_Y]])
         sys.exit(0 if ok else 1)

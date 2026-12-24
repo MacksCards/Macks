@@ -248,7 +248,7 @@ async function main() {
       if (c.length && g.place(typ, c[0][0], c[0][1], 0).ok) { const b = g.buildings[g.buildings.length - 1]; if (anschliessen(b)) nah.push(b); }
     }
     g.recompute();
-    let da = 0, inHaus = 0, spr = 0, quer = 0, dreh = 0, zurueck = 0, ladung = 0; const fort = new Map<number, { x: number; z: number; dreh: number }>();
+    let da = 0, inHaus = 0, spr = 0, begegnet = 0, durch = 0, quer = 0, dreh = 0, zurueck = 0, ladung = 0; const fort = new Map<number, { x: number; z: number; dreh: number }>();
     bild(30 * 120, true, [kx, ky], () => {
       for (const b of nah) b.stock = Math.max(b.stock, 3);
       for (const w of Object.keys(lager) as (keyof typeof lager)[]) lager[w] = 10;
@@ -265,11 +265,14 @@ async function main() {
           const a = w.dreh - v.dreh; if (Math.abs(a - Math.round(a / 6.28319) * 6.28319) > 0.3) dreh++;
         }
         if (['saecke', 'fass', 'kiste'].some((t) => e2.kennt('karren', c.id) && c.n > 0 && t)) ladung++;
+        // Gegenverkehr: Abstand der Mitten quer zur Fahrtrichtung
+        for (const o of g.carts) { const q = o.id > c.id ? carts.wo(o.id) : null; if (!q || Math.cos(q.dreh - w.dreh) > -0.95) continue; const dx = q.x - w.x, dz = q.z - w.z; if (Math.abs(dx * sn + dz * co) > 0.4 || Math.abs(dx * co - dz * sn) > 0.6) continue; begegnet++; if (Math.abs(dx * co - dz * sn) < 0.3) durch++; }
         fort.set(c.id, w);
       }
     });
     pruefe('Karren sind unterwegs', nah.length >= 1 && da > 1500 && ladung > 200, `${nah.length} Betriebe, ${da} Bilder, ${ladung} beladen`);
     pruefe('Karren und Zieher nie in Gebäuden', inHaus === 0, `${inHaus} von ${da}`);
+    pruefe('Karren fahren rechts und kommen aneinander vorbei', begegnet > 10 && durch === 0, `${begegnet} Bilder mit Gegenverkehr, ${durch}-mal durcheinander`);
     pruefe('Karren springen nicht', spr === 0 && dreh === 0, `${spr} Sprünge, ${dreh} ruckartige Drehungen`);
     pruefe('Karren fahren vorwärts, nie seitlich oder rückwärts', quer <= da * 0.002 && zurueck <= da * 0.0005, `${quer} quer, ${zurueck} rückwärts`);
   }

@@ -207,9 +207,11 @@ if (nur.includes('karren')) {
   // jede Art Ladung
   const gesehen = new Set();
   for (let i = 0; i < 500 && gesehen.size < 9; i++) { const w = await page.evaluate((da) => { F.lauf(0.25, false); const g = window.__game(), C = window.__view.carts, c = g.carts.find((q) => { const o = C.wo(q.id); return o?.g && !da.includes(o.g); }); if (!c) return null; const o = C.wo(c.id); F.blick(o.x, o.z, 3.6, o.dreh + 2.2); F.lauf(0.034); return C.wo(c.id)?.g ?? null; }, [...gesehen]); if (w) { gesehen.add(w); await bild(`karren-ladung-${w}`); } }
+  // Steine: hier gibt es keinen Steinbruch, deshalb die Ware umtauschen
+  if (!gesehen.has('stein')) for (let i = 0; i < 200; i++) { const w = await page.evaluate(() => { const g = window.__game(), C = window.__view.carts; for (const c of g.carts) if (c.n > 0) c.g = 'stein'; F.lauf(0.25, false); const c = g.carts.find((q) => C.wo(q.id)?.g === 'stein'); if (!c) return false; const o = C.wo(c.id); F.blick(o.x, o.z, 3.6, o.dreh + 2.2); F.lauf(0.034); return true; }); if (w) { gesehen.add('stein'); await bild('karren-ladung-stein'); break; } }
   console.log('Ladungen', [...gesehen].join());
   await page.evaluate(() => { F.voll = undefined; F.cid = 0; const c = window.__game().center(F.k); F.blick(c[0], c[1], 9); F.lauf(0.034); }); await bild('karren-kontor');
-  await film('karren-film', 12, () => { const g = window.__game(), C = window.__view.carts, c = g.carts.find((q) => q.id === F.cid && C.wo(q.id)) ?? g.carts.find((q) => C.wo(q.id)); if (!c) return; F.cid = c.id; const w = C.wo(c.id), r = window.__view.rig; r.tx += (w.x - r.tx) * 0.15; r.tz += (w.z - r.tz) * 0.15; r.dist = 5; });
+  await film('karren-film', 12, () => { const g = window.__game(), C = window.__view.carts, mein = (q) => C.wo(q.id) && g.byId.get(q.home)?.owner === 0, c = g.carts.find((q) => q.id === F.cid && mein(q)) ?? g.carts.find((q) => mein(q) && q.path.length > 3) ?? g.carts.find(mein); if (!c) return; F.cid = c.id; const w = C.wo(c.id), r = window.__view.rig; r.tx += (w.x - r.tx) * 0.15; r.tz += (w.z - r.tz) * 0.15; r.dist = 5; });
 }
 if (nur.includes('jagd')) {
   await neu();
@@ -219,7 +221,7 @@ if (nur.includes('jagd')) {
     for (let y = F.isl.y0; y <= F.isl.y1; y++) for (let x = F.isl.x0; x <= F.isl.x1; x++) { if (!g.canPlace('jagdhuette', x, y, 0).ok) continue; const h = L.herds.map((h) => Math.hypot(h.x - x - 1, h.z - y - 1)).sort((a, b) => a - b); let wiese = 0; for (let j = -4; j <= 5; j++) for (let i = -4; i <= 5; i++) if (g.inMap(x + i, y + j) && g.tiles[g.idx(x + i, y + j)] !== 3 && g.tiles[g.idx(x + i, y + j)] !== 0) wiese++; const v = -Math.abs((h[0] ?? 99) - 5) * 0.6 + ((h[1] ?? 99) < 9 ? 1 : 0) + wiese * 0.12; if (v > bv) { bv = v; best = [x, y]; } }
     g.place('jagdhuette', ...best, 0); F.b = g.buildings[g.buildings.length - 1]; F.nachTick(g); F.blick(best[0] + 1, best[1] + 1, 12); F.lauf(0.5, false); await F.warte(); F.lauf(0.5, false); return [best, bv, F.b.status];
   })));
-  await bild('jagd-0');
+  await page.evaluate(() => F.lauf(0.034)); await bild('jagd-0');
   const t0 = new Set();
   for (let i = 0; i < 900 && t0.size < 7; i++) {
     const w = await page.evaluate(() => { F.lauf(0.1, false); const a = window.__view.life.jaeger.wo(F.b.id); return a?.tun === 'zurueck' && !a.traegt ? 'leer' : a?.tun; });

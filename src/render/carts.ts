@@ -97,14 +97,16 @@ class Fahrt {
     let d = 0;
     if (Math.hypot(vx - this.x, vz - this.z) > 0.03) {
       d = Math.atan2(vx - this.x, vz - this.z) - this.dreh; d -= Math.round(d / (Math.PI * 2)) * Math.PI * 2;
+      if (d < -2.6) d += Math.PI * 2; // umkehren immer links herum: ein Bogen auf die andere Wegseite
       if (this.frisch) { this.dreh += d; d = 0; this.frisch = false; this.v = this.soll; }
-      const m = Math.max(-6.5, Math.min(6.5, d * 11)) * dt;
+      // rechts herum nur so schnell, wie er vorankommt (er fährt rechts der Mitte, sonst rollte er dabei rückwärts)
+      const m = Math.max(-Math.min(6.5, 0.3 + (this.v / RECHTS) * 0.85), Math.min(6.5, d * 11)) * dt;
       this.dreh += Math.abs(m) > Math.abs(d) ? d : m;
     }
     const steht = this.halt > 0.3, abstand = steht ? 0 : 0.28;
     let v = Math.max(0, Math.min(Math.max(1.5, this.soll) * 1.35, (steht ? 1 : this.soll) + (rest - abstand) * 2.5));
     v = Math.min(v, 0.3 + this.kehre * 4);
-    if (Math.abs(d) > 1.2) v = this.v = 0; // erst wenden
+    if (d > 1.2) v = this.v = 0; else if (d < -1.2) v = Math.min(v, 0.5); // erst wenden
     if (rest > 4) v = rest / dt;
     this.v += (v - this.v) * Math.min(1, dt * 14);
     let s = Math.min(rest, (v > 9 ? v : this.v) * dt);
@@ -120,6 +122,8 @@ class Fahrt {
 }
 /** Platz von Zieher und Radachse vor bzw. hinter der Mitte (Felder): zusammen reichen sie nirgends weiter als CART_REACH */
 const ZIEHER = 0.2;
+/** Alle fahren rechts der Wegmitte (Felder): So kommen zwei Karren aneinander vorbei, statt durcheinander hindurchzufahren */
+const RECHTS = 0.19;
 
 export class CartLayer {
   private fahrten = new Map<number, Fahrt>();
@@ -138,7 +142,7 @@ export class CartLayer {
     this.meshes.clear(); this.last.clear(); this.fahrten.clear();
   }
   /** Wo ist dieser Karren im Bild gerade? (für Tests) */
-  wo(id: number) { const f = this.fahrten.get(id); return f && f.an && !f.frisch ? { x: f.x, z: f.z, dreh: f.dreh, g: f.g } : null; }
+  wo(id: number) { const f = this.fahrten.get(id); return f && f.an && !f.frisch ? { x: f.x - Math.cos(f.dreh) * RECHTS, z: f.z + Math.sin(f.dreh) * RECHTS, dreh: f.dreh, g: f.g } : null; }
 
   update(t: number) {
     const alive = new Set<number>(), E = this.figuren, modell = !!E && E.bereit(BERUFE.karren.art, BERUFE.karren.dazu);
@@ -198,10 +202,11 @@ export class CartLayer {
   private zeige(id: number, f: Fahrt) {
     const E = this.figuren!, B = BERUFE.karren, s = Math.sin(f.dreh), c = Math.cos(f.dreh), voll = f.g !== null;
     const mann = E.figur(B.art, id)!, K = mann.art.meta.karren, achse = ZIEHER + (K?.versatz[2] ?? -0.68) * mann.art.massstab;
-    mann.ort(f.x + s * ZIEHER, f.z + c * ZIEHER, f.dreh, undefined, true);
+    const x = f.x - c * RECHTS, z = f.z + s * RECHTS;
+    mann.ort(x + s * ZIEHER, z + c * ZIEHER, f.dreh, undefined, true);
     const faehrt = mann.strecke > 1e-4;
     if (faehrt) { if (voll) mann.geht('ziehen', 'traben'); else mann.geht('ziehen_leer', 'traben_leer'); } else mann.tut('stehen');
-    const wagen = E.figur(B.dazu, id)!.ort(f.x + s * achse, f.z + c * achse, f.dreh, undefined, true), was = ladungFuer(f.g);
+    const wagen = E.figur(B.dazu, id)!.ort(x + s * achse, z + c * achse, f.dreh, undefined, true), was = ladungFuer(f.g);
     for (const l of wagen.art.meta.ladung ?? []) wagen.teil(l, voll && l === was);
     const rollen = voll ? 'rollen_schwer' : 'rollen';
     if (wagen.strecke > 1e-4 || !wagen.bew) wagen.geht(rollen); else wagen.tut(wagen.bew.name, wagen.zeit); // im Stehen drehen sich die Räder nicht
