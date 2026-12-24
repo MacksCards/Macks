@@ -33,10 +33,20 @@ export function feldBedarf(type: BuildingId): number {
   return Math.ceil((d.harvest.per / d.prod.time) * FELD_UMLAUF - 1e-6);
 }
 
-/** Darf hier ein neues Feld des Besitzers hin? Freies Gras der Insel, nicht auf fremdem Land, nicht im Unentdeckten */
-export function feldFrei(g: Game, k: number, owner: number, insel: number): boolean {
-  return g.tiles[k] === T.Gras && !g.occ[k] && !g.roads[k] && !g.feldVon[k] && g.islandOf[k] === insel
+/** Freies Gras der Insel, nicht auf fremdem Land, nicht im Unentdeckten (auch für Setzlinge). sand = Sand zählt mit */
+function grasFrei(g: Game, k: number, owner: number, insel: number, sand = false): boolean {
+  return (g.tiles[k] === T.Gras || (sand && g.tiles[k] === T.Sand)) && !g.occ[k] && !g.roads[k] && !g.feldVon[k] && g.islandOf[k] === insel
     && (g.own[k] === owner || g.own[k] < 0) && (owner !== 0 || g.seen[k] === 1);
+}
+
+/** Darf hier ein neues Feld des Besitzers hin? Freies, nicht zu steiles Gras (am Bergfuß ist Fels) */
+export function feldFrei(g: Game, k: number, owner: number, insel: number): boolean {
+  return grasFrei(g, k, owner, insel) && !g.steil(k);
+}
+
+/** Darf ein Feld, das hier eben noch lag, wieder hin? Felder aus älteren Spielständen liegen auch auf Sand und am Hang */
+export function feldWieder(g: Game, k: number, owner: number, insel: number): boolean {
+  return grasFrei(g, k, owner, insel, true);
 }
 
 /** Wie viele Felder fände ein Betrieb hier (höchstens so viele, wie er braucht, und extra)? Schnell, für die Platzsuche */
@@ -84,6 +94,9 @@ export function feldWahl(g: Game, type: BuildingId, x: number, y: number, owner:
   return out;
 }
 
+/** Zusatz zur Rückfrage beim Abriss: Die Felder gehen mit, ihr Preis kommt nicht zurück ('' = keine Felder) */
+export const abrissFelder = (n: number): string => (n ? ` ${n === 1 ? 'Ein Ackerfeld verschwindet' : `${n} Ackerfelder verschwinden`} mit – dafür gibt es keine Taler zurück.` : '');
+
 /** So viele Sekunden braucht abgegrastes Gras, bis es nachgewachsen ist (Gegenstück: REGEN.weide in game.ts) */
 export const WEIDE_NACH = 90;
 
@@ -97,7 +110,7 @@ export function weideVerlust(g: Game, ks: readonly number[], owner = 0): { b: Bu
     const d = BUILDINGS[b.type];
     if (b.owner !== owner || d.harvest?.res !== 'weide' || !d.prod) continue;
     let alle = 0, weg = 0;
-    for (const k of g.felderVon(b)) if (g.weideGenutzt(k)) { const v = 1 / g.weideTeiler(k); alle += v; if (neu.has(k)) weg += v; }
+    for (const k of g.felderVon(b)) if (g.nutzbar(b, k)) { const v = 1 / g.weideTeiler(k); alle += v; if (neu.has(k)) weg += v; }
     const need = (d.harvest.per / d.prod.time) * WEIDE_NACH, vor = Math.min(1, alle / need), nach = Math.min(1, (alle - weg) / need);
     if (vor - nach >= 0.03 && (!best || vor - nach > best.vor - best.nach)) best = { b, vor, nach };
   }
@@ -110,7 +123,7 @@ export function pflanzPlatz(g: Game, b: Building): number {
   const N = g.size, [cx, cy] = g.center(b);
   let best = -1, bv = -Infinity;
   for (const k of g.workTiles(b.type, b.x, b.y)) {
-    if (!feldFrei(g, k, b.owner, b.island) || g.weideGenutzt(k)) continue;
+    if (!grasFrei(g, k, b.owner, b.island) || g.weideGenutzt(k)) continue;
     let nah = false, wald = 0;
     for (let j = -1; j <= 1 && !nah; j++) for (let i = -1; i <= 1; i++) {
       const q = k + j * N + i;
@@ -124,10 +137,10 @@ export function pflanzPlatz(g: Game, b: Building): number {
   return best;
 }
 
-/** Holzfäller pflanzen, solange ihr Wald nicht für volle Arbeit reicht (Obergrenze: Ergiebigkeit 100 %) */
+/** Holzfäller am Wegenetz pflanzen, solange ihr Wald nicht für volle Arbeit reicht (Obergrenze: Ergiebigkeit 100 %) */
 export function pflegeWald(g: Game, dt: number) {
   for (const b of g.buildings) {
-    if (BUILDINGS[b.type].harvest?.res !== 'baum' || b.pflanzt === false || b.off || b.eff >= 0.999) continue;
+    if (BUILDINGS[b.type].harvest?.res !== 'baum' || b.pflanzt === false || b.off || b.eff >= 0.999 || !g.linked.has(b.id)) continue;
     b.pflanzT = (b.pflanzT ?? PFLANZ_TAKT) - dt;
     if (b.pflanzT > 0) continue;
     const k = pflanzPlatz(g, b);
@@ -140,6 +153,8 @@ export function pflegeWald(g: Game, dt: number) {
  * Alte Spielstände (vor den sichtbaren Feldern): Bisher teilten sich Farmen freies Gras und Strand im Umkreis. Jede bekommt
  * reife, kostenlose Felder – zuerst alle so viele, wie ihr Anteil bisher hergab, dann (ohne die Weiden) reihum bis zum Bedarf. Hat eine
  * keinen freien Platz mehr, rückt eine andere ein Feld weiter (Zuordnung mit Tauschketten), damit niemand schlechter dasteht.
+ * Schafe und Schweine teilten sich das Gras bisher mit diesen Farmen (es zählte für beide): Sie dürfen weiter auf deren Felder
+ * (b.stoppel = Nummern dieser Farmen). Neue Weiden und Farmen bekommen das nicht.
  */
 export function felderUmstellen(g: Game, farms: readonly Building[]) {
   if (!farms.length) return;
@@ -149,12 +164,13 @@ export function felderUmstellen(g: Game, farms: readonly Building[]) {
     const dist = (k: number) => Math.hypot((k % N) + 0.5 - cx, ((k / N) | 0) + 0.5 - cy);
     const l = g.workTiles(b.type, b.x, b.y).filter((k) => (g.tiles[k] === T.Gras || g.tiles[k] === T.Sand) && !g.occ[k] && !g.roads[k] && !g.feldVon[k]);
     for (const k of l) teil.set(k, (teil.get(k) ?? 0) + 1);
-    const wert = (k: number) => dist(k) + (g.weideGenutzt(k) ? 10 : 0) + (g.tiles[k] === T.Sand ? 5 : 0);
+    const wert = (k: number) => dist(k) + (g.weideGenutzt(k) ? 10 : 0) + (g.tiles[k] === T.Sand ? 5 : 0) + (g.steil(k) ? 8 : 0);
     return l.sort((a, c) => wert(a) - wert(c));
   });
   const bei = new Map<number, number>(); // Kachel → Nummer in farms
   const zahl = farms.map(() => 0);
-  const bisher = farms.map((b, i) => Math.min(feldBedarf(b.type), Math.floor(tiles[i].reduce((s, k) => s + 1 / teil.get(k)!, 0) + 1e-6)));
+  // aufgerundet: Angefangene Felder zählen als ganze, damit möglichst keine Farm etwas verliert
+  const bisher = farms.map((b, i) => Math.min(feldBedarf(b.type), Math.ceil(tiles[i].reduce((s, k) => s + 1 / teil.get(k)!, 0) - 0.02)));
   const nimm = (i: number, seen: Set<number>, weide: boolean): boolean => {
     for (const k of tiles[i]) if (!bei.has(k) && (weide || !g.weideGenutzt(k))) { bei.set(k, i); return true; }
     for (const k of tiles[i]) {
@@ -177,4 +193,9 @@ export function felderUmstellen(g: Game, farms: readonly Building[]) {
     b.felder = tiles[i].filter((k) => bei.get(k) === i);
     for (const k of b.felder) { g.feldVon[k] = b.id; g.feld[k] = 1; }
   });
+  const neu = new Set(farms.map((b) => b.id));
+  for (const b of g.buildings) if (BUILDINGS[b.type].harvest?.res === 'weide') {
+    const ids = new Set(g.felderVon(b).map((k) => g.feldVon[k]).filter((id) => neu.has(id)));
+    if (ids.size) b.stoppel = [...ids];
+  }
 }

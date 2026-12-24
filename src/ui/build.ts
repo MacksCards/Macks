@@ -8,7 +8,7 @@ import './build.css';
 import { BUILDINGS, BuildingId, CATEGORIES, Category, Cost, TIERS } from '../data';
 import { Building, HUMAN, UNDO_SECONDS, turnOf, turnable } from '../game';
 import { T } from '../world';
-import { FELD_PREIS, feldBedarf, hatFelder, weideVerlust } from '../felder';
+import { FELD_PREIS, abrissFelder, feldBedarf, hatFelder, weideVerlust } from '../felder';
 import { clampSpan, everBuilt, fieldPlan, markBuilt } from '../bedienung';
 import { sound } from '../audio';
 import { placeClear } from '../render/trees';
@@ -58,6 +58,8 @@ const COL = {
   dem: 0xff3b30, demEmpty: 0xff9a8a, kept: 0xffd34d, frame: 0xffe066,
   /** (L4) künftiges Feld, eigenes Feld, Platz für ein Feld, Feld geht verloren */
   feld: 0xffc93c, feldDa: 0xd9a441, feldFrei: 0x9fd67a, feldWeg: 0xff8a3c,
+  /** (L4) Feld, für das das Geld fehlt */
+  feldArm: 0xaab6c6,
 };
 
 type CellState = 'ok' | 'poor' | 'bad' | 'have';
@@ -131,12 +133,14 @@ export class BuildTool {
   /** passt der Platz, und es fehlt nur Geld oder Material? */
   private onlyMoney(type: BuildingId, x: number, y: number) { return /^Zu wenig/.test(this.ui.g.canPlace(type, x, y).reason ?? ''); }
 
-  /** wie viele neue Felder nach dem Gebäudepreis bezahlbar sind */
-  private feldGeld(type: BuildingId): number {
-    return Math.max(0, Math.floor((this.ui.g.players[HUMAN].money - (BUILDINGS[type].cost.taler ?? 0)) / FELD_PREIS));
+  /** so viele der platz möglichen Felder sind nach dem Gebäudepreis bezahlbar. Reicht das Geld nicht einmal für das Gebäude,
+   *  wird nichts gebaut: Dann zählen alle (die Vorschau zeigt, was der Platz hergibt und was es kosten würde) */
+  private feldGeld(type: BuildingId, platz: number): number {
+    const rest = this.ui.g.players[HUMAN].money - (BUILDINGS[type].cost.taler ?? 0);
+    return rest < 0 ? platz : Math.min(platz, Math.floor(rest / FELD_PREIS));
   }
 
-  /** Bauvorschau: künftige Felder golden (orange = dafür reicht das Geld nicht), überbaute Felder orange */
+  /** Bauvorschau: künftige Felder golden (grau = dafür reicht das Geld nicht), überbaute Felder orange */
   private showPlan() {
     const ui = this.ui, g = ui.g, m = ui.mode;
     if (m.kind !== 'build') return;
@@ -145,12 +149,12 @@ export class BuildTool {
     if (m.has) {
       const s = BUILDINGS[m.type].size;
       for (let j = 0; j < s; j++) for (let i = 0; i < s; i++) if (g.felderUnter(m.gx + i, m.gy + j)) add(g.idx(m.gx + i, m.gy + j), COL.feldWeg);
-      if (hatFelder(m.type)) { const n = this.feldGeld(m.type); this.plan(m.type, m.gx, m.gy).forEach((k, i) => add(k, i < n ? COL.feld : COL.poor)); }
+      if (hatFelder(m.type)) { const ks = this.plan(m.type, m.gx, m.gy), n = this.feldGeld(m.type, ks.length); ks.forEach((k, i) => add(k, i < n ? COL.feld : COL.feldArm)); }
     }
-    ui.view.setFieldPreview(cells, cols);
+    ui.view.setFieldPreview(cells, cols, COL.feldWeg);
   }
 
-  /** Feld-Werkzeug: eigene Felder golden, Platz für neue hellgrün (nur solange welche fehlen) */
+  /** Feld-Werkzeug: eigene Felder golden, Platz für neue hellgrün, ohne Geld grau (nur solange welche fehlen) */
   private showFelder() {
     const ui = this.ui, g = ui.g, m = ui.mode;
     if (m.kind !== 'felder') return;
@@ -160,7 +164,7 @@ export class BuildTool {
     for (const k of g.workTiles(b.type, b.x, b.y)) {
       const x = k % g.size, y = Math.floor(k / g.size), c = g.canFeld(b, x, y);
       const eigen = g.feldVon[k] === b.id;
-      if (eigen || c.ok || c.reason === 'Zu wenig Taler') { cells.push([x, y]); cols.push(eigen ? COL.feldDa : c.ok ? COL.feldFrei : COL.poor); }
+      if (eigen || c.ok || c.reason === 'Zu wenig Taler') { cells.push([x, y]); cols.push(eigen ? COL.feldDa : c.ok ? COL.feldFrei : COL.feldArm); }
     }
     ui.view.setFieldPreview(cells, cols);
     const d = BUILDINGS[b.type];
@@ -315,11 +319,11 @@ export class BuildTool {
         // Ergiebigkeit: wie viel wächst hier nach, geteilt mit gleichartigen Betrieben in der Nähe
         let eff = g.siteEfficiency(m.type, m.gx, m.gy);
         if (hatFelder(m.type)) {
-          // (L4) ehrlich mit den Feldern, die hier wirklich angelegt werden (Platz und Geld)
-          const need = feldBedarf(m.type), platz = this.plan(m.type, m.gx, m.gy).length, n = Math.min(platz, this.feldGeld(m.type));
-          eff = (n / need) * g.fertility(m.type, m.gx, m.gy);
+          // (L4) „Ackerland“ ist, was der Platz hergibt; fehlt nur Geld für Felder, sagt das ein eigener Satz
+          const need = feldBedarf(m.type), platz = this.plan(m.type, m.gx, m.gy).length, n = this.feldGeld(m.type, platz), frucht = g.fertility(m.type, m.gx, m.gy);
+          eff = (platz / need) * frucht;
           felder = n ? ` <span class="cost">+ ${n} ${n === 1 ? 'Feld' : 'Felder'} · ${n * FELD_PREIS} Taler</span>` : '';
-          if (n < platz) msg = `⚠️ Das Geld reicht nur für ${n} von ${need} Feldern. ` + msg;
+          if (n < platz) msg = `⚠️ Das Geld reicht ${n ? `nur für ${n} von ${platz} Feldern (grau = fehlt): erst einmal ${Math.round((n / need) * frucht * 100)} % Ertrag` : 'für kein Feld (grau = fehlt): erst einmal kein Ertrag'}. ` + (chk.ok ? '✓ baut trotzdem.' : msg);
           else if (platz < need && eff >= 0.2) msg = `Hier ist nur Platz für ${platz} von ${need} Feldern. ` + msg;
           const w = weideVerlust(g, this.plan(m.type, m.gx, m.gy).slice(0, n));
           if (w) msg = `⚠️ Die Felder nehmen Weide weg: ${BUILDINGS[w.b.type].name} nur noch ${Math.round(w.nach * 100)} % statt ${Math.round(w.vor * 100)} %. ` + msg;
@@ -387,7 +391,7 @@ export class BuildTool {
       else {
         const r = g.demolishArea(this.cornerA[0], this.cornerA[1], this.cornerB[0], this.cornerB[1], true);
         const any = r.buildings + r.roads > 0;
-        const what = any ? `${r.buildings} Gebäude, ${r.roads} ${r.roads === 1 ? 'Weg' : 'Wege'}` : 'Nichts Eigenes im Bereich';
+        const what = any ? `${r.buildings} Gebäude${r.felder ? ` (mit ${r.felder} ${r.felder === 1 ? 'Ackerfeld' : 'Ackerfeldern'})` : ''}, ${r.roads} ${r.roads === 1 ? 'Weg' : 'Wege'}` : 'Nichts Eigenes im Bereich';
         // Rückerstattung immer nennen – auch wenn es nichts gibt (Wege geben kein Material zurück)
         const back = Object.keys(r.refund).length ? ` – Rückerstattung ${costText(r.refund)}` : ` – keine Rückerstattung${r.buildings ? '' : ' (Wege geben nichts zurück)'}`;
         this.setHint(`<b>💥 ${what}</b>${any ? `<span class="cost">${back}</span>` : ''}<small>${r.kept ? 'Das Kontor bleibt stehen. ' : ''}${any ? '✓ reißt ab (mit Rückfrage) – oder neue zweite Ecke tippen.' : 'Neue zweite Ecke tippen.'}</small>`);
@@ -423,7 +427,7 @@ export class BuildTool {
       const b = g.byId.get(m.id);
       if (b) {
         const need = feldBedarf(b.type), n = b.felder?.length ?? 0;
-        this.setHint(`<b>🌾 ${n} von ${need} Feldern</b> <span class="cost">${FELD_PREIS} Taler je Feld</span><small>${n < need ? 'Tippe auf helles Gras: neues Feld. ' : 'Alle Felder sind da. '}Tippe auf ein Feld: es verschwindet.</small>`);
+        this.setHint(`<b>🌾 ${n} von ${need} Feldern</b> <span class="cost">${FELD_PREIS} Taler je Feld</span><small>${n >= need ? 'Alle Felder sind da. ' : g.players[HUMAN].money < FELD_PREIS ? '⚠️ Zu wenig Taler für ein neues Feld (grau). ' : 'Tippe auf helles Gras: neues Feld. '}Tippe auf ein Feld: es verschwindet.</small>`);
       }
     } else if (m.kind === 'patrol') {
       this.setHint(`<b>🔁 Patrouille</b><small>Tippe aufs Meer: ${m.ships.length > 1 ? 'die Schiffe fahren' : 'das Schiff fährt'} zwischen hier und dort hin und her und greift Feinde an.</small>`);
@@ -726,7 +730,7 @@ export class BuildTool {
         return;
       }
       // Gebäude nur nach Rückfrage abreißen (Wege sofort)
-      ui.ask(`${d.icon} ${d.name} abreißen?`, 'Du bekommst die Hälfte des Baumaterials zurück.', '💥 Abreißen', () => {
+      ui.ask(`${d.icon} ${d.name} abreißen?`, `Du bekommst die Hälfte des Baumaterials zurück.${abrissFelder(b.felder?.length ?? 0)}`, '💥 Abreißen', () => {
         g.removeBuilding(b);
         ui.toast('Abgerissen', 'info');
       });
@@ -796,7 +800,7 @@ export class BuildTool {
     const r = g.demolishArea(a[0], a[1], b[0], b[1], true);
     if (!r.buildings && !r.roads) return;
     const back = Object.keys(r.refund).length ? ` Du bekommst ${costText(r.refund)} zurück.` : ` Zurück gibt es nichts${r.buildings ? '' : ' (Wege geben kein Material zurück)'}.`;
-    ui.ask(`💥 ${r.buildings} Gebäude und ${r.roads} ${r.roads === 1 ? 'Weg' : 'Wege'} abreißen?`, `Alles im roten Bereich wird abgerissen.${back}${r.kept ? ' Das Kontor bleibt stehen.' : ''}`, '💥 Abreißen', () => {
+    ui.ask(`💥 ${r.buildings} Gebäude und ${r.roads} ${r.roads === 1 ? 'Weg' : 'Wege'} abreißen?`, `Alles im roten Bereich wird abgerissen.${back}${abrissFelder(r.felder)}${r.kept ? ' Das Kontor bleibt stehen.' : ''}`, '💥 Abreißen', () => {
       const res = g.demolishArea(a[0], a[1], b[0], b[1]);
       ui.toast(`💥 ${res.buildings} Gebäude und ${res.roads} ${res.roads === 1 ? 'Weg' : 'Wege'} abgerissen`, 'info');
       if (ui.mode.kind === 'demolish') { this.cornerA = this.cornerB = null; this.previewArea(); this.updateHint(); }

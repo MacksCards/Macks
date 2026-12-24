@@ -77,6 +77,16 @@ await tap(fx + 1, fy + 1);
 let h = await hint(); console.log(h);
 check(/\+ 10 Felder · 50 Taler/.test(h) && /100 %/.test(h), 'Bauvorschau nennt Felder, Preis und Ergiebigkeit');
 await shot('1-vorschau');
+// zu wenig Geld: Der Boden bleibt gut, nur das Geld fehlt – die Vorschau darf nicht zum Weitersuchen schicken
+const mitGeld = async (n) => { await page.evaluate((n) => { window.__game().players[0].money = n; window.__ui.build.refresh(); }, n); return hint(); };
+h = await mitGeld(90); console.log(h);
+check(/Ackerland: 100 %/.test(h) && /Zu wenig Taler/.test(h) && !/besseren Platz/.test(h) && /\+ 10 Felder · 50 Taler/.test(h), '90 Taler: Ackerland bleibt 100 %, es fehlt nur Geld');
+h = await mitGeld(102); console.log(h);
+check(/Ackerland: 100 %/.test(h) && /für kein Feld/.test(h) && !/besseren Platz/.test(h), '102 Taler: Geld reicht für kein Feld');
+h = await mitGeld(122); console.log(h);
+check(/Ackerland: 100 %/.test(h) && /nur für 4 von 10 Feldern \(grau = fehlt\): erst einmal 40 % Ertrag/.test(h) && /\+ 4 Felder · 20 Taler/.test(h), '122 Taler: vier Felder, der Rest grau');
+await shot('1b-wenig-geld');
+await mitGeld(5000);
 const g0 = (await state()).geld;
 await page.click('#hintOk');
 let s = await state();
@@ -85,6 +95,9 @@ await page.click('#hintX');
 await page.evaluate(() => { window.__view.rig.dist = 16; const g = window.__game(); for (let i = 0; i < 160; i++) g.tick(0.25); });
 await tap(fx + 1, fy + 1);
 await shot('2-betrieb');
+await page.click('#infoDel');
+check(/10 Ackerfelder verschwinden mit – dafür gibt es keine Taler zurück/.test(await page.evaluate(() => document.body.innerText)), 'Rückfrage beim Abriss nennt die Felder');
+await page.getByRole('button', { name: 'Abbrechen' }).last().click();
 check(await page.locator('#infoFeld').isVisible(), 'Knopf „Felder“ am Betrieb');
 await page.click('#infoFeld');
 await page.waitForTimeout(300);
@@ -132,7 +145,7 @@ await shot('6-holzfaeller');
 await page.click('#infoPflanz');
 await page.waitForTimeout(300);
 const pf = await page.evaluate(() => [window.__game().buildings.filter((b) => b.type === 'holzfaeller').map((b) => [b.owner, b.pflanzt ?? null]), window.__ui.selected?.type, document.querySelector('#infoPflanz')?.innerText]);
-check(pf[0].some(([o, v]) => o === 0 && v === false) && /Aus/.test(pf[2]), `Holzfäller: Pflanzen ausgeschaltet ${JSON.stringify(pf)}`);
+check(pf[0].some(([o, v]) => o === 0 && v === false) && /aus/.test(pf[2]), `Holzfäller: Pflanzen ausgeschaltet ${JSON.stringify(pf)}`);
 // reife Felder und Weide
 await page.evaluate(([x, y]) => {
   const g = window.__game(), l = g.lagerOf(0, g.kontor().island); l.holz = l.werkzeug = 30; g.players[0].money = 5000; window.__ui.select(null);

@@ -11,7 +11,7 @@ import { SYSTEMS } from './systems';
 import { Island, LEGACY_SIZE, PFLANZEN, T, WORLD_SIZE, WORLD_SIZES, generateWorld, generateWorldV1, landAbstand, rng } from './world';
 import { SCHWIERIGKEIT, stufe } from './schwierigkeit';
 import { book } from './stats';
-import { FELD_PREIS, FELD_REIFE, WEIDE_NACH, feldBedarf, feldFrei, feldPlatz, feldWahl, felderUmstellen, hatFelder, pflegeWald } from './felder'; // (L4)
+import { FELD_PREIS, FELD_REIFE, WEIDE_NACH, feldBedarf, feldFrei, feldPlatz, feldWahl, feldWieder, felderUmstellen, hatFelder, pflegeWald } from './felder'; // (L4)
 import type { Pflanze } from './world';
 import { KEIN_FESTES_LAND, landVorbereiten, trockeneFlaeche } from './landhoehe'; // (KL)
 
@@ -72,6 +72,8 @@ export interface Building {
   felder?: number[];
   /** (L4) Erntevorrat: Rest des zuletzt gemähten Felds (ein Feld = 1, ein Arbeitsgang nimmt harvest.per) */
   ernte?: number;
+  /** (L4) nur Weiden aus Spielständen von vor den Feldern: Nummern der Farmen, auf deren Feldern die Tiere wie bisher mitgrasen */
+  stoppel?: number[];
   /** (L4) Holzfäller: false = pflanzt keine Bäume nach (fehlt = pflanzt) */
   pflanzt?: false;
   /** (L4) Holzfäller: Sekunden bis zum nächsten Setzling */
@@ -323,7 +325,8 @@ interface AltFeld { k: number; b: number; reife: number }
 /** Ergebnis von undoBuild: wie viele Teile zurückgenommen wurden und was erstattet wurde */
 export interface UndoResult extends Check { n: number; refund: Cost }
 /** Ergebnis von demolishArea: was abgerissen wird (bzw. wurde) und was zurückkommt */
-export interface AreaResult { buildings: number; roads: number; kept: number; refund: Cost }
+/** felder = Ackerfelder der abgerissenen Farmen und Plantagen, die mit verschwinden (L4) */
+export interface AreaResult { buildings: number; roads: number; kept: number; felder: number; refund: Cost }
 
 /** schwert = Nahkampf, muskete, kanone (Kanonier), turm, schiff (Breitseite) */
 export type ShotKind = 'schwert' | 'muskete' | 'kanone' | 'turm' | 'schiff';
@@ -1335,7 +1338,7 @@ export class Game {
   /** Rückgängig: überbautes Feld zurückgeben, wenn Betrieb und Platz noch da sind */
   private feldZurueck(a: AltFeld) {
     const b = this.byId.get(a.b);
-    if (b && (b.felder?.length ?? 0) < feldBedarf(b.type) && feldFrei(this, a.k, b.owner, b.island)) this.feldAn(b, a.k, a.reife);
+    if (b && (b.felder?.length ?? 0) < feldBedarf(b.type) && feldWieder(this, a.k, b.owner, b.island)) this.feldAn(b, a.k, a.reife);
   }
 
   /** Die Felder, die ein neuer Betrieb hier anlegen würde: so viele, wie er braucht und taler reicht (Vorschau und Bau) */
@@ -1357,7 +1360,9 @@ export class Game {
     if (this.feldVon[k]) return nein('Dieses Feld gehört einem anderen Betrieb');
     if (this.occ[k] || this.roads[k]) return nein('Platz ist belegt');
     if (this.tiles[k] === T.Wald) return nein('Hier steht Wald – Felder brauchen freies Gras');
-    if (!feldFrei(this, k, b.owner, b.island)) return nein(this.own[k] >= 0 && this.own[k] !== b.owner ? 'Das Land gehört jemand anderem' : 'Felder brauchen freies Gras');
+    // ein eben entferntes Feld darf auch dorthin zurück, wo ein neues nicht mehr hinkäme (Sand, Hang – aus älteren Spielständen)
+    if (!(frisch ? feldWieder : feldFrei)(this, k, b.owner, b.island))
+      return nein(this.own[k] >= 0 && this.own[k] !== b.owner ? 'Das Land gehört jemand anderem' : this.tiles[k] === T.Gras && this.steil(k) ? 'Hier ist es zu steil für ein Feld' : 'Felder brauchen freies Gras');
     const n = feldBedarf(b.type);
     if ((b.felder?.length ?? 0) >= n) return nein(`Der Betrieb hat schon alle ${n} Felder, die er braucht`);
     if (!frisch && this.players[b.owner].money < FELD_PREIS) return nein('Zu wenig Taler');
@@ -1447,13 +1452,34 @@ export class Game {
     }
   }
 
+  /** Zu steil für ein Feld? Am Bergfuß (mindestens zwei der acht Nachbarkacheln sind Berg) zeigt das Gelände Fels statt Gras */
+  steil(k: number): boolean {
+    const N = this.size;
+    if (this.hang.length !== this.tiles.length) {
+      // Berge ändern sich nie: einmal je Spiel rechnen
+      this.hang = new Uint8Array(this.tiles.length);
+      this.tiles.forEach((t, b) => {
+        if (t !== T.Berg) return;
+        const x = b % N, y = (b / N) | 0;
+        for (let j = Math.max(0, y - 1); j <= Math.min(N - 1, y + 1); j++) for (let i = Math.max(0, x - 1); i <= Math.min(N - 1, x + 1); i++) this.hang[j * N + i]++;
+      });
+    }
+    return this.hang[k] >= 2;
+  }
+  private hang = new Uint8Array(0);
+
+  /** Kann dieser Betrieb hier ernten? Wie resOk; Weiden aus älteren Spielständen dazu auf den Feldern ihrer Nachbarfarmen (stoppel) */
+  nutzbar(b: Building, k: number): boolean {
+    return this.resOk(BUILDINGS[b.type].harvest!.res, k) || (!!b.stoppel && this.feldVon[k] > 0 && b.stoppel.includes(this.feldVon[k]));
+  }
+
   /** Taugt dieses Feld für den Rohstoff? (Weide nur auf freiem Gras/Sand) */
   resOk(res: Res, k: number): boolean {
     const t = this.tiles[k];
     if (res === 'fisch') return this.fishCap[k] > 0;
     if (res === 'baum' || res === 'wild') return t === T.Wald;
     // Weide: freies Gras oder Sand; neue Felder: nur freies Gras. Beides nicht auf Feldern (L4)
-    return (t === T.Gras || (t === T.Sand && res === 'weide')) && !this.occ[k] && !this.roads[k] && !this.feldVon[k];
+    return (t === T.Gras || (t === T.Sand && res === 'weide')) && !this.occ[k] && !this.roads[k] && !this.feldVon[k] && (res === 'weide' || !this.steil(k));
   }
 
   resStock(res: Res): Float32Array {
@@ -1498,7 +1524,7 @@ export class Game {
     }
     let supply = 0;
     for (const k of b ? this.felderVon(b) : this.workTiles(type, x, y)) {
-      if (!this.resOk(res, k)) continue;
+      if (!(b ? this.nutzbar(b, k) : this.resOk(res, k))) continue;
       const cap = res === 'fisch' ? this.fishCap[k] : 1;
       supply += (REGEN[res] * cap) / (1 + Math.max(0, (sh ? sh[k] : 0) - minus));
     }
@@ -2237,7 +2263,7 @@ export class Game {
    * dry = nur zählen (für die Rückfrage), nichts ändern. Ein recompute am Ende. refund = halbes Baumaterial.
    */
   demolishArea(x0: number, y0: number, x1: number, y1: number, dry = false, owner = HUMAN): AreaResult {
-    const res: AreaResult = { buildings: 0, roads: 0, kept: 0, refund: {} };
+    const res: AreaResult = { buildings: 0, roads: 0, kept: 0, felder: 0, refund: {} };
     const ax = Math.max(0, Math.min(x0, x1)), bx = Math.min(this.size - 1, Math.max(x0, x1));
     const ay = Math.max(0, Math.min(y0, y1)), by = Math.min(this.size - 1, Math.max(y0, y1));
     const hit = new Set<Building>();
@@ -2252,6 +2278,7 @@ export class Game {
     for (const b of hit) {
       if (b.type === 'kontor') { res.kept++; continue; }
       res.buildings++;
+      res.felder += b.felder?.length ?? 0;
       if (dry) addCost(res.refund, halfRefund(this.def(b).cost));
       else { addCost(res.refund, this.takeDown(b, true)); gone.push(b); }
     }
@@ -2648,7 +2675,7 @@ export class Game {
       b.target = reif ?? b.felder?.[0] ?? -1;
       return true;
     }
-    const tiles = this.felderVon(b).filter((k) => this.resOk(h.res, k));
+    const tiles = this.felderVon(b).filter((k) => this.nutzbar(b, k));
     if (h.res === 'baum') {
       const taken = new Set(this.buildings.filter((o) => o !== b && o.loaded && o.target !== undefined).map((o) => o.target));
       const [cx, cy] = this.center(b);
@@ -2691,7 +2718,7 @@ export class Game {
     const N = this.size;
     const tx = (b.target ?? 0) % N, ty = ((b.target ?? 0) / N) | 0;
     // nahe am Ziel zuerst abernten (Fische im Schwarm, Schafe auf einer Weidefläche)
-    const tiles = this.felderVon(b).filter((k) => this.resOk(h.res, k))
+    const tiles = this.felderVon(b).filter((k) => this.nutzbar(b, k))
       .sort((p, q) => Math.hypot(p % N - tx, ((p / N) | 0) - ty) - Math.hypot(q % N - tx, ((q / N) | 0) - ty));
     let left = h.per;
     for (const k of tiles) { if (left <= 0) break; const t = Math.min(st[k], left, h.res === 'weide' ? 1 : 0.34); st[k] -= t; left -= t; }

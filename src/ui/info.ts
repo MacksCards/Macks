@@ -6,7 +6,7 @@
 import './info.css';
 import { BUILDINGS, BuildingId, GOOD, GOODS, GoodId, KONTOR_LEVELS, PRICES, SHIPS, ShipType, TIERS, UNITS, UnitType } from '../data';
 import { atWar, canTrain, train } from '../combat';
-import { feldBedarf, hatFelder } from '../felder';
+import { abrissFelder, feldBedarf, hatFelder } from '../felder';
 import { Building, Game, HUMAN, turnable } from '../game';
 import { inselHtml } from './inselkarte';
 import { infoLines as eventLines } from '../events';
@@ -419,7 +419,7 @@ export class InfoPanel {
       ui.renderInfo();
     }));
     document.getElementById('infoDel')?.addEventListener('click', () => {
-      ui.ask(`${d.icon} ${d.name} abreißen?`, 'Du bekommst die Hälfte des Baumaterials zurück.', '💥 Abreißen', () => {
+      ui.ask(`${d.icon} ${d.name} abreißen?`, `Du bekommst die Hälfte des Baumaterials zurück.${abrissFelder(b.felder?.length ?? 0)}`, '💥 Abreißen', () => {
         g.removeBuilding(b);
         ui.select(null);
       });
@@ -524,7 +524,8 @@ export class InfoPanel {
       aus: '⏸ Ruht – arbeitet nicht und kostet nur den Ruhe-Unterhalt',
     };
     const inp = Object.entries(p.input ?? {}).map(([k, n]) => `${n} ${GOOD[k as GoodId].icon}`).join(' + ');
-    let foot = '', extra = '';
+    /** vor = Zeilen vor der Ergiebigkeit, extra = danach */
+    let foot = '', extra = '', vor = '';
     // (L4) Felder der Farmen und Plantagen, Nachpflanzen beim Holzfäller
     if (hatFelder(b.type)) {
       const n = b.felder?.length ?? 0, need = feldBedarf(b.type), reif = b.felder?.filter((k) => g.feld[k] >= 0.999).length ?? 0;
@@ -532,14 +533,17 @@ export class InfoPanel {
       foot += `<button class="btn" id="infoFeld">🌾 Felder<small>${L.v(n < need ? `${need - n} ${need - n === 1 ? 'fehlt' : 'fehlen'}` : 'ändern')}</small></button>`;
     }
     if (d.harvest?.res === 'baum') {
-      const an = b.pflanzt !== false;
-      extra += `<div class="switchrow"><span>🌱 Pflanzt Bäume<small>${an ? 'Fehlt Wald, setzt er auf freiem Gras ringsum Setzlinge.' : 'Aus: Freies Gras bleibt frei.'}</small></span>
-        <button class="btn" id="infoPflanz" aria-pressed="${an}">${an ? '✅ An' : '⛔ Aus'}</button></div>`;
+      // Schalter in der festen Fußleiste (immer zu sehen); ehrlich sagen, wie viele Bäume schon schlagreif sind
+      const an = b.pflanzt !== false, wald = g.felderVon(b).filter((k) => g.resOk('baum', k)), reif = wald.filter((k) => g.trees[k] >= 0.999).length;
+      vor = `<div class="row"><span>🌲 Bäume</span><b ${L.cls(reif ? '' : 'neg')}>${L.v(`${reif} reif · ${wald.length - reif} ${wald.length - reif === 1 ? 'wächst' : 'wachsen'}`)}</b></div>`;
+      extra += `<p class="sub">${an ? 'Fehlt Wald, pflanzt er auf freiem Gras ringsum Setzlinge – sobald ein Weg zu ihm führt.' : 'Er pflanzt nicht: Freies Gras bleibt frei.'}</p>`;
+      foot += `<button class="btn" id="infoPflanz" aria-pressed="${an}" aria-label="Pflanzt Bäume: ${an ? 'an' : 'aus'}">🌱 Pflanzt<small>${an ? '✅ an' : '⛔ aus'}</small></button>`;
     }
+    if (b.stoppel?.some((id) => g.byId.has(id))) extra += `<p class="sub">🌾 Die Tiere grasen auch auf den Feldern der Nachbarhöfe (aus deinem älteren Spielstand).</p>`;
     const bad = b.status !== 'ok';
     let h = `<div class="row status"><span>Status</span><b ${L.cls(b.status === 'aus' || b.status === 'reift' ? 'dim' : bad ? 'neg' : 'pos')}>${L.v(st[b.status] ?? '')}</b></div>
       <div class="row"><span>Produziert</span><b>${inp ? inp + ' → ' : ''}${p.amount ?? 1} ${out.icon} ${out.name} / ${L.v(Math.round(p.time / Math.max(0.05, b.eff)))} s</b></div>
-      <div class="row"><span>${d.harvest ? 'Ergiebigkeit' : 'Standort'}</span><b>${L.v(`${Math.round(b.eff * 100)} %`)}</b></div>
+      ${vor}<div class="row"><span>${d.harvest?.res === 'baum' ? 'Ergiebigkeit <small>ausgewachsen</small>' : d.harvest ? 'Ergiebigkeit' : 'Standort'}</span><b>${L.v(`${Math.round(b.eff * 100)} %`)}</b></div>
       ${d.harvest ? L.bar(b.eff, b.eff < 0.4 ? '#e2553f' : b.eff < 0.75 ? '#e8b93a' : '#7cc95a') : ''}
       ${extra}<div class="row"><span>Im Betrieb gelagert</span><b>${L.v(`${Math.floor(b.stock)} / ${d.stock ?? 4} t`)}</b></div>
       <div class="row"><span>Auslastung</span><b>${L.v(`${Math.round(b.active * 100)} %`)}</b></div>

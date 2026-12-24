@@ -82,7 +82,7 @@ Alles selbst im Programm erzeugt, keine fremden Bilder.
 - **Boden** (`feldbild.ts`, `terrain.ts`): Acker und Weide werden in den Boden gemalt, ohne zusätzlichen Zeichenaufruf. Furchen, weicher Rand, folgt dem Gelände; Nachbarfelder gehen ineinander über. Weiden sind saftig oder abgegrast, je nach Gras. Aus der Ferne nimmt der Boden die Farbe der Pflanzen an.
 - **Pflanzen** (`feldpflanzen.ts`, `felder.ts`): Getreide, Wein, Zuckerrohr, Tabak, Gewürze, Kakao und Baumwolle, je in drei Genauigkeiten (nah, mittel, fern), alle gebündelt gezeichnet. Wachsen, Reifen, Stoppeln und Wind rechnet die Grafikkarte.
 - **Setzlinge** (`vegetation.ts`): wachsen stufenlos; im Arbeitsbereich eines Holzfällers steht ein Pflanzstab daneben.
-- **Bauvorschau** (`feldvorschau.ts`): künftige Felder liegen auf dem Gelände, mit Furchen und hellem Rand; hinter Bäumen und Häusern scheinen sie schwach durch. Neue Felder meiden Gras, auf dem schon Tiere weiden; geht es nicht anders, nennt der Hinweistext den betroffenen Betrieb.
+- **Bauvorschau** (`feldvorschau.ts`): künftige Felder liegen auf dem Gelände, mit Furchen und hellem Rand; hinter Bäumen und Häusern scheinen sie schwach durch. Gold = wird angelegt, Grau = dafür fehlt das Geld, Orange = Feld wird überbaut (dieser Rahmen liegt auch über dem Vorschau-Gebäude). Auf steilem Fels am Bergfuß liegen keine Felder. Neue Felder meiden Gras, auf dem schon Tiere weiden; geht es nicht anders, nennt der Hinweistext den betroffenen Betrieb.
 - **Schatten an den Füßen** (`fussschatten.ts`, `scene.ts`): Der Sonnenschatten dünner Beine verschwimmt und beginnt etwas neben den Füßen. Ein weicher dunkler Fleck direkt unter Figuren und Tieren schließt die Lücke. Karren haben keinen Fleck.
 
 ## Nächste Grafik-Schritte

@@ -10,7 +10,7 @@ g0.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
 import { gunzipSync } from 'zlib';
 import ALT from './daten/stand-vor-feldern.json';
 import { BUILDINGS, BuildingId, GOODS } from '../src/data';
-import { FELD_PREIS, feldBedarf, hatFelder, weideVerlust } from '../src/felder';
+import { FELD_PREIS, abrissFelder, feldBedarf, hatFelder, weideVerlust } from '../src/felder';
 import { Building, Game, HUMAN, SaveData } from '../src/game';
 import { PFLANZEN, T } from '../src/world';
 
@@ -113,6 +113,21 @@ console.log('--- Regel 1: Felder beim Bau');
   check('Ergiebigkeit entspricht den Feldern', Math.abs(c.eff - 0.3) < 1e-6, `${c.eff}`);
 }
 
+{
+  // Bergfuß: keine Felder auf den Fels (mindestens zwei Nachbarkacheln Berg)
+  const g = Game.create(23, 0), N = g.size;
+  g.seen.fill(1);
+  const berge = (k: number) => [-N - 1, -N, -N + 1, -1, 1, N - 1, N, N + 1].filter((d) => g.tiles[k + d] === T.Berg).length;
+  let plaetze = 0, felder = 0, steil = 0, hang = 0;
+  for (let y = 2; y < N - 5; y += 2) for (let x = 2; x < N - 5; x += 2) {
+    const kreis = g.tiles[g.idx(x, y)] === T.Gras ? g.workTiles('getreidefarm', x, y) : [];
+    if (!kreis.some((k) => g.tiles[k] === T.Berg)) continue;
+    plaetze++; hang += kreis.filter((k) => g.tiles[k] === T.Gras && berge(k) >= 2).length;
+    for (const k of g.feldPlan('getreidefarm', x, y)) { felder++; if (berge(k) >= 2) steil++; }
+  }
+  check('Keine Felder auf steilem Fels am Bergfuß', plaetze > 50 && hang > 50 && felder > 200 && steil === 0, `${plaetze} Plätze am Berg, ${felder} Felder, ${steil} steil`);
+}
+
 console.log('--- Regel 2: Reifen, Ernten und gleiche Dauerleistung');
 {
   const { g, k } = setup();
@@ -187,6 +202,8 @@ console.log('--- Regel 3: Land belegen, überbauen, abreißen, rückgängig');
   // auch „Fehlende ergänzen“ gleich danach gehört zur Erstattung
   const df = d.felder!.slice(), r = g.undoBuild([d]);
   check('Farm rückgängig: Felder weg, alle Taler zurück', r.ok && g.money === g1 && df.every((o) => !g.feldVon[o]) && !sauber(g), `${g.money - g1}`);
+  const [bx, by] = [b.x, b.y], zahl = g.demolishArea(bx, by, bx + 2, by + 2, true);
+  check('Rückfrage beim Abriss nennt die Felder, die verschwinden', zahl.buildings === 1 && zahl.felder === b.felder!.length && /10 Ackerfelder verschwinden/.test(abrissFelder(10)) && abrissFelder(0) === '', `${zahl.felder}`);
   const bf = b.felder!.slice();
   g.removeBuilding(b);
   check('Abriss: Felder verschwinden', bf.every((o) => !g.feldVon[o] && g.feld[o] === 0) && !sauber(g), sauber(g));
@@ -276,9 +293,13 @@ function kahl(g: Game, b: Building, n: number) {
   run(g, 60, () => { b.connected = true; });
   check('Schalter aus: es wird nichts gepflanzt', signale === 0);
   g.setPflanzen(b, true);
-  run(g, 30);
+  const angeschlossen = () => { g.linked.add(b.id); };
+  run(g, 60, () => { g.linked.delete(b.id); });
+  check('ohne Weg zum Kontor: es wird nichts gepflanzt', signale === 0);
+  angeschlossen();
+  run(g, 30, angeschlossen);
   check('pflanzt nach und nach', signale >= 2 && signale <= 5, `${signale} Setzlinge in 30 s`);
-  run(g, 900, () => { b.connected = true; b.stock = 0; });
+  run(g, 900, () => { angeschlossen(); b.connected = true; b.stock = 0; });
   const neu = [...g.tiles.keys()].filter((o) => g.tiles[o] === T.Wald && !waldVor.has(o)), N = g.size;
   const umkreis = new Set(g.workTiles(b.type, b.x, b.y));
   check('Setzlinge nur im Umkreis, nicht neben Wegen und Gebäuden, nicht auf Feldern und Weiden', neu.length > 0 && neu.every((o) => umkreis.has(o) && !g.feldVon[o]
@@ -311,9 +332,16 @@ console.log('--- Regel 7: Spielstände');
   check('zusammen mindestens so viel wie vorher', summe((b) => b.eff) >= summe((b) => alt[b.id]) - 0.05 * farms.length, `${summe((b) => alt[b.id]).toFixed(2)} → ${summe((b) => b.eff).toFixed(2)}`);
   check('alle Felder reif, kostenlos', farms.every((b) => b.felder!.every((f) => g.feld[f] === 1)) && g.money === (JSON.parse(roh) as SaveData).players[0].money);
   const tiere = g.buildings.filter((b) => BUILDINGS[b.type].harvest?.res === 'weide');
-  check('Weiden mitten zwischen dicht gebauten Farmen verlieren höchstens ein Viertel', tiere.every((b) => b.eff >= alt[b.id] - 0.25), tiere.map((b) => `${Math.round(alt[b.id] * 100)} → ${Math.round(b.eff * 100)} %`).join(', '));
-  run(g, 120);
+  check('Weiden verlieren nichts (die Tiere dürfen weiter auf die Felder der Nachbarhöfe)', tiere.length > 1 && tiere.some((b) => b.stoppel?.length) && tiere.every((b) => b.eff >= alt[b.id] - 1e-3), tiere.map((b) => `${Math.round(alt[b.id] * 100)} → ${Math.round(b.eff * 100)} %`).join(', '));
+  // die Weide liefert auch wirklich, was die Anzeige sagt
+  const s0 = tiere.reduce((a, b) => (b.stoppel && b.eff < a.eff ? b : a), tiere.find((b) => b.stoppel)!), dauer = BUILDINGS[s0.type].prod!;
+  let n0 = 0;
+  const mess = (sek: number) => { n0 = 0; run(g, sek, () => { n0 += s0.stock; s0.stock = 0; s0.connected = true; g.linked.add(s0.id); g.inReach.add(s0.id); }); return n0; };
+  mess(300);
+  const rate = (mess(1200) / 20) / ((60 / dauer.time) * (dauer.amount ?? 1));
+  check('… und liefern das auch', rate >= s0.eff - 0.05, `Anzeige ${Math.round(s0.eff * 100)} %, gemessen ${Math.round(rate * 100)} %`);
   check('… und läuft weiter', !sauber(g), sauber(g));
+  check('Mitgrasen gilt nur für die Farmen aus dem alten Stand', tiere.every((b) => (b.stoppel ?? []).every((id) => farms.some((f) => f.id === id))) && Game.fromSave(save(g)).buildings.filter((b) => b.stoppel).length === tiere.filter((b) => b.stoppel).length);
   // neuer Stand: hin und zurück, kleiner als vorher
   const s = save(g), h = Game.fromSave(s);
   const bild = (x: Game) => JSON.stringify(x.buildings.map((b) => [b.id, b.felder, (b.felder ?? []).map((f) => Math.round(x.feld[f] * 20)), b.ernte ?? 0]));
@@ -321,6 +349,17 @@ console.log('--- Regel 7: Spielstände');
   check('neuer Stand: Felder und Reife bleiben', JSON.stringify(g.buildings.map((b) => b.felder)) === JSON.stringify(h.buildings.map((b) => b.felder)) && ab <= 0.026 && !sauber(h), `größte Abweichung ${ab.toFixed(3)}`);
   check('Reife bricht beim zweiten Laden nicht ein', bild(Game.fromSave(save(h))) === bild(h));
   check('Spielstand wird nicht größer', JSON.stringify(s).length < roh.length, `${roh.length} → ${JSON.stringify(s).length} Zeichen`);
+  // Felder auf Sand oder am Hang (nur aus alten Ständen): entfernen und mit dem zweiten Tipp zurückholen
+  for (const boden of ['Sand', 'Hang'] as const) {
+    const z = Game.fromSave(JSON.parse(roh) as SaveData), f = z.buildings.find((b) => hatFelder(b.type) && b.felder!.length > 1)!, k = f.felder![0];
+    if (boden === 'Sand') z.tiles[k] = T.Sand; else { z.tiles[k] = T.Gras; const st = z.steil.bind(z); z.steil = (o) => o === k || st(o); }
+    const [x, y] = xy(z, k), m = z.money, ab = z.feldTippen(f, x, y), auf = z.feldTippen(f, x, y);
+    check(`Feld auf ${boden} entfernt: zweiter Tipp bringt es zurück`, ab.art === 'weg' && auf.ok && z.feldVon[k] === f.id && z.feld[k] === 1 && z.money === m, auf.reason);
+    z.feldTippen(f, x, y);
+    (z as unknown as { recentFeld: Map<number, unknown> }).recentFeld.clear();
+    const spaet = z.canFeld(f, x, y);
+    check(`… später nicht mehr, mit verständlichem Grund`, !spaet.ok && (boden === 'Sand' ? /freies Gras/ : /zu steil/).test(spaet.reason ?? ''), spaet.reason);
+  }
   // kaputte Einträge
   const bad = save(g), bf = bad.buildings.find((b) => b.felder?.length)!;
   bf.felder = [...bf.felder!, bf.felder![0], -5, 1e9, 0.5, null as unknown as number];
@@ -345,12 +384,14 @@ console.log('--- Regel 8: Computergegner');
   const p = g.players[1], kt = g.kontor(1, p.brain?.island ?? -1) ?? g.buildings.find((b) => b.owner === 1 && b.type === 'kontor');
   if (kt) {
     p.money = 1e5; for (const gd of GOODS) g.lagerOf(1, kt.island)![gd.id] = 25;
+    p.best = [900, 900, 900, 900, 900]; // Freischaltung (ab 75 Siedlern) soll die Preisprobe nicht verhindern
     let done = false;
-    for (let y = kt.y - 12; y < kt.y + 12 && !done; y++) for (let x = kt.x - 12; x < kt.x + 12 && !done; x++) if (g.canPlace('getreidefarm', x, y, 1).ok && !g.felderUnter(x, y, 3)) {
+    for (let y = kt.y - 30; y < kt.y + 30 && !done; y++) for (let x = kt.x - 30; x < kt.x + 30 && !done; x++) if (g.canPlace('getreidefarm', x, y, 1).ok && !g.felderUnter(x, y, 3)) {
       const m = p.money; g.place('getreidefarm', x, y, 1); done = true;
       const b = g.buildingAt(x, y)!;
       check('Gegner zahlt denselben Preis', m - p.money === (BUILDINGS.getreidefarm.cost.taler ?? 0) + b.felder!.length * FELD_PREIS, `${m - p.money}`);
     }
+    check('Platz für die Probe-Farm des Gegners gefunden', done);
   }
 }
 

@@ -746,10 +746,11 @@ export class View {
     this.dirty = true;
   }
 
-  /** (L4) künftige oder überbaute Felder zeigen: folgt dem Gelände, heller Rand um zusammenhängende Flächen */
-  setFieldPreview(cells: [number, number][], cols: readonly number[]) {
+  /** (L4) künftige oder überbaute Felder zeigen: folgt dem Gelände, heller Rand um zusammenhängende Flächen.
+   *  Felder der Farbe oben bekommen ihren Rahmen auch über dem Vorschau-Gebäude (dort sieht man sie sonst nicht) */
+  setFieldPreview(cells: [number, number][], cols: readonly number[], oben = -1) {
     if (this.previewRoads.count) this.setRoadPreview([], []);
-    if (this.feldVorschau.zeige(cells, cols, this.hAt)) this.dirty = true;
+    if (this.feldVorschau.zeige(cells, cols, this.hAt, oben)) this.dirty = true;
   }
 
   /** Ziehpunkte auf dem geplanten Weg setzen (Felder; leer = keine); active = gerade gezogener Griff */
