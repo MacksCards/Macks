@@ -1,0 +1,75 @@
+{
+ "id": "schwein",
+ "datei": "schwein.glb",
+ "fern": "schwein-fern.glb",
+ "hoehe": 0.471,
+ "besitzerfarbe": false,
+ "bewegungen": [
+  {
+   "name": "stehen",
+   "dauer": 7.0,
+   "weg": 0.0,
+   "schleife": true
+  },
+  {
+   "name": "gehen",
+   "dauer": 0.9333,
+   "weg": 0.4,
+   "schleife": true
+  },
+  {
+   "name": "wuehlen",
+   "dauer": 8.0,
+   "weg": 0.0,
+   "schleife": true,
+   "unten_von": 0.0,
+   "unten_bis": 1.0
+  },
+  {
+   "name": "hinlegen",
+   "dauer": 3.2,
+   "weg": 0.0,
+   "schleife": false,
+   "luft": true
+  },
+  {
+   "name": "liegen",
+   "dauer": 8.0,
+   "weg": 0.0,
+   "schleife": true
+  },
+  {
+   "name": "aufstehen",
+   "dauer": 3.4,
+   "weg": 0.0,
+   "schleife": false,
+   "luft": true
+  }
+ ],
+ "grenze_dreiecke": 4000,
+ "massstab": 0.5,
+ "varianten": [
+  {
+   "name": "rosa",
+   "fell": "#ffffff",
+   "lang": "#ffffff",
+   "fleck": "#ffffff",
+   "haeufig": 0.4
+  },
+  {
+   "name": "gefleckt",
+   "fell": "#fff4ea",
+   "lang": "#fff4ea",
+   "fleck": "#4a3f3a",
+   "haeufig": 0.35
+  },
+  {
+   "name": "dunkel",
+   "fell": "#5e4a40",
+   "lang": "#5e4a40",
+   "fleck": "#4a3a33",
+   "haeufig": 0.25
+  }
+ ],
+ "farbkanaele": "tier"
+}

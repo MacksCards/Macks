@@ -11,7 +11,7 @@ BEIN_V = dict(seite=(3.0, 9.0), stark=(0.75, 0.80), weit=(13.0, 11.0), grenze=((
 BEIN_H = dict(seite=(1.5, 8.0), stark=(0.90,), weit=(22.0,), grenze=((36.0, 41.0), (0.35, -0.94), 6.0), dick=14.0, gelenk=(4.6, 3.4, 2.2))
 HUF_LANG = 8.0
 LEICHT = dict(
-    schnitt_v=((11.4, -31.5, 29.5), (0, 0, 1)), schnitt_h=((11.6, 44.5, 33.0), (0, -0.64, 0.77)), fest=(4.0, 6.0), kopf_ab=-1.0, schaerfe_kopf=1.55, schaerfe_bein=1.1,
+    schnitt_v=((11.4, -31.5, 29.5), (0, 0, 1)), schnitt_h=((11.6, 44.5, 33.0), (0, -0.64, 0.77)), fest=(4.0, 6.0), kopf_ab=-1.0, schaerfe_kopf=1.55, schaerfe_bein=1.1, umkreis=14.5,                             # der Bauch hängt tiefer als der Schnitt am Vorderbein
     ringe_v=[(-36.5, 0.0, 0, 6.2), (-34.6, 3.6, 10, 5.4), (-34.0, 5.0, 10, 5), (-33.2, 7.3, 6, 5), (-33.2, 9.8, 0, 5), (-34.0, 12.5, 0, 4.5), (-34.2, 17.0, 0, 5), (-34.4, 21.0, 0, 6), (-33.6, 25.0, 0, 7)],
     ringe_h=[(46.5, 0.0, 0, 6.2), (48.4, 3.6, 10, 5.4), (49.0, 5.0, 10, 5), (49.8, 7.5, 6, 5), (49.8, 10.0, 0, 5), (49.4, 13.0, 0, 4.5), (50.2, 19.0, 0, 5), (51.2, 23.0, -8, 6), (51.4, 26.5, -22, 7), (48.4, 30.0, -34, 8)])
 
@@ -31,9 +31,10 @@ def kiefer_gewicht(q):
     return weich(q[:, 2] - li, 0.6, -0.8) * weich(u, 11, 26) * weich(u, 44.4, 42.8)
 
 
-NAH = dict(grob=0.45, rumpf=1080, auge=(4, 4), ohr=(6, 8), ecken=8, stuecke=7, mitte=1.0)
+NAH = dict(grob=0.45, rumpf=1360, auge=(4, 4), ohr=(6, 8), ecken=8, stuecke=7, mitte=1.0)
 FERN = dict(grob=0.7, rumpf=330, ohr=(3, 6), ecken=5, stuecke=3, mitte=2.2, nur_v=[0, 1, 3, 5, 7], nur_h=[0, 1, 3, 5, 7, 8], ruhe=0)
-BACKEN = dict(haut_leicht=(['haut_fein', 'kopf_fein', 'huf_fein', 'ohr_l'], 1.1), auge_leicht=(['auge_l'], 0.4), kamm_leicht=(['kamm_fein'], 1.6), schwanz_leicht=(['schwanz_fein'], 0.8))
+BACKEN = dict(haut_leicht=(['haut_fein', 'kopf_fein', 'huf_fein', 'ohr_l'], 1.1), auge_leicht=(['auge_l'], 0.4), kamm_leicht=(['kamm_fein'], 1.6), schwanz_leicht=(['schwanz_fein'], 0.8), klaue_leicht=(['huf_fein'], 1.2))
+OHNE_SCHATTEN = ('kamm_fein',)
 HAAR = ('kamm_leicht',)
 FERN_STATT = {}
 
@@ -48,7 +49,8 @@ def kamm_leicht(leib, nah=True):
         for a in y:
             z = oben_auf(leib, 1.1 * s, a, 95, 40)
             h = float(kamm_hoehe(a)) * 1.05
-            G.append([(2.0 * s, a - 0.4, z - 0.9), (1.5 * s, a + h * 0.80, z + h * 0.98)])
+            R = [(2.0 * s, a - 0.4, z - 1.7), (1.5 * s, a + h * 0.80, z + h * 0.98)]
+            G.append(R[::-1] if s > 0 else R)                          # beide Wände zeigen nach außen
         aus.append(flaeche(f'kamm{s}', np.array(G)))
     o = aus[0] if len(aus) == 1 else szene.verbinden(aus, 'kamm_leicht')
     o.name = 'kamm_leicht'
@@ -79,6 +81,7 @@ def bauen(L, nah=True, sag=print):
     aus = [h]
     if nah:
         aus.append(spiegeln(massstab(augapfel(t), 2.2)))
+        aus.append(afterklauen(t, 2.75, 0.8))
     aus += [kamm_leicht(leib, nah), schwanz_leicht(nah)]
     for o in aus:
         sag(o.name, len(szene.dreiecke(o)))
@@ -89,12 +92,13 @@ def gewichte(arm, O):
     gewichte_haut(t, O['haut_leicht'], arm)
     if 'auge_leicht' in O:
         skelett.starr(O['auge_leicht'], arm, 'kopf')
+    if 'klaue_leicht' in O:
+        gewichte_afterklauen(t, O['klaue_leicht'], arm)
     # Kamm: Fuß und Spitze gehen mit der Haut an derselben Stelle
     N = skelett.namen(arm)
     o = O['kamm_leicht']
     P = szene.punkte(o) / CM
-    P[:, 1] -= 0.8 * np.maximum(P[:, 2] - 80, 0) * 0
-    skelett.setzen(o, arm, gewichte_punkte(t, P * [1, 1, 1], N, beine=False))
+    skelett.setzen(o, arm, gewichte_punkte(t, P, N, beine=False))
     o = O['schwanz_leicht']
     P = szene.punkte(o) / CM
     G = np.zeros((len(P), len(N)))

@@ -121,7 +121,7 @@ class Gangwerk:
             if rasch:                                       # schneller Lauf: zwischen zwei Bildern taucht der Huf sonst etwas ein
                 q = np.array(q, float) + [0, 0, 0.45 * CM]
             if x >= stand - 1e-9:
-                u = (x - stand) / (1 - stand)
+                u = min(max((x - stand) / (1 - stand), 0.0), 1.0)
                 q = np.array(q, float)
                 q[1] = p[1] + m - W * stand / 2 + W * x - W * vor(u)
                 if rasch and u < 0.18:                      # der Huf rollt erst über die Spitze ab, wenn er frei ist

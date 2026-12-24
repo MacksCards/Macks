@@ -9,7 +9,7 @@ SCHWANZ = [(58.0, 64.5), (66.0, 52.0)]
 FLANKE = ((20.0, 6.0, 48.0), (26.0, 17.0))
 
 K = Kopf((0, -58.0, 74.0), 40)
-AUGE = v3(6.9, 16.4, -4.6)
+AUGE = v3(6.35, 16.4, -4.6)
 AUGE_R = 1.75
 
 LEIB = [
@@ -49,7 +49,7 @@ def vorderbein(einfach=False):
     m = (ka + fe) / 2
     h = h.plus(s([ka + [0, -0.3, -2.0], m + [0, -0.2, 0], fe], [2.9, 2.6, 2.8]), 1.2)
     h = h.plus(s([ka + [0, 1.8, -2.0], m + [0, 1.7, 0], fe + [0, 1.4, 1]], [1.6, 1.4, 1.6]), 0.7)
-    g, hu = fuss(fe, sp, 2.75, 8.0, 7.2, 4.3, after=0.8)
+    g, hu = fuss(fe, sp, 2.75, 8.0, 7.2, 4.3, after=0 if einfach else 0.8)
     return h.plus(g, 1.4), hu
 
 
@@ -68,7 +68,7 @@ def hinterbein(einfach=False):
     m = (sg + fe) / 2
     h = h.plus(s([sg + [0, 0, -2.5], m + [0, -0.1, 0], fe], [2.9, 2.6, 2.8]), 1.2)
     h = h.plus(s([sg + [0, 2.4, -2.5], m + [0, 1.9, 0], fe + [0, 1.4, 1]], [1.6, 1.4, 1.6]), 0.7)
-    g, hu = fuss(fe, sp, 2.75, 8.0, 7.2, 4.3, after=0.8)
+    g, hu = fuss(fe, sp, 2.75, 8.0, 7.2, 4.3, after=0 if einfach else 0.8)
     return h.plus(g, 1.4), hu
 
 
@@ -107,7 +107,7 @@ def kopf_form(einfach=False):
     e, s = f.ellipsoid, f.schlauch
     h = spanten(SCHAEDEL, rund=1.6)
     h = relief(h, [
-        strang(_k([(4, -14), (12, -16), (19, -15)]), (8, 8, 6), 1.3),                        # Backe
+        strang(_k([(4, -14), (12, -16), (19, -15)]), (9, 9.5, 7), 2.6),                        # Backe
         strang(_k([(18, -9.6), (25, -9.2), (32, -9.0)]), (1.5, 1.5, 1.2), 0.6),
         strang(_k([(20, -13.5), (30, -12.2), (38, -11.2)]), (1.6, 1.8, 1.3), -0.5),
         strang(_k([(22, -5.0), (31, -6.0), (40, -6.4)]), (1.4, 1.5, 1.2), -0.4),
@@ -131,7 +131,7 @@ def kopf_form(einfach=False):
     h = h.plus(f.Form(scheibe, RUESSEL - 6.8, RUESSEL + 6.8), 1.1)
     h = relief(h, [strang(_k([(41.6, -3), (41.2, -9), (40.6, -14)]), (0.8, 0.9, 0.8), -0.45), strang(_k([(38.6, -3), (38.2, -8)]), (0.7, 0.8), -0.28)], ab=0.8, spiel=1)
     ap = AUGE
-    h = h.plus(spiegel(s([ap + [-1.6, 3.0, 1.7], ap + [-0.7, 1.4, 2.2], ap + [-0.6, -0.8, 2.2], ap + [-1.0, -2.8, 1.2]], [0.45, 0.62, 0.66, 0.5])), 2.2)
+    h = h.plus(spiegel(s([ap + [-2.3, 3.2, 1.4], ap + [-0.9, 1.4, 2.0], ap + [-0.6, -0.8, 2.2], ap + [-1.0, -2.8, 1.2]], [0.45, 0.62, 0.66, 0.5])), 2.2)
     h = h.plus(spiegel(s([ap + [-0.9, 2.6, -1.9], ap + [-0.3, 0.2, -2.7], ap + [-0.2, -2.6, -1.9]], [0.4, 0.55, 0.45])), 2.0)
     h = h.plus(spiegel(e(ap - [0.15, 0, 0], (AUGE_R + 0.32, AUGE_R + 0.75, AUGE_R + 0.5))), 1.8)
     if einfach:
@@ -205,4 +205,4 @@ def schwanz_dick(t):
 
 # --- Borstenkamm ---
 def kamm_hoehe(y):
-    return np.interp(y, [-62, -56, -44, -25, 0, 25, 40, 46], [1.5, 4.0, 5.6, 5.4, 4.0, 3.0, 2.0, 0.8])
+    return np.interp(y, [-62, -56, -44, -25, 0, 25, 40, 46], [0.8, 2.2, 3.2, 3.2, 2.5, 1.9, 1.3, 0.5])

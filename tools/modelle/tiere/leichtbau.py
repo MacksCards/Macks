@@ -203,6 +203,36 @@ def rohr(name, K, deckel_a=False, deckel_b=False, schleife=None, ausgleich=0.0):
     return o
 
 
+def afterklauen(t, r, after=1.0):
+    """Afterklauen als kleine Dornen hinter dem Fesselgelenk (die Haut selbst bleibt dort glatt). r = Halbmesser der Fessel."""
+    aus = []
+    for i, (x, y, z) in enumerate((t.VORN[-2], t.HINTEN[-2])):
+        for s in (1, -1):
+            a = v3(x + s * r * 0.62, y + r * 0.85, z - r * 0.18)
+            b = a + v3(s * 0.14 * r, r * 0.80, -r * 1.00 * after)
+            R = []
+            for m, g in ((a, 0.52), (b, 0.10)):
+                w = np.arange(4) * np.pi / 2 + 0.4
+                R.append(m + r * g * np.stack([np.cos(w), 0.55 * np.sin(w), 0.85 * np.sin(w)], -1))
+            aus.append(massstab(rohr(f'klaue{i}{s}', np.array(R)), 1.2))
+    o = szene.verbinden(aus, 'klaue_leicht')
+    for a in list(o.data.attributes):
+        if a.name == 'gespiegelt':
+            o.data.attributes.remove(a)
+    return spiegeln(o)
+
+
+def gewichte_afterklauen(t, o, arm):
+    """Jeder Dorn hängt fest an der Röhre seines Beins."""
+    N, P = skelett.namen(arm), szene.punkte(o) / CM
+    G = np.zeros((len(P), len(N)))
+    for e, Q in (('v', t.VORN), ('h', t.HINTEN)):
+        for q, s in (('l', 1), ('r', -1)):
+            m = (np.abs(P[:, 1] - Q[-2][1]) < 14) & (P[:, 0] * s > 0)
+            G[m, N.index(f'roehre_{e}{q}')] = 1
+    skelett.setzen(o, arm, G)
+
+
 def flaeche(name, G, W=None):
     """Netz aus einem Gitter (a × b × 3, cm); W = Bildlage (a × b × 2), sonst aus den Längen."""
     G = np.asarray(G, float)
@@ -466,7 +496,7 @@ def haut_leicht(t, L):
     for q in 'hv':
         S = t.LEICHT['schnitt_' + q]
         mitte = np.asarray(S[0], float)
-        halb(k, (mitte, S[1]), nur=lambda P, m=mitte: (np.linalg.norm((P - m) * [1, 1, 0.0], axis=1) < 30) & (P[:, 2] < m[2] + 9) & (P[:, 0] > 1.5))
+        halb(k, (mitte, S[1]), nur=lambda P, m=mitte, w=t.LEICHT.get('umkreis', 30): (np.linalg.norm((P - m) * [1, 1, 0.0], axis=1) < w) & (P[:, 2] < m[2] + 9) & (P[:, 0] > 1.5))
     groesstes(k)
     P = szene.punkte(k) / CM
     netz.verkleinern(k, L['rumpf'], wichtig=np.clip(t.wichtig(P), 0, 1), entspannen=L.get('ruhe', 1), staerke=L.get('staerke', 1.5))
