@@ -420,6 +420,18 @@ def soldat(arm, so):
     b.werkzeug('r', {0.0: ((-0.175, -0.164, 0.692), (0.15, 0.05, 0.99), (0.24, -0.97, 0.01)), 0.5: ((-0.177, -0.174, 0.701), (0.15, 0.07, 0.99), (0.27, -0.96, 0.02))}, pol=(0.7, 1.0, -0.4), **sw)
     gang(b, rig, so, W, spur=0.044, stand=0.60, hub=0.050)
     B.append(b)
+    # --- laufen: Sturmlauf, Schild schützend vor dem Leib, Klinge schräg nach vorn; so schnell rücken die Trupps auf der Karte vor ---
+    W = 1.70
+    b = Neu(rig, 'laufen', 0.76, W, luft=True)      # Flugphase: kurz sind beide Füße in der Luft
+    b.halbschritt(0.0, {'huefte': (0, -0.02, -0.030)}, huefte=(10, -11, 0.5), bauch=(3, 5, 0), brust=(5, 10, -1), hals=(-6, -3, 0), kopf=(-8, -2, 0))
+    b.halbschritt(0.12, {'huefte': (0.006, -0.02, -0.046)}, huefte=(12, -7, -3.0), bauch=(4, 4, 2), brust=(6, 7, 1), hals=(-7, -2, 0.5), kopf=(-9, -2, 0))
+    b.halbschritt(0.30, {'huefte': (0.004, -0.02, 0.004)}, huefte=(9, 5, -1.0), bauch=(3, -1, 1), brust=(4, -3, 1), hals=(-5, 0, 0), kopf=(-8, 0, 0))
+    b.halbschritt(0.42, {'huefte': (0.000, -0.02, 0.012)}, huefte=(9, 0, 0), bauch=(3, 0, 0), brust=(4, 2, 0), hals=(-5, 0, 0), kopf=(-8, 0, 0))
+    b.schildarm({0.0: arm_(SCHILD_WACHE, (0.05, 0.10, -0.06), (0.05, 0.05, 0)), 0.5: arm_(SCHILD_WACHE, (0.02, -0.12, 0.02), (0.02, -0.06, 0.06))})
+    q = lambda dy, dz: ((-0.208, -0.200 + dy, 0.590 + dz), (0.12, -0.42, 0.90), (0.10, -0.90, -0.42))  # noqa: E731
+    b.werkzeug('r', {0.0: q(-0.045, 0.030), 0.25: q(0.0, -0.005), 0.5: q(0.045, 0.005), 0.75: q(0.0, -0.005)}, pol=(0.8, 0.7, -0.6), **sw)
+    gang(b, rig, so, W, spur=0.038, stand=0.36, hub=0.105, auftritt=-8, abdruck=52, mitte=-0.02)
+    B.append(b)
     # --- angreifen: ausholen, Ausfallschritt rechts, Hieb von rechts oben nach links unten, zurück in die Wache ---
     TR = 18 / 42
     b = Neu(rig, 'angreifen', 1.4)

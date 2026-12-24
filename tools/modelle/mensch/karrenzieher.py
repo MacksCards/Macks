@@ -225,6 +225,18 @@ def bewegungen(arm, so):
     griff(b)
     be.gang(b, rig, so, W, spur=0.047, stand=0.61, hub=0.042, mitte=0.012)
     B.append(b)
+    # --- traben: im Laufschritt mit dem Karren (so schnell sind die Marktkarren auf der Karte); ein Doppelschritt = eine Radumdrehung ---
+    for name, last in (('traben', 1.0), ('traben_leer', 0.0)):
+        W = 1.80
+        b = Neu(rig, name, 0.70, W, luft=True)
+        v = 4.5 * last
+        b.halbschritt(0.00, {'huefte': (0.000, -0.030 - 0.022 * last, -0.034)}, huefte=(10 + v, -8, 0.6), bauch=(4 + v / 2, 4, 0), brust=(5 + v / 2, 5, -1), hals=(-6 - v / 3, -2, 0), kopf=(-9 - v / 2, -1, 0))
+        b.halbschritt(0.12, {'huefte': (0.006, -0.028 - 0.020 * last, -0.050)}, huefte=(12 + v, -5, -2.6), bauch=(5 + v / 2, 3, 1.6), brust=(6 + v / 2, 3, 1), hals=(-7 - v / 3, -1, 0), kopf=(-10 - v / 2, -1, 0))
+        b.halbschritt(0.30, {'huefte': (0.005, -0.030 - 0.022 * last, -0.004)}, huefte=(9 + v, 4, -1.2), bauch=(4 + v / 2, -1, 1), brust=(4 + v / 2, -2, 1), hals=(-5 - v / 3, 1, 0), kopf=(-9 - v / 2, 0, 0))
+        b.halbschritt(0.42, {'huefte': (0.001, -0.030 - 0.022 * last, 0.006)}, huefte=(9 + v, 0, 0), bauch=(4 + v / 2, 0, 0), brust=(4 + v / 2, 1, 0), hals=(-5 - v / 3, 0, 0), kopf=(-9 - v / 2, 0, 0))
+        griff(b)
+        be.gang(b, rig, so, W, spur=0.040, stand=0.32, hub=0.095, mitte=-0.010 + 0.020 * last, auftritt=-8, abdruck=52)
+        B.append(b)
     # --- stehen: hält die Deichsel, atmet durch, wischt sich mit dem Handrücken den Schweiß von der Stirn ---
     b = Neu(rig, 'stehen', 7.0)
     b.pose(0.00, {'huefte': (0.018, 0.004, -0.012)}, huefte=(2, 4, -3.6), bauch=(3, 0, 2.6), brust=(3.0, -2, 2.4), hals=(0, -2, 0), kopf=(3, -4, -1), schulter_l=(0, 0, 0), schulter_r=(0, 0, 0))
@@ -252,4 +264,4 @@ def bewegungen(arm, so):
 
 def meta():
     g = lambda x: [round(x * GRIFF['x'], 3), GRIFF['z'], round(-GRIFF['y'], 3)]  # noqa: E731
-    return dict(griffe=dict(links=g(1), rechts=g(-1)), karren=dict(modell='karren', versatz=[0, 0, -ACHSE], bewegungen=dict(ziehen='rollen_schwer', ziehen_leer='rollen', stehen='stehen')))
+    return dict(griffe=dict(links=g(1), rechts=g(-1)), karren=dict(modell='karren', versatz=[0, 0, -ACHSE], bewegungen=dict(ziehen='rollen_schwer', ziehen_leer='rollen', stehen='stehen', traben='rollen_schwer', traben_leer='rollen')))

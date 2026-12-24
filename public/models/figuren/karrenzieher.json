@@ -18,6 +18,20 @@
    "schleife": true
   },
   {
+   "name": "traben",
+   "dauer": 0.7,
+   "weg": 1.8,
+   "schleife": true,
+   "luft": true
+  },
+  {
+   "name": "traben_leer",
+   "dauer": 0.7,
+   "weg": 1.8,
+   "schleife": true,
+   "luft": true
+  },
+  {
    "name": "stehen",
    "dauer": 7.0,
    "weg": 0.0,
@@ -47,7 +61,9 @@
   "bewegungen": {
    "ziehen": "rollen_schwer",
    "ziehen_leer": "rollen",
-   "stehen": "stehen"
+   "stehen": "stehen",
+   "traben": "rollen_schwer",
+   "traben_leer": "rollen"
   }
  }
 }
