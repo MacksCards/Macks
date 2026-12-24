@@ -539,6 +539,8 @@ export class View {
   private snapR = new Uint8Array(0);
   private snapS = new Uint8Array(0);
   private snapO = new Int32Array(0);
+  /** (L4) Felder der Farmen */
+  private snapF = new Int32Array(0);
   /** Feld steht schon in der Änderungsliste */
   private marked = new Uint8Array(0);
   private changed: number[] = [];
@@ -549,7 +551,7 @@ export class View {
 
   private takeSnapshot() {
     const g = this.g;
-    this.snapT = g.tiles.slice(); this.snapR = g.roads.slice(); this.snapS = g.seen.slice(); this.snapO = g.occ.slice();
+    this.snapT = g.tiles.slice(); this.snapR = g.roads.slice(); this.snapS = g.seen.slice(); this.snapO = g.occ.slice(); this.snapF = g.feldVon.slice();
     this.marked = new Uint8Array(g.tiles.length);
   }
 
@@ -570,6 +572,7 @@ export class View {
     diffTiles(g.roads, this.snapR, list, mark);
     diffTiles(g.seen, this.snapS, list, mark);
     diffTiles(g.occ, this.snapO, list, mark);
+    diffTiles(g.feldVon, this.snapF, list, mark);
     const splat: number[] = [];
     const roads: number[] = [];
     const seen: TileRect = { x0: N, y0: N, x1: -1, y1: -1 };
@@ -581,10 +584,12 @@ export class View {
       const t = g.tiles[i], r = g.roads[i], sn = g.seen[i], o = g.occ[i];
       const tOld = this.snapT[i], rOld = this.snapR[i], sOld = this.snapS[i], oOld = this.snapO[i];
       this.snapT[i] = t; this.snapR[i] = r; this.snapS[i] = sn; this.snapO[i] = o;
+      const feld = g.feldVon[i] !== this.snapF[i];
+      this.snapF[i] = g.feldVon[i];
       const x = i % N, y = (i / N) | 0;
       this.veg.markTile(i);
       if (t !== tOld) splat.push(i);
-      if (t !== tOld || r !== rOld || (o !== 0) !== (oOld !== 0)) grow(land, x, y);
+      if (feld || t !== tOld || r !== rOld || (o !== 0) !== (oOld !== 0)) grow(land, x, y);
       if (sn !== sOld) {
         nSeen++; grow(seen, x, y);
         if (g.islandOf[i] >= 0) { islandSeen = true; if (sn) this.seenIslands.add(g.islandOf[i]); }
@@ -708,6 +713,9 @@ export class View {
     this.pend |= 1;
     this.dirty = true;
   }
+
+  /** (L4) Felder angelegt oder entfernt: beim nächsten Bild nur die geänderten Kacheln */
+  onFieldsChanged() { this.pend |= 1; this.dirty = true; }
 
   /** Weg-Felder im Bodenbild nachtragen, entfernen oder umfärben */
   private updateRoads(tiles: number[]) {

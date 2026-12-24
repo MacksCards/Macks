@@ -11,10 +11,12 @@ import { SYSTEMS } from './systems';
 import { Island, LEGACY_SIZE, PFLANZEN, T, WORLD_SIZE, WORLD_SIZES, generateWorld, generateWorldV1, landAbstand, rng } from './world';
 import { SCHWIERIGKEIT, stufe } from './schwierigkeit';
 import { book } from './stats';
+import { FELD_PREIS, FELD_REIFE, feldBedarf, feldFrei, feldPlatz, feldWahl, felderUmstellen, hatFelder, pflegeWald } from './felder'; // (L4)
+import type { Pflanze } from './world';
 import { KEIN_FESTES_LAND, landVorbereiten, trockeneFlaeche } from './landhoehe'; // (KL)
 
-/** zuWeit = kein Marktkarren kommt hin (zu weit von Kontor/Marktplatz); aus = vom Spieler ruhen gelassen */
-export type Status = 'ok' | 'keinWeg' | 'rohstoff' | 'lagerVoll' | 'keinWald' | 'keinWasser' | 'wohnen' | 'erschoepft' | 'zuWeit' | 'aus';
+/** reift = Felder angelegt, aber noch keins erntereif; zuWeit = kein Marktkarren kommt hin (zu weit von Kontor/Marktplatz); aus = vom Spieler ruhen gelassen */
+export type Status = 'ok' | 'keinWeg' | 'rohstoff' | 'lagerVoll' | 'keinWald' | 'keinWasser' | 'wohnen' | 'erschoepft' | 'zuWeit' | 'aus' | 'reift';
 export type { Res } from './data';
 
 export interface Building {
@@ -66,6 +68,14 @@ export interface Building {
   /** Drehung in Vierteldrehungen (0–3, gegen den Uhrzeigersinn von oben); fehlt = Grundrichtung (turnOf).
    *  Neu seit dem 13.11.: ältere Spielstände haben das Feld nicht und laden ohne Drehung. */
   rot?: number;
+  /** (L4) Felder einer Farm oder Plantage (Kachelnummern); fehlt nur in Spielständen von vorher */
+  felder?: number[];
+  /** (L4) Erntevorrat: Rest des zuletzt gemähten Felds (ein Feld = 1, ein Arbeitsgang nimmt harvest.per) */
+  ernte?: number;
+  /** (L4) Holzfäller: false = pflanzt keine Bäume nach (fehlt = pflanzt) */
+  pflanzt?: false;
+  /** (L4) Holzfäller: Sekunden bis zum nächsten Setzling */
+  pflanzT?: number;
 }
 
 /**
@@ -262,6 +272,8 @@ export interface SaveData {
   unlocked?: BuildingId[];
   best?: number[];
   res?: { trees: string; fish: string; wild: string; weide: string; feld?: string };
+  /** (L4) Reife der Felder je Betrieb (ein Zeichen je Feld, Reihenfolge wie Building.felder); res.feld gab es nur vorher */
+  felder?: Record<string, string>;
   /** verbleibendes Erz je Insel */
   ore?: number[];
   units?: Unit[];
@@ -284,6 +296,12 @@ export interface GameEvents {
   trees(): void;
   /** ein Baum wurde gefällt (Feld-Index) */
   felled(k: number): void;
+  /** (L4) Felder angelegt oder entfernt (Kacheln) */
+  felder?(ks: readonly number[]): void;
+  /** (L4) ein reifes Feld wurde gemäht (Kachel) */
+  geerntet?(k: number): void;
+  /** (L4) der Holzfäller hat einen Setzling gepflanzt (die Kachel ist jetzt Wald) */
+  gepflanzt?(k: number): void;
   seen(): void;
   /** Schuss oder Schlag: Art, von, nach, getroffen? */
   shot(kind: ShotKind, fx: number, fy: number, tx: number, ty: number, hit: boolean): void;
@@ -298,6 +316,9 @@ export interface GameEvents {
 }
 
 export interface Check { ok: boolean; reason?: string }
+
+/** (L4) ein überbautes Feld: Kachel, Betrieb und Reife (für „Rückgängig“) */
+interface AltFeld { k: number; b: number; reife: number }
 
 /** Ergebnis von undoBuild: wie viele Teile zurückgenommen wurden und was erstattet wurde */
 export interface UndoResult extends Check { n: number; refund: Cost }
@@ -324,7 +345,7 @@ const SHIP_SIGHT = 9;
 /** so viele Seewege merkt sich das Spiel höchstens (siehe seaWay) */
 const SEA_WAYS = 200;
 /** Nachwachsen je Sekunde (voller Bestand = 1): Baum ~5 min, Fischgrund ~2,5 min, Wild ~6,5 min, Weide ~1,5 min */
-const REGEN: Record<Res, number> = { baum: 1 / 300, fisch: 1 / 150, wild: 1 / 400, weide: 1 / 90, feld: 1 / 100 };
+const REGEN: Record<Res, number> = { baum: 1 / 300, fisch: 1 / 150, wild: 1 / 400, weide: 1 / 90, feld: 1 / FELD_REIFE };
 const CART_SPEED = 1.8; // Felder pro Spielsekunde
 /** so weit reicht das sichtbare Karrenmodell höchstens von seiner Mitte (Felder): Zieher vorne 0,38, Karrenende
  *  hinten 0,36, Räder seitlich 0,17 – in jeder Drehung (src/render/carts.ts, Maßstab 1,4) */
@@ -407,7 +428,14 @@ export class Game {
   fishCap: Float32Array = new Float32Array(0);
   wild: Float32Array = new Float32Array(0);
   weide: Float32Array = new Float32Array(0);
+  /** (L4) Reife der Felder (0..1), nur auf Kacheln mit feldVon > 0 */
   feld: Float32Array = new Float32Array(0);
+  /** (L4) zu welchem Betrieb ein Feld gehört (Gebäudenummer, 0 = kein Feld) */
+  feldVon: Int32Array = new Int32Array(0);
+  /** (L4) angelegte und entfernte Felder seit dem letzten Signal ev.felder */
+  private feldNeu: number[] = [];
+  /** (L4) eben mit dem Feld-Werkzeug geändert: innerhalb von UNDO_SECONDS macht ein zweiter Tipp es ungeschehen */
+  private recentFeld = new Map<number, { t: number; b: number; reife: number }>();
   private regenT = 0;
   /** Felder, auf denen Rohstoffe nachwachsen (siehe regrow; n = Zahl aller Felder, für die sie gilt) */
   private regrowList: { n: number; k: Int32Array } | null = null;
@@ -474,8 +502,8 @@ export class Game {
   /** Zwischenspeicher für maxPop (wird bei jeder Änderung an Häusern geleert) */
   private popCache = new Map<number, number>();
   /** frisch Gebautes für undoBuild: Bauzeit (echte Sekunden), bezahlte Kosten, gerodete Waldfelder */
-  private recent = new Map<number, { t: number; paid: Cost; cleared: number[]; ship?: number }>();
-  private recentRoads = new Map<number, { t: number; owner: number; prev: number; paid: Cost; cleared: boolean }>();
+  private recent = new Map<number, { t: number; paid: Cost; cleared: number[]; ship?: number; felder: AltFeld[] }>();
+  private recentRoads = new Map<number, { t: number; owner: number; prev: number; paid: Cost; cleared: boolean; feld?: AltFeld }>();
   /** zuletzt ausgezahlte Aufgaben-Belohnung (echte Sekunden): Nimmt „Rückgängig“ den Bau zurück, der die Aufgabe
    *  erfüllt hat, gilt die Aufgabe wieder als offen und die Belohnung geht zurück */
   private questPaid: { i: number; reward: number; t: number } | null = null;
@@ -515,6 +543,7 @@ export class Game {
   private initResources(seed: number) {
     const N = this.size, NN = N * N;
     this.trees = new Float32Array(NN); this.wild = new Float32Array(NN); this.weide = new Float32Array(NN); this.feld = new Float32Array(NN);
+    this.feldVon = new Int32Array(NN);
     this.regrowList = null;
     this.fish = new Float32Array(NN); this.fishCap = new Float32Array(NN);
     const dist = landAbstand(this.tiles, N, 6);
@@ -537,7 +566,7 @@ export class Game {
     for (let k = 0; k < NN; k++) {
       const t = this.tiles[k];
       if (t === T.Wald) { this.trees[k] = r() < 0.85 ? 1 : 0.3 + r() * 0.6; this.wild[k] = 1; }
-      if (t === T.Gras || t === T.Sand) { this.weide[k] = 1; this.feld[k] = 1; }
+      if (t === T.Gras || t === T.Sand) this.weide[k] = 1;
       if (t === T.Wasser && dist[k] <= 5) {
         const sh = shoal[k];
         const depth = dist[k] <= 1 ? 0.55 : dist[k] <= 3 ? 1 : 0.7;
@@ -667,6 +696,7 @@ export class Game {
       g.byId.set(b.id, b);
       g.stamp(b, b.id);
     }
+    g.felderLaden(d);
     g.recompute();
     for (const t of d.unlocked ?? []) if (BUILDINGS[t]) g.unlocked.add(t);
     if (d.best) g.best = d.best;
@@ -676,7 +706,6 @@ export class Game {
     if (d.res) {
       const decR = (str: string, arr: Float32Array) => { for (let i = 0; i < arr.length && i < str.length; i++) arr[i] = (str.charCodeAt(i) - 48) / 40; };
       decR(d.res.trees, g.trees); decR(d.res.fish, g.fish); decR(d.res.wild, g.wild); decR(d.res.weide, g.weide);
-      if (d.res.feld) decR(d.res.feld, g.feld);
     }
     g.checkUnlocks(true);
     for (const s of SYSTEMS) s.load?.(g, d.ext?.[s.id]);
@@ -695,7 +724,8 @@ export class Game {
       v: SAVE_VERSION, seed: this.seed, tiles: enc(this.tiles), roads: enc(this.roads), seen: enc(this.seen),
       buildings: this.buildings, ships: this.ships, players: this.players, lager: this.lager,
       nextId: this.nextId, time: this.time, quest: this.quest, unlocked: [...this.unlocked], best: this.best,
-      res: { trees: encR(this.trees), fish: encR(this.fish), wild: encR(this.wild), weide: encR(this.weide), feld: encR(this.feld) },
+      res: { trees: encR(this.trees), fish: encR(this.fish), wild: encR(this.wild), weide: encR(this.weide) },
+      felder: Object.fromEntries(this.buildings.filter((b) => b.felder?.length).map((b) => [b.id, encR(Float32Array.from(b.felder!, (k) => this.feld[k]))])),
       units: this.units, pirate: { t: this.pirateT, sunk: this.pirateSunk, seen: this.pirateSeen, victories: this.victories },
       world: { size: this.size, islandOf: encRuns(this.islandOf), islands: this.islands, starts: this.starts },
       opts: this.optsSet, rng: this.rngState, ext,
@@ -1031,7 +1061,7 @@ export class Game {
     this.share = {};
     for (const o of this.buildings) {
       const res = BUILDINGS[o.type].harvest?.res;
-      if (!res) continue;
+      if (!res || res === 'feld') continue; // Felder gehören genau einem Betrieb
       let arr = this.share[res];
       if (!arr) {
         arr = this.sharePool[res];
@@ -1049,6 +1079,7 @@ export class Game {
       const [bx, by] = this.center(b);
       if (homes.some((h) => h.owner === b.owner && h.island === b.island && Math.hypot(h.x - bx, h.y - by) <= h.r)) this.inReach.add(b.id);
     }
+    if (this.feldNeu.length) { const ks = this.feldNeu; this.feldNeu = []; this.ev.felder?.(ks); }
     // Marktkarren: Kontor 2, Marktplatz 1
     this.carts = this.carts.filter((c) => this.byId.has(c.home));
     const have = new Map<number, number>();
@@ -1267,13 +1298,159 @@ export class Game {
     return l;
   }
 
+  // ---------- Felder (L4, Regeln in src/felder.ts) ----------
+
+  /** Was wächst hier? Betrieb, Sorte ('getreide' oder die Pflanze der Plantage) und Reife 0..1; null = kein Feld */
+  feldInfo(k: number): { b: Building; sorte: Pflanze | 'getreide'; reife: number } | null {
+    const b = this.feldVon[k] ? this.byId.get(this.feldVon[k]) : undefined;
+    return b ? { b, sorte: BUILDINGS[b.type].pflanze ?? 'getreide', reife: this.feld[k] } : null;
+  }
+
+  /** Grasen hier Tiere eines Betriebs? (Bestand der Weide: this.weide[k]) */
+  weideGenutzt(k: number): boolean { return !!this.share.weide?.[k] && this.resOk('weide', k); }
+
+  /** Feld auf die Karte setzen (ohne Bezahlung und Neuberechnung) */
+  private feldAn(b: Building, k: number, reife = 0) {
+    (b.felder ??= []).push(k);
+    this.feldVon[k] = b.id; this.feld[k] = reife;
+    this.recentFeld.delete(k);
+    this.feldNeu.push(k);
+  }
+
+  /** Feld von der Karte nehmen (ohne Neuberechnung); null = hier war keins */
+  private feldAb(k: number): AltFeld | null {
+    const id = this.feldVon[k];
+    if (!id) return null;
+    const b = this.byId.get(id), alt = { k, b: id, reife: this.feld[k] };
+    if (b?.felder) b.felder = b.felder.filter((o) => o !== k);
+    this.feldVon[k] = 0; this.feld[k] = 0;
+    this.recentFeld.delete(k);
+    this.feldNeu.push(k);
+    return alt;
+  }
+
+  /** Rückgängig: überbautes Feld zurückgeben, wenn Betrieb und Platz noch da sind */
+  private feldZurueck(a: AltFeld) {
+    const b = this.byId.get(a.b);
+    if (b && (b.felder?.length ?? 0) < feldBedarf(b.type) && feldFrei(this, a.k, b.owner, b.island)) this.feldAn(b, a.k, a.reife);
+  }
+
+  /** Die Felder, die ein neuer Betrieb hier anlegen würde: so viele, wie er braucht und taler reicht (Vorschau und Bau) */
+  feldPlan(type: BuildingId, x: number, y: number, owner = HUMAN, taler = Infinity): number[] {
+    const n = Math.min(feldBedarf(type), Math.floor(Math.max(0, taler) / FELD_PREIS));
+    // was unter der neuen Grundfläche liegt, fällt durch workTiles schon heraus
+    return feldWahl(this, type, x, y, owner, n);
+  }
+
+  /** Was macht ein Tipp mit dem Feld-Werkzeug hier: 'neu' (kostet, mehr als 0) oder 'weg' – oder warum es nicht geht */
+  canFeld(b: Building, x: number, y: number): Check & { art?: 'neu' | 'weg'; kosten: number } {
+    const nein = (reason: string) => ({ ok: false, reason, kosten: 0 });
+    if (!hatFelder(b.type) || this.byId.get(b.id) !== b) return nein('Dieser Betrieb hat keine Felder');
+    if (!this.inMap(x, y)) return nein('Außerhalb der Karte');
+    const k = this.idx(x, y);
+    const r = this.recentFeld.get(k), frisch = !!r && r.b === b.id && wallClock() - r.t <= UNDO_SECONDS;
+    if (this.feldVon[k] === b.id) return { ok: true, art: 'weg', kosten: frisch ? -FELD_PREIS : 0 };
+    if (!this.felderVon(b).includes(k)) return nein('Zu weit weg – Felder liegen im Kreis um den Betrieb');
+    if (this.feldVon[k]) return nein('Dieses Feld gehört einem anderen Betrieb');
+    if (this.occ[k] || this.roads[k]) return nein('Platz ist belegt');
+    if (this.tiles[k] === T.Wald) return nein('Hier steht Wald – Felder brauchen freies Gras');
+    if (!feldFrei(this, k, b.owner, b.island)) return nein(this.own[k] >= 0 && this.own[k] !== b.owner ? 'Das Land gehört jemand anderem' : 'Felder brauchen freies Gras');
+    const n = feldBedarf(b.type);
+    if ((b.felder?.length ?? 0) >= n) return nein(`Der Betrieb hat schon alle ${n} Felder, die er braucht`);
+    if (!frisch && this.players[b.owner].money < FELD_PREIS) return nein('Zu wenig Taler');
+    return { ok: true, art: 'neu', kosten: frisch ? 0 : FELD_PREIS };
+  }
+
+  /** Feld-Werkzeug: ein Feld anlegen (5 Taler) oder entfernen. Kurz danach macht ein zweiter Tipp es ungeschehen:
+   *  das neue Feld gibt seine Taler zurück, das entfernte kommt kostenlos und so reif wie vorher wieder. */
+  feldTippen(b: Building, x: number, y: number): ReturnType<Game['canFeld']> {
+    const c = this.canFeld(b, x, y);
+    if (!c.ok) return c;
+    const k = this.idx(x, y), t = wallClock(), r = this.recentFeld.get(k);
+    if (c.art === 'weg') {
+      const alt = this.feldAb(k)!;
+      if (!c.kosten) this.recentFeld.set(k, { t, b: b.id, reife: alt.reife });
+    } else {
+      this.feldAn(b, k, c.kosten ? 0 : r?.reife ?? 0);
+      if (c.kosten) this.recentFeld.set(k, { t, b: b.id, reife: 0 });
+    }
+    this.feldBezahlt(b, c.kosten);
+    this.recompute();
+    return c;
+  }
+
+  /** Feldkosten abbuchen; ein eben gebauter Betrieb merkt sie sich für „Rückgängig“ */
+  private feldBezahlt(b: Building, taler: number) {
+    this.players[b.owner].money -= taler;
+    const r = this.recent.get(b.id);
+    if (r) r.paid.taler = (r.paid.taler ?? 0) + taler;
+  }
+
+  /** „Fehlende ergänzen“: so viele der fehlenden Felder anlegen, wie Platz und Geld da sind. dry = nur rechnen (Preis zeigen).
+   *  fehlen = was zum vollen Bedarf fehlt, platz = wie viele davon hier noch Platz haben */
+  felderErgaenzen(b: Building, dry = false): { n: number; taler: number; fehlen: number; platz: number } {
+    const fehlen = Math.max(0, feldBedarf(b.type) - (b.felder?.length ?? 0));
+    const ks = feldWahl(this, b.type, b.x, b.y, b.owner, fehlen, b.felder);
+    const n = Math.min(ks.length, Math.max(0, Math.floor(this.players[b.owner].money / FELD_PREIS)));
+    if (!dry && n) {
+      for (const k of ks.slice(0, n)) this.feldAn(b, k);
+      this.feldBezahlt(b, n * FELD_PREIS);
+      this.recompute();
+    }
+    return { n, taler: n * FELD_PREIS, fehlen, platz: ks.length };
+  }
+
+  /** Eigene Felder auf einer Grundfläche (für den Hinweis „… gehen verloren“) */
+  felderUnter(x: number, y: number, s = 1): number {
+    let n = 0;
+    for (let j = 0; j < s; j++) for (let i = 0; i < s; i++) if (this.inMap(x + i, y + j) && this.feldVon[this.idx(x + i, y + j)]) n++;
+    return n;
+  }
+
+  /** Setzling des Holzfällers: Aus freiem Gras wird Wald, der erst wächst. Nur die Betriebe ringsum rechnen neu –
+   *  keine ganze Neuberechnung für einen Baum. */
+  setzling(k: number) {
+    this.tiles[k] = T.Wald; this.trees[k] = 0; this.wild[k] = 0;
+    const x = k % this.size, y = (k / this.size) | 0;
+    for (const b of this.buildings) {
+      const res = BUILDINGS[b.type].harvest?.res;
+      if ((res === 'baum' || res === 'wild') && Math.abs(b.x - x) < 12 && Math.abs(b.y - y) < 12) b.eff = this.siteEfficiency(b.type, b.x, b.y, b.id, b);
+    }
+    this.ev.gepflanzt?.(k);
+    this.ev.trees();
+  }
+
+  /** Holzfäller: Bäume nachpflanzen an/aus */
+  setPflanzen(b: Building, an: boolean) { if (an) delete b.pflanzt; else b.pflanzt = false; }
+
+  /** Felder aus dem Spielstand; Betriebe aus älteren Ständen bekommen reife Felder geschenkt */
+  private felderLaden(d: SaveData) {
+    const alt: Building[] = [];
+    for (const b of this.buildings) {
+      if (!hatFelder(b.type)) continue;
+      if (!Array.isArray(b.felder)) { alt.push(b); continue; }
+      const reife = d.felder?.[b.id] ?? '', ks = b.felder;
+      b.felder = [];
+      ks.forEach((k, i) => {
+        if (!Number.isInteger(k) || k < 0 || k >= this.feldVon.length || this.feldVon[k] || this.occ[k] || this.roads[k]) return;
+        const v = (reife.charCodeAt(i) - 48) / 40;
+        this.feldAn(b, k, v >= 0 && v <= 1 ? v : 0);
+      });
+    }
+    if (alt.length) {
+      this.recompute(); // die Weiden (weideGenutzt) müssen bekannt sein
+      felderUmstellen(this, alt);
+      for (const b of alt) for (const k of b.felder!) this.feldNeu.push(k);
+    }
+  }
+
   /** Taugt dieses Feld für den Rohstoff? (Weide nur auf freiem Gras/Sand) */
   resOk(res: Res, k: number): boolean {
     const t = this.tiles[k];
     if (res === 'fisch') return this.fishCap[k] > 0;
     if (res === 'baum' || res === 'wild') return t === T.Wald;
-    // Weide/Felder: freies Gras oder Sand
-    return (t === T.Gras || t === T.Sand) && !this.occ[k] && !this.roads[k];
+    // Weide: freies Gras oder Sand; neue Felder: nur freies Gras. Beides nicht auf Feldern (L4)
+    return (t === T.Gras || (t === T.Sand && res === 'weide')) && !this.occ[k] && !this.roads[k] && !this.feldVon[k];
   }
 
   resStock(res: Res): Float32Array {
@@ -1311,6 +1488,11 @@ export class Game {
     // wer nutzt welche Felder schon mit? (self zählt sich selbst nicht doppelt)
     const sh = this.share[res];
     const minus = self >= 0 ? 1 : 0;
+    if (res === 'feld') {
+      // eigene Felder (bzw. am Bauplatz: die, die dort Platz haben) im Verhältnis zum Bedarf
+      const n = b ? b.felder?.length ?? 0 : feldPlatz(this, type, x, y, this.own[this.idx(x, y)]);
+      return Math.min(1, n / feldBedarf(type)) * fert;
+    }
     let supply = 0;
     for (const k of b ? this.felderVon(b) : this.workTiles(type, x, y)) {
       if (!this.resOk(res, k)) continue;
@@ -1717,6 +1899,8 @@ export class Game {
    */
   private putBuilding(type: BuildingId, x: number, y: number, owner: number, pay: boolean): { b: Building; cleared: number[] } {
     const d = BUILDINGS[type];
+    const felder: AltFeld[] = [];
+    for (let j = 0; j < d.size; j++) for (let i = 0; i < d.size; i++) { const a = this.feldAb(this.idx(x + i, y + j)); if (a) felder.push(a); }
     const b = this.newBuilding(type, x, y, owner);
     let ship: Ship | undefined;
     if (pay) {
@@ -1736,10 +1920,18 @@ export class Game {
     this.byId.set(b.id, b);
     this.stamp(b, b.id);
     if (type === 'haus') this.popCache.clear();
+    // (L4) Farm oder Plantage: Felder gleich mit anlegen – so viele, wie nach dem Gebäude noch bezahlbar sind
+    let feldTaler = 0;
+    if (hatFelder(type)) {
+      b.felder = [];
+      const ks = this.feldPlan(type, x, y, owner, pay ? this.players[owner].money : Infinity);
+      for (const k of ks) this.feldAn(b, k);
+      if (pay) { feldTaler = ks.length * FELD_PREIS; this.players[owner].money -= feldTaler; }
+    }
     if (pay) {
       const now = wallClock();
       for (const [id, r] of this.recent) if (now - r.t > UNDO_SECONDS) this.recent.delete(id);
-      this.recent.set(b.id, { t: now, paid: { ...d.cost }, cleared, ship: ship?.id });
+      this.recent.set(b.id, { t: now, paid: feldTaler ? { ...d.cost, taler: (d.cost.taler ?? 0) + feldTaler } : { ...d.cost }, cleared, ship: ship?.id, felder });
     }
     return { b, cleared };
   }
@@ -1848,7 +2040,8 @@ export class Game {
       // für undoBuild merken, was vorher hier lag (beim Pflastern: der Feldweg). Ein Rückgängig nimmt nur diesen
       // Schritt zurück – wurde ein eben gebauter Feldweg gepflastert, bleibt der Feldweg danach stehen
       const prev = this.recentRoads.get(k);
-      this.recentRoads.set(k, { t: now, owner, prev: this.roads[k], paid: { ...c }, cleared: wood || (!!prev?.cleared && this.roads[k] === 0) });
+      const feld = this.feldAb(k) ?? (this.roads[k] ? prev?.feld : undefined);
+      this.recentRoads.set(k, { t: now, owner, prev: this.roads[k], paid: { ...c }, cleared: wood || (!!prev?.cleared && this.roads[k] === 0), feld });
       this.roads[k] = type === 'steinweg' ? 2 : 1;
       this.players[owner].money -= c.taler ?? 0;
       if (c.stein) { const l = this.lagerOf(owner, this.islandOf[k]); if (l) l.stein -= c.stein; }
@@ -2027,6 +2220,7 @@ export class Game {
       }
     }
     this.stamp(b, 0);
+    for (const k of b.felder ?? []) this.feldAb(k);
     this.buildings = this.buildings.filter((o) => o !== b);
     this.byId.delete(b.id);
     this.recent.delete(b.id);
@@ -2088,6 +2282,7 @@ export class Game {
         this.roads[k] = r.prev;
         this.refund(r.paid, owner, this.islandOf[k], res.refund);
         if (r.cleared && !this.occ[k] && !r.prev) { this.tiles[k] = T.Wald; trees = true; }
+        if (r.feld && !r.prev) this.feldZurueck(r.feld);
         this.recentRoads.delete(k);
         res.n++;
       }
@@ -2114,6 +2309,7 @@ export class Game {
       else this.refund(r.paid, owner, b.island, res.refund);
       this.takeDown(b, false);
       for (const k of r.cleared) if (!this.occ[k] && !this.roads[k]) { this.tiles[k] = T.Wald; trees = true; }
+      for (const f of r.felder) this.feldZurueck(f);
     }
     res.n = todo.length;
     this.recompute();
@@ -2408,7 +2604,7 @@ export class Game {
   }
 
   private regrow(dt: number) {
-    const rb = REGEN.baum * dt, rf = REGEN.fisch * dt, rw = REGEN.wild * dt, rg = REGEN.weide * dt, rl = REGEN.feld * dt;
+    const rb = REGEN.baum * dt, rf = REGEN.fisch * dt, rw = REGEN.wild * dt, rg = REGEN.weide * dt;
     // nur Felder, auf denen etwas nachwachsen kann: Land und Fischgründe (das tiefe Meer – in großen Welten der
     // größte Teil – wird übersprungen). Land bleibt Land und Wasser Wasser, die Liste gilt also das ganze Spiel.
     if (!this.regrowList || this.regrowList.n !== this.tiles.length) {
@@ -2428,15 +2624,27 @@ export class Game {
         if (c > 0 && this.fish[k] < c) this.fish[k] = Math.min(c, this.fish[k] + rf * c);
       } else {
         if (this.weide[k] < 1) this.weide[k] = Math.min(1, this.weide[k] + rg);
-        if (this.feld[k] < 1) this.feld[k] = Math.min(1, this.feld[k] + rl);
       }
     }
+    // (L4) Felder: nur die angelegten; auf wenig fruchtbaren Inseln wachsen sie langsamer (so wie dort auch gearbeitet wird)
+    for (const b of this.buildings) if (b.felder?.length) {
+      const rl = REGEN.feld * dt * this.fertility(b.type, b.x, b.y);
+      for (const k of b.felder) if (this.feld[k] < 1) this.feld[k] = Math.min(1, this.feld[k] + rl);
+    }
+    pflegeWald(this, dt);
   }
 
   /** Arbeitsgang beginnen: Ziel wählen (reifer Baum / ergiebigstes Feld). false = nichts mehr da */
   private startHarvest(b: Building): boolean {
     const h = this.def(b).harvest!;
     const st = this.resStock(h.res);
+    if (h.res === 'feld') {
+      // vom letzten Feld ist noch genug da – sonst das nächste reife mähen
+      const reif = b.felder?.find((k) => this.feld[k] >= 0.999);
+      if (reif === undefined && (b.ernte ?? 0) < h.per - 1e-9) return false;
+      b.target = reif ?? b.felder?.[0] ?? -1;
+      return true;
+    }
     const tiles = this.felderVon(b).filter((k) => this.resOk(h.res, k));
     if (h.res === 'baum') {
       const taken = new Set(this.buildings.filter((o) => o !== b && o.loaded && o.target !== undefined).map((o) => o.target));
@@ -2465,6 +2673,17 @@ export class Game {
       if (!b.cut && b.target !== undefined && b.target >= 0) { this.trees[b.target] = 0; this.ev.felled(b.target); b.cut = true; }
       return true;
     }
+    if (h.res === 'feld') {
+      if ((b.ernte ?? 0) < h.per - 1e-9) {
+        const k = b.felder?.includes(b.target ?? -1) && this.feld[b.target!] >= 0.999 ? b.target! : b.felder?.find((o) => this.feld[o] >= 0.999);
+        if (k === undefined) return false; // das Feld ist inzwischen weg oder verdorrt
+        this.feld[k] = 0;
+        b.ernte = (b.ernte ?? 0) + 1;
+        this.ev.geerntet?.(k);
+      }
+      b.ernte = Math.max(0, b.ernte! - h.per);
+      return true;
+    }
     const st = this.resStock(h.res);
     const N = this.size;
     const tx = (b.target ?? 0) % N, ty = ((b.target ?? 0) / N) | 0;
@@ -2487,7 +2706,7 @@ export class Game {
     else if (!this.inReach.has(b.id)) b.status = 'zuWeit';
     else if (b.eff <= 0 && !hv) b.status = this.def(b).deposit ? 'erschoepft' : this.def(b).needs === 'wasser' ? 'keinWasser' : 'keinWald';
     else if (b.stock >= (this.def(b).stock ?? 4)) b.status = 'lagerVoll';
-    else if (hv && !b.loaded && !this.startHarvest(b)) b.status = 'erschoepft';
+    else if (hv && !b.loaded && !this.startHarvest(b)) b.status = b.felder?.length ? 'reift' : 'erschoepft';
     else {
       if (hv) b.loaded = true;
       if (!b.loaded) {

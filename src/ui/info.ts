@@ -6,6 +6,7 @@
 import './info.css';
 import { BUILDINGS, BuildingId, GOOD, GOODS, GoodId, KONTOR_LEVELS, PRICES, SHIPS, ShipType, TIERS, UNITS, UnitType } from '../data';
 import { atWar, canTrain, train } from '../combat';
+import { feldBedarf, hatFelder } from '../felder';
 import { Building, Game, HUMAN, turnable } from '../game';
 import { inselHtml } from './inselkarte';
 import { infoLines as eventLines } from '../events';
@@ -397,6 +398,8 @@ export class InfoPanel {
       ui.toast(b.off ? `${d.name} ruht jetzt.` : `${d.name} arbeitet wieder.`, 'info');
       ui.renderInfo();
     });
+    document.getElementById('infoFeld')?.addEventListener('click', () => { sound.play('klick'); ui.setMode({ kind: 'felder', id: b.id }); });
+    document.getElementById('infoPflanz')?.addEventListener('click', () => { g.setPflanzen(b, b.pflanzt === false); sound.play('klick'); ui.renderInfo(); });
     document.getElementById('infoRoad')?.addEventListener('click', () => this.roadFrom(b));
     document.getElementById('infoTurn')?.addEventListener('click', () => {
       const r = g.turnBuilding(b);
@@ -514,21 +517,33 @@ export class InfoPanel {
       lagerVoll: kontorFull ? `📦 Kontor-Lager voll (${out.name} ${cap}/${cap} t) – ausbauen, verschiffen oder verkaufen`
         : '📦 Voll – wartet auf den Marktkarren',
       keinWald: '🌲 Kein Wald in der Nähe', keinWasser: '🌊 Kein Wasser in der Nähe',
-      erschoepft: d.deposit ? '⛏️ Das Vorkommen ist erschöpft' : ({ baum: '🌲 Keine erntereifen Bäume – Setzlinge wachsen nach', fisch: '🐟 Fischgründe leergefischt – erholen sich', wild: '🦌 Kein Wild mehr – kommt langsam zurück', weide: '🌿 Weide abgegrast – wächst nach', feld: '🌾 Felder erschöpft – wachsen nach' } as Record<string, string>)[d.harvest?.res ?? 'baum'],
+      erschoepft: d.deposit ? '⛏️ Das Vorkommen ist erschöpft' : ({ baum: b.eff > 0 ? '🌲 Keine erntereifen Bäume – Setzlinge wachsen nach' : b.pflanzt === false ? '🌲 Kein Wald ringsum – schalte „Pflanzt Bäume“ ein' : '🌱 Kein Wald ringsum – er pflanzt Setzlinge, das dauert', fisch: '🐟 Fischgründe leergefischt – erholen sich', wild: '🦌 Kein Wild mehr – kommt langsam zurück', weide: '🌿 Weide abgegrast – wächst nach', feld: '🌾 Keine Felder – lege unten mit „Felder“ welche an' } as Record<string, string>)[d.harvest?.res ?? 'baum'],
       rohstoff: `⏳ Wartet auf Lieferung: ${missing || 'Rohstoffe'}`,
       zuWeit: '🚧 Zu weit vom Kontor oder Marktplatz – kein Marktkarren kommt hin (Kontor 8, Marktplatz 12 Felder)',
+      reift: '🌱 Felder reifen noch – geerntet wird, was reif ist',
       aus: '⏸ Ruht – arbeitet nicht und kostet nur den Ruhe-Unterhalt',
     };
     const inp = Object.entries(p.input ?? {}).map(([k, n]) => `${n} ${GOOD[k as GoodId].icon}`).join(' + ');
+    let foot = '', extra = '';
+    // (L4) Felder der Farmen und Plantagen, Nachpflanzen beim Holzfäller
+    if (hatFelder(b.type)) {
+      const n = b.felder?.length ?? 0, need = feldBedarf(b.type), reif = b.felder?.filter((k) => g.feld[k] >= 0.999).length ?? 0;
+      extra += `<div class="row"><span>🌾 Felder</span><b ${L.cls(n < need ? 'neg' : '')}>${L.v(`${n} von ${need} · ${reif} reif`)}</b></div>`;
+      foot += `<button class="btn" id="infoFeld">🌾 Felder<small>${L.v(n < need ? `${need - n} ${need - n === 1 ? 'fehlt' : 'fehlen'}` : 'ändern')}</small></button>`;
+    }
+    if (d.harvest?.res === 'baum') {
+      const an = b.pflanzt !== false;
+      extra += `<div class="switchrow"><span>🌱 Pflanzt Bäume<small>${an ? 'Fehlt Wald, setzt er auf freiem Gras ringsum Setzlinge.' : 'Aus: Freies Gras bleibt frei.'}</small></span>
+        <button class="btn" id="infoPflanz" aria-pressed="${an}">${an ? '✅ An' : '⛔ Aus'}</button></div>`;
+    }
     const bad = b.status !== 'ok';
-    let h = `<div class="row status"><span>Status</span><b ${L.cls(b.status === 'aus' ? 'dim' : bad ? 'neg' : 'pos')}>${L.v(st[b.status] ?? '')}</b></div>
+    let h = `<div class="row status"><span>Status</span><b ${L.cls(b.status === 'aus' || b.status === 'reift' ? 'dim' : bad ? 'neg' : 'pos')}>${L.v(st[b.status] ?? '')}</b></div>
       <div class="row"><span>Produziert</span><b>${inp ? inp + ' → ' : ''}${p.amount ?? 1} ${out.icon} ${out.name} / ${L.v(Math.round(p.time / Math.max(0.05, b.eff)))} s</b></div>
       <div class="row"><span>${d.harvest ? 'Ergiebigkeit' : 'Standort'}</span><b>${L.v(`${Math.round(b.eff * 100)} %`)}</b></div>
       ${d.harvest ? L.bar(b.eff, b.eff < 0.4 ? '#e2553f' : b.eff < 0.75 ? '#e8b93a' : '#7cc95a') : ''}
-      <div class="row"><span>Im Betrieb gelagert</span><b>${L.v(`${Math.floor(b.stock)} / ${d.stock ?? 4} t`)}</b></div>
+      ${extra}<div class="row"><span>Im Betrieb gelagert</span><b>${L.v(`${Math.floor(b.stock)} / ${d.stock ?? 4} t`)}</b></div>
       <div class="row"><span>Auslastung</span><b>${L.v(`${Math.round(b.active * 100)} %`)}</b></div>
       ${L.bar(b.progress / p.time)}`;
-    let foot = '';
     // Hilfe gleich dort, wo es hakt
     if (b.status === 'keinWeg') foot += `<button class="btn ok" id="infoRoad">🟫 Weg bauen<small>Ziel antippen</small></button>`;
     if (b.status === 'rohstoff' && b.missing.length) foot += `<button class="btn" data-wgood="${b.missing[0]}">📍 Wo gibt es ${GOOD[b.missing[0]].name}?</button>`;

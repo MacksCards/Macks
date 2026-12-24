@@ -291,7 +291,7 @@ Stand 31.10.2026 (nach dem 1:1-Abgleich, Details und Status je Punkt: `docs/ABGL
 |---|---|---|---|
 | Rinderfarm → Fleischerei | **Schweinezucht → Fleischerei** | Regel 3 | Wunsch |
 | Steinbruch + Steinmetz → Ziegel | **Steinbruch → Steine** (ohne Steinmetz); Steine ersetzen Ziegel überall (Pflasterwege, Mauern, Kirche …) | Regel 11 | Wunsch |
-| Forsthaus pflanzt Bäume | Holzfäller fällt reife Bäume, Setzlinge wachsen auf Waldfeldern von selbst nach. Wald, den ein Gebäude oder Weg überbaut hat, kommt nicht zurück (das ist **nicht** der gleiche Effekt wie beim Förster) | einfacher; ein Förster ist offen (Paket L4) | Vereinfachung |
+| Forsthaus pflanzt Bäume | Der Holzfäller fällt reife Bäume und pflanzt auf freiem Gras im Umkreis Setzlinge, bis der Wald für volle Arbeit reicht (abschaltbar) (L4) | ein Haus pflanzt und fällt, wie im Vorbild | wie im Vorbild |
 | Webstube + Weberei (zwei Gebäude) | eine Weberei für Schafwolle und Baumwolle | vereinfacht | Vereinfachung |
 | – | **Brauerei**: Getreide → Alkohol | zusätzliche Alkohol-Quelle für Inseln ohne Wein oder Zuckerrohr | Vereinfachung |
 | Bäckerei 2 Mehl → 1 Nahrung, Fleischerei 2 Rinder → 1 Nahrung | 1 → 2 (Spiel läuft schneller, kleinere Mengen) | Spielzeit auf dem Handy | Vereinfachung |
@@ -312,6 +312,6 @@ Stand 31.10.2026 (nach dem 1:1-Abgleich, Details und Status je Punkt: `docs/ABGL
 | Karteneditor | fehlt vorerst, keine Pläne | Umfang | bewusst nicht |
 | Markennamen, Texte, Grafik | eigene Namen/Texte, realistische 3D-Grafik | rechtlich sauber | Technik |
 
-**Entschieden, aber noch nicht umgesetzt** (Entscheidungen des Nutzers vom 31.10.2026, siehe `docs/ABGLEICH-1602.md`, Abschnitt 6): Steuern wie 1602 mit Regler je Stufe und flacher Kurve (heute fester Satz, steile Kurve); Wirtschaftstempo so, dass ein Betrieb wieder 60 bis 100 % der Bewohner des Originals versorgt (heute bei Luxuswaren ¼ bis ⅓); sichtbare, vom Bau angelegte Felder statt unsichtbarer Felder; wählbare Schwierigkeit (leicht/normal/schwer, Startgeld 20 000/15 000/10 000); fünf Inselgrößen wie 1602 (zuletzt, nach der Leistungsarbeit und einem Test auf dem iPhone). Bis dahin gilt der Stand in der Spalte „Neue Ufer“ oben.
+**Entschieden, aber noch nicht umgesetzt** (Entscheidungen des Nutzers vom 31.10.2026, siehe `docs/ABGLEICH-1602.md`, Abschnitt 6): Steuern wie 1602 mit Regler je Stufe und flacher Kurve (heute fester Satz, steile Kurve); Wirtschaftstempo so, dass ein Betrieb wieder 60 bis 100 % der Bewohner des Originals versorgt (heute bei Luxuswaren ¼ bis ⅓); wählbare Schwierigkeit (leicht/normal/schwer, Startgeld 20 000/15 000/10 000); fünf Inselgrößen wie 1602 (zuletzt, nach der Leistungsarbeit und einem Test auf dem iPhone). Bis dahin gilt der Stand in der Spalte „Neue Ufer“ oben.
 
 Offene Punkte (noch nicht umgesetzt): siehe `docs/OFFEN.md`.

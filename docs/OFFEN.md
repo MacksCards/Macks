@@ -120,7 +120,13 @@ Was noch fehlt, damit „Neue Ufer“ den ganzen Umfang von 1602 hat (Regel 4/11
   - Test: `scripts/fenster-test.ts` (Vorschau „jetzt“ = Steuer des Spiels, 5 % mehr/weniger, Kassen-Hinweis, Vorlagen bleiben bei reinen Zahlenänderungen gleich). Bilder in 852 × 393 und 667 × 375 geprüft.
   - **Nacharbeit R2-Fix1:** Hausfenster, Kontor und Statistik nennen für eine Stufe denselben tragbaren Satz (Mittel aller Häuser der Stufe – der Satz gilt ja für alle); „Was am meisten kostet“ nennt bei Feuerwehr, Arzt und Galgen, wovor sie schützen; im Hausfenster brechen „3 / 3“ und „100 %“ nicht mehr mitten im Wert um.
   - **Noch offen:** Die Vorschau der Steuern ist eine Schätzung (die Zufriedenheit ändert sich im Spiel langsam). Ältere Spielstände mit Sätzen wie 36 % rasten beim ersten Tipp auf 5-%-Schritte ein. Das Statistik-Fenster zeigt den Handel erst, wenn das Kassenbuch Handel enthält (S1/S2). Ureinwohner-Zeilen kommen erst mit S4.
-- **L4:** Felder legt der Bau automatisch an (sichtbar, 5 Taler je Feld, reifen erst, Feld-Werkzeug zum Nachbessern); Förster pflanzt Wald; Rohstoffe werden von Karren angeliefert statt zu „springen“; Der Abholradius der Marktkarren (Kontor 8, Marktplatz 12) ist mit L2 erledigt – Marktplätze nahe den Betrieben sind jetzt nötig.
+- **L4 – Felder und nachgepflanzter Wald: Spiellogik und Bedienung erledigt (24.12.2026)**, Regeln in `src/felder.ts`, Test `scripts/felder-test.ts` und (Browser) `scripts/felder.mjs`:
+  - Farm und Plantage legen beim Bau so viele Felder an, wie sie für volle Arbeit brauchen (Getreide und Baumwolle 10, Zuckerrohr 9, Tabak 8, Wein, Gewürze und Kakao 5), 5 Taler je Feld; reicht das Geld nicht, so viele wie bezahlbar. Felder reifen in 85 s, geerntet wird nur Reifes; die Dauerleistung eines voll ausgestatteten Betriebs ist wie vorher (gemessen).
+  - Felder gehören genau einem Betrieb. Überbauen erlaubt (Vorschau orange mit Hinweis), Abriss nimmt die Felder mit, „Rückgängig“ gibt Felder und Taler zurück. Knopf „🌾 Felder“ am Betrieb: antippen legt an oder entfernt, „Fehlende ergänzen“ mit Preis.
+  - Der Holzfäller pflanzt auf freiem Gras im Umkreis Setzlinge, bis sein Wald für volle Arbeit reicht (Schalter „Pflanzt Bäume“).
+  - Ältere Spielstände: Farmen bekommen kostenlos reife Felder. Weiden, die sich Land mit dicht gebauten Farmen teilten, liefern danach weniger (vorher zählte dasselbe Gras doppelt).
+  - **Noch offen:** schöne Pflanzen je Sorte, Erntebilder und Weiden (heute eine schlichte Zwischenlösung in `src/render/felder.ts`).
+- **L4, Rest:** Rohstoffe werden von Karren angeliefert statt zu „springen“; Der Abholradius der Marktkarren (Kontor 8, Marktplatz 12) ist mit L2 erledigt – Marktplätze nahe den Betrieben sind jetzt nötig.
 - **S1:** Logik erledigt (siehe oben); sichtbar wird die Statistik erst mit dem Fenster aus U2.
 
 ## Stadt

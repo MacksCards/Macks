@@ -159,7 +159,7 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
   fleischerei: { id: 'fleischerei', name: 'Fleischerei', icon: '🔪', category: 'nahrung', size: 2, cost: { taler: 150, holz: 4, werkzeug: 3, stein: 10 }, upkeep: 5, upkeepIdle: 0, unlock: P(30),
     stock: 4, prod: { time: 10, input: { schweine: 1 }, output: 'nahrung', amount: 2 }, desc: 'Macht aus einem Schwein zwei Ladungen Nahrung.' },
   getreidefarm: { id: 'getreidefarm', name: 'Getreidefarm', icon: '🌾', category: 'nahrung', size: 3, cost: { taler: 100, holz: 5, werkzeug: 2 }, upkeep: 5, upkeepIdle: 0, unlock: S(75),
-    stock: 6, work: 3, harvest: { res: 'feld', per: 1 }, prod: { time: 10, output: 'getreide' }, desc: 'Baut Getreide auf den Feldern ringsum an – für Mühle oder Brauerei.' },
+    stock: 6, work: 3, harvest: { res: 'feld', per: 1 }, prod: { time: 10, output: 'getreide' }, desc: 'Legt ringsum Getreidefelder an (5 Taler je Feld) – für Mühle oder Brauerei.' },
   muehle: { id: 'muehle', name: 'Windmühle', icon: '🌬️', category: 'nahrung', size: 2, cost: { taler: 100, holz: 6, werkzeug: 3 }, upkeep: 5, upkeepIdle: 0, unlock: S(75),
     stock: 6, prod: { time: 10, input: { getreide: 2 }, output: 'mehl' }, desc: 'Mahlt zwei Getreide zu einem Sack Mehl.' },
   baeckerei: { id: 'baeckerei', name: 'Bäckerei', icon: '🥖', category: 'nahrung', size: 2, cost: { taler: 150, holz: 6, werkzeug: 2 }, upkeep: 5, upkeepIdle: 0, unlock: S(75),
@@ -167,7 +167,7 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
   // ---------- Rohstoffe ----------
   holzfaeller: { id: 'holzfaeller', name: 'Holzfäller', icon: '🪓', category: 'rohstoffe', size: 2, cost: { taler: 50, werkzeug: 2 }, upkeep: 5, upkeepIdle: 0,
     stock: 10, work: 4, harvest: { res: 'baum', per: 1 }, prod: { time: 12, output: 'holz' }, needs: 'wald',
-    desc: 'Fällt reife Bäume im Umkreis; neue wachsen nach. Je mehr Wald, desto besser.' },
+    desc: 'Fällt reife Bäume im Umkreis und pflanzt Setzlinge, wo Wald fehlt. Je mehr Wald, desto besser.' },
   steinbruch: { id: 'steinbruch', name: 'Steinbruch', icon: '⛰️', category: 'rohstoffe', size: 2, cost: { taler: 150, holz: 2, werkzeug: 6 }, upkeep: 0, unlock: S(15),
     stock: 8, prod: { time: 12, output: 'stein' }, needs: 'berg', desc: 'Bricht Steine aus dem Berg – Baustoff für Pflasterwege, Mauern und große Gebäude.' },
   schaffarm: { id: 'schaffarm', name: 'Schaffarm', icon: '🐑', category: 'rohstoffe', size: 3, cost: { taler: 200, holz: 4, werkzeug: 2 }, upkeep: 5, upkeepIdle: 0,

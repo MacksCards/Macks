@@ -286,7 +286,7 @@ export class Vegetation {
       if (g.islandOf[i] < 0 || !g.seen[i]) continue;
       const t = g.tiles[i];
       if (t === T.Wasser || t === T.Berg) continue;
-      const free = !g.occ[i] && !g.roads[i];
+      const free = !g.occ[i] && !g.roads[i] && !g.feldVon[i]; // (L4) kein Gras und kein Baum auf Feldern
       let a = Math.sin(i * 12.9898 + g.seed) * 43758.5453;
       const rnd = () => { a = Math.sin(a) * 43758.5453; return a - Math.floor(a); };
       const sued = g.islands[g.islandOf[i]]?.klima === 'sued';

@@ -101,6 +101,7 @@ import { kiGrenzen } from './schwierigkeit';
 import { T, rng } from './world';
 import { trockeneFlaeche } from './landhoehe';
 import { sick } from './events';
+import { FELD_PREIS, feldBedarf, feldPlatz, hatFelder } from './felder';
 
 /** Sekunden Spielzeit zwischen zwei Entscheidungen eines Gegners (Grundwert, der Charakter ändert ihn) */
 export const THINK = 3;
@@ -1112,6 +1113,7 @@ function build(g: Game, p: Player) {
   }
   // 2. Betriebe ohne Anschluss ans Wegenetz nachträglich anschließen (einer je Runde)
   if (p.money > 0 && relink(g, p, c)) return;
+  if (felderPflege(g, p, c)) return;
   // 3. Im Minus: Überschüsse verkaufen, damit wieder gebaut werden darf
   if (schuldenAbbau(g, p, c)) return;
   if (rescue(g, p, c)) return;
@@ -1733,6 +1735,19 @@ export function werkstattUnnoetig(g: Game, p: Player, island: number, type: Buil
 /** Bauplatz-Kandidat: Ecke, Bewertung, Ergiebigkeit */
 interface Cand { x: number; y: number; s: number; eff: number }
 
+/** (L4) Fehlende Felder nachlegen (zum selben Preis wie der Spieler): Ein Weg hat welche überbaut, beim Bau reichte das Geld
+ *  nicht, oder inzwischen ist Platz frei. Je Betrieb höchstens einmal in der Minute; true = es wurde gebaut. */
+function felderPflege(g: Game, p: Player, c: City): boolean {
+  if (p.money < NOTGROSCHEN) return false;
+  const retry = memo(g).retry;
+  for (const o of c.prod) {
+    if (!hatFelder(o.type) || (o.felder?.length ?? 0) >= feldBedarf(o.type) || g.time < (retry.get(-o.id) ?? 0)) continue;
+    retry.set(-o.id, g.time + 60);
+    return g.felderErgaenzen(o).n > 0;
+  }
+  return false;
+}
+
 /** Darf und kann die KI das bauen (Freischaltung, Wartezeit, Geld und Material notfalls vom Händler)?
  *  Zum Wachsen (c.mode) nur mit positiver Bilanz und Reserve in der Kasse. */
 function ready(g: Game, p: Player, c: City, type: BuildingId): [GoodId, number][] | null {
@@ -1741,7 +1756,9 @@ function ready(g: Game, p: Player, c: City, type: BuildingId): [GoodId, number][
   if (wait !== undefined && g.time < wait) return null;
   if (!allowed(g, p, type)) return null;
   const grow = c.mode === 'wachsen';
-  if (grow && (c.plus < 0 || p.money - (d.cost.taler ?? 0) < reserve(p) * 0.5)) return null;
+  // (L4) mit den Feldern der Farm oder Plantage: Das Geld muss für alle reichen
+  const cost = hatFelder(type) ? { ...d.cost, taler: (d.cost.taler ?? 0) + feldBedarf(type) * FELD_PREIS } : d.cost;
+  if (grow && (c.plus < 0 || p.money - (cost.taler ?? 0) < reserve(p) * 0.5)) return null;
   // (KI2c) Sparziel: nur, was trotzdem sein muss – und Kolonien bauen weiter (ihr Geld kommt aus derselben Kasse, ihre
   // Ketten sind aber gerade das, wofür die Heimat Waren braucht)
   const z = (p.brain as Brain).sparziel ?? 0;
@@ -1749,8 +1766,8 @@ function ready(g: Game, p: Player, c: City, type: BuildingId): [GoodId, number][
   // kam das Geld für ein verlorenes Kriegsschiff der Eroberin in 30 Minuten nicht zusammen
   // (im Krieg und nach einer Vorwarnung nicht: dann liefern die Kolonien die Nahrung, die sonst fehlt)
   const heimat = c.island === (p.brain as Brain).island || (streng(g, p) && !atWar(g, p.id, HUMAN) && p.warnAt === undefined);
-  if (z && heimat && !trotzSparen(g, p, type) && p.money - (d.cost.taler ?? 0) < z) return null;
-  return shopping(g, p, c, d.cost, grow ? reserve(p) : NOTGROSCHEN);
+  if (z && heimat && !trotzSparen(g, p, type) && p.money - (cost.taler ?? 0) < z) return null;
+  return shopping(g, p, c, cost, grow ? reserve(p) : NOTGROSCHEN);
 }
 
 /** Freigeschaltet für diesen Gegner (Einwohner auf einer seiner Inseln) und schon im Spiel
@@ -1804,6 +1821,8 @@ function place(g: Game, p: Player, c: City, type: BuildingId, expand = false, fo
       if (!g.place(type, s.x, s.y, p.id).ok) continue;
       const nb = g.buildingAt(s.x, s.y);
       if (nb && (d.prod || type === 'markt')) connect(g, p, c, nb);
+      // (L4) führt der Anschlussweg über eigene Felder, gleich Ersatz anlegen
+      if (nb && hatFelder(type)) g.felderErgaenzen(nb);
       dirty(c);
       c.n[type] = (c.n[type] ?? 0) + 1;
       return true;
@@ -1845,6 +1864,8 @@ function sitesFor(g: Game, p: Player, c: City, type: BuildingId): Cand[] {
     // (KI4) dasselbe für alle Farmen und Plantagen: nur, wo Weide oder Felder für gut drei Viertel reichen (nach Abzug dessen,
     // was die Nachbarn mitnutzen) – vorher standen sie so dicht, dass jede nur 45 % lieferte und die halbe Zeit ruhte
     if (eff < mindestErgiebig(type) * g.fertility(type, s.x, s.y)) continue;
+    // (L4) der Anschlussweg läuft oft über das Gras neben dem Hof: zwei Felder Reserve
+    if (hatFelder(type) && feldPlatz(g, type, s.x, s.y, p.id, 2) < Math.ceil(feldBedarf(type) * mindestErgiebig(type)) + 2) continue;
     const link = ringCost(net, type, s.x, s.y);
     const dist = Math.hypot(s.x + half - c.kx, s.y + half - c.ky);
     fine.push({ x: s.x, y: s.y, eff, s: eff * 10 - link * 0.5 - dist * 0.1 - gridTiles(c, type, s.x, s.y) * 0.3 });
@@ -1868,6 +1889,8 @@ function farmland(g: Game, c: City): Area {
   for (const o of c.prod) {
     const d = BUILDINGS[o.type], res = d.harvest?.res;
     if (res !== 'weide' && res !== 'feld') continue;
+    // (L4) Felder sind angelegt und werden ohnehin nie überbaut (fits); das Gras daneben braucht nur, wem noch welche fehlen
+    if (res === 'feld' && (o.felder?.length ?? 0) >= feldBedarf(o.type)) continue;
     const ox = o.x + d.size / 2, oy = o.y + d.size / 2, r = d.work ?? 4;
     for (let y = Math.max(y0, Math.floor(oy - r)); y <= Math.min(y1, Math.ceil(oy + r)); y++) for (let x = Math.max(x0, Math.floor(ox - r)); x <= Math.min(x1, Math.ceil(ox + r)); x++)
       if ((x + 0.5 - ox) ** 2 + (y + 0.5 - oy) ** 2 <= r * r && g.resOk(res, y * g.size + x)) m[(y - y0) * W + x - x0] = 1;
@@ -3210,6 +3233,7 @@ function buildColony(g: Game, p: Player, b: Brain, k: Building) {
     if (coreRoads(g, p, c)) return;
   }
   if (p.money > 0 && relink(g, p, c)) return;
+  if (felderPflege(g, p, c)) return;
   if (nutzlos(g, p, c)) return;
   tradeOrders(g, p, c, false);
   ensureRoute(g, p, b);
@@ -3422,7 +3446,7 @@ function fits(g: Game, owner: number, type: BuildingId, x: number, y: number): b
   if (x < 0 || y < 0 || x + s > N || y + s > N) return false;
   for (let j = 0; j < s; j++) for (let i = 0; i < s; i++) {
     const k = (y + j) * N + x + i, t = g.tiles[k];
-    if (t === T.Wasser || t === T.Berg || g.occ[k] || g.roads[k] || g.own[k] !== owner) return false;
+    if (t === T.Wasser || t === T.Berg || g.occ[k] || g.roads[k] || g.own[k] !== owner || g.feldVon[k]) return false;
   }
   if (d.needs === 'wasser' || d.needs === 'kueste' || d.needs === 'berg') {
     const want = d.needs === 'berg' ? T.Berg : T.Wasser;
@@ -3489,7 +3513,7 @@ function resourceNear(g: Game, c: City, type: BuildingId): (x: number, y: number
   const W = x1 - x0 + 1;
   const used = new Uint8Array(W * (y1 - y0 + 1));
   for (const o of g.buildings) {
-    if (o.island !== c.island || BUILDINGS[o.type].harvest?.res !== res) continue;
+    if (res === 'feld' || o.island !== c.island || BUILDINGS[o.type].harvest?.res !== res) continue; // (L4) Felder teilt sich niemand
     const od = BUILDINGS[o.type], r = od.work ?? 4;
     const ox = o.x + od.size / 2, oy = o.y + od.size / 2;
     for (let y = Math.max(y0, Math.floor(oy - r)); y <= Math.min(y1, Math.ceil(oy + r)); y++)
@@ -3511,8 +3535,9 @@ function resourceNear(g: Game, c: City, type: BuildingId): (x: number, y: number
 
 // ---------- Wege ----------
 
-/** Wegaufwand für ein Feld: alter (noch nicht angeschlossener) Weg 1, freies Land 2, Wald 5 */
+/** Wegaufwand für ein Feld: alter (noch nicht angeschlossener) Weg 1, freies Land 2, Wald 5, angelegtes Feld einer Farm 8 */
 function stepCost(g: Game, k: number): number {
+  if (g.feldVon[k]) return 8;
   return g.roads[k] ? 1 : g.tiles[k] === T.Wald ? 5 : 2;
 }
 

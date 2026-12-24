@@ -1,0 +1,147 @@
+// Test im Browser: Felder der Farmen (L4) – Bauvorschau mit Preis, Bauen, Feld-Werkzeug (antippen, ergänzen, wischen baut
+// nichts), Weg über ein Feld, Holzfäller-Schalter. Aufruf: PORT=4191 node scripts/felder.mjs <Bilder-Ordner> [Breite] [Höhe]
+import { createRequire } from 'node:module';
+import { createServer } from 'node:http';
+import { readFileSync } from 'node:fs';
+const { chromium } = createRequire(import.meta.url)('playwright');
+const out = process.argv[2] || '.';
+const W = +(process.argv[3] || 852), H = +(process.argv[4] || 393);
+const port = +(process.env.PORT || 4191);
+const html = readFileSync('dist/index.html');
+const server = createServer((req, res) => {
+  if (req.url.includes('manifest.json')) { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{}'); return; }
+  res.writeHead(200, { 'content-type': 'text/html' }); res.end(html);
+}).listen(port);
+const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+const page = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
+page.setDefaultTimeout(120000);
+const errs = [], fails = [];
+const check = (ok, what) => { console.log((ok ? 'OK    ' : 'FEHLER ') + what); if (!ok) fails.push(what); };
+page.on('pageerror', (e) => errs.push(e.message));
+page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
+await page.goto(`http://localhost:${port}/`);
+await page.waitForFunction(() => window.__view, null, { timeout: 60000 });
+await page.click('#hClose').catch(() => {});
+await page.waitForTimeout(500);
+const spot = await page.evaluate(() => {
+  const g = window.__game();
+  g.players[0].money = 5000;
+  const ship = g.myShips()[0];
+  g.seen.fill(1);
+  let best = null;
+  for (const isl of g.islands) if (isl.land > 1200) for (let y = isl.y0; y <= isl.y1; y += 2) for (let x = isl.x0; x <= isl.x1; x += 2) {
+    if (!g.canPlace('kontor', x, y, 0, true).ok) continue;
+    let n = 0;
+    for (let j = -8; j <= 8; j++) for (let i = -8; i <= 8; i++) if (g.tile(x + i, y + j) === 2) n++;
+    if (!best || n > best[2]) best = [x, y, n];
+  }
+  const ring = g.ring({ type: 'kontor', x: best[0], y: best[1] }).find(([x, y]) => g.tiles[g.idx(x, y)] === 0);
+  ship.x = ring[0] + 0.5; ship.y = ring[1] + 0.5;
+  const r = g.place('kontor', best[0], best[1]);
+  const k = g.kontor(), l = g.lagerOf(0, k.island); l.holz = l.werkzeug = 30;
+  for (const t of ['getreidefarm', 'holzfaeller', 'schaffarm']) g.unlocked.add(t);
+  window.__view.onSeen();
+  const [kx, ky] = g.center(k);
+  let f = null, bd = 1e9;
+  for (let y = Math.floor(ky - 8); y < ky + 8; y++) for (let x = Math.floor(kx - 8); x < kx + 8; x++) {
+    if (!g.canPlace('getreidefarm', x, y).ok || g.siteEfficiency('getreidefarm', x, y) < 1) continue;
+    const d = Math.hypot(x + 1.5 - kx, y + 1.5 - ky); if (d < bd) { bd = d; f = [x, y]; }
+  }
+  const rig = window.__view.rig; rig.tx = f[0] + 1.5; rig.tz = f[1] + 1.5; rig.dist = 20; window.__view.updateCamera();
+  g.speed = 0;
+  return { ok: r.ok, f };
+});
+console.log(JSON.stringify(spot));
+const scr = (x, y) => page.evaluate(([x, y]) => {
+  const v = window.__view, c = v.camera; c.updateMatrixWorld();
+  const p = new c.position.constructor(x + 0.5, v.groundY(x, y, 1), y + 0.5).project(c);
+  const r = v.renderer.domElement.getBoundingClientRect();
+  return [r.left + (p.x + 1) / 2 * r.width, r.top + (1 - p.y) / 2 * r.height];
+}, [x, y]);
+const tap = async (x, y) => {
+  await page.evaluate(([px, py]) => {
+    const c = document.querySelector('#c');
+    for (const type of ['pointerdown', 'pointerup']) c.dispatchEvent(new PointerEvent(type, { pointerId: 9, clientX: px, clientY: py, bubbles: true, pointerType: 'touch', isPrimary: true, button: 0 }));
+  }, await scr(x, y));
+  await page.waitForTimeout(250);
+  for (let w = 0; w < 30 && await page.evaluate(() => !!window.__ui.build.pending); w++) await page.waitForTimeout(100);
+};
+const shot = async (n) => { await page.waitForTimeout(700); await page.screenshot({ path: `${out}/${n}-${W}.png` }); };
+const hint = () => page.evaluate(() => document.querySelector('#hintText').innerText.replace(/\n/g, ' | '));
+const state = () => page.evaluate(([x, y]) => { const g = window.__game(), b = g.buildingAt(x, y); return { n: b?.felder?.length ?? -1, geld: Math.round(g.money), id: b?.id, felder: (b?.felder ?? []).map((k) => [k % g.size, Math.floor(k / g.size)]) }; }, spot.f);
+const [fx, fy] = spot.f;
+await page.evaluate(() => window.__ui.setMode({ kind: 'build', type: 'getreidefarm', gx: 0, gy: 0, has: false }));
+await tap(fx + 1, fy + 1);
+let h = await hint(); console.log(h);
+check(/\+ 10 Felder · 50 Taler/.test(h) && /100 %/.test(h), 'Bauvorschau nennt Felder, Preis und Ergiebigkeit');
+await shot('1-vorschau');
+const g0 = (await state()).geld;
+await page.click('#hintOk');
+let s = await state();
+check(s.n === 10 && Math.abs(g0 - s.geld - 150) <= 3, `gebaut: ${s.n} Felder, ${g0 - s.geld} Taler`);
+await page.click('#hintX');
+await page.evaluate(() => { window.__view.rig.dist = 16; const g = window.__game(); for (let i = 0; i < 160; i++) g.tick(0.25); });
+await tap(fx + 1, fy + 1);
+await shot('2-betrieb');
+check(await page.locator('#infoFeld').isVisible(), 'Knopf „Felder“ am Betrieb');
+await page.click('#infoFeld');
+await page.waitForTimeout(300);
+await page.evaluate(([x, y]) => { const r = window.__view.rig; r.tx = x + 1.5; r.tz = y + 1.5; r.dist = 17; window.__view.updateCamera(); }, spot.f);
+await shot('3-werkzeug-voll');
+// zwei Felder antippen: weg
+await tap(...s.felder[0]); await tap(...s.felder[4]); await tap(...s.felder[7]);
+let t = await state();
+check(t.n === 7, `drei Felder angetippt: ${t.n} von 10`);
+console.log(await hint());
+await shot('4-werkzeug-fehlt');
+// wischen ändert nichts
+const [sx, sy] = await scr(...s.felder[1]);
+await page.mouse.move(sx, sy); await page.mouse.down(); await page.mouse.move(sx + 60, sy + 20, { steps: 4 }); await page.mouse.up();
+await page.waitForTimeout(600);
+check((await state()).n === 7, 'Wischen auf einem Feld ändert nichts');
+await page.evaluate(() => { const g = window.__game(); g.recentFeld.clear(); });
+const alt = await page.locator('#hintAlt').innerText();
+check(/\+3 · 15 Taler/.test(alt), `Zusatzknopf: ${alt}`);
+await page.click('#hintAlt');
+const u = await state();
+check(u.n === 10 && Math.abs(t.geld - u.geld - 15) <= 3, `Fehlende ergänzt: ${u.n} Felder, ${t.geld - u.geld} Taler`);
+await page.click('#hintX');
+check(await page.locator('#infoFeld').isVisible(), '✕ führt zurück zum Betrieb');
+// Weg über ein Feld: Hinweis
+const weg = await page.evaluate(([x, y]) => {
+  const g = window.__game(), b = g.buildingAt(x, y), N = g.size, S = new Set(b.felder);
+  for (const k of b.felder) { const a = k % N, c = Math.floor(k / N); if (S.has(k + 1)) return [[a, c], [a + 1, c]]; if (S.has(k + N)) return [[a, c], [a, c + 1]]; }
+}, spot.f);
+await page.evaluate(() => window.__ui.setMode({ kind: 'road', type: 'weg' }));
+await page.evaluate(([x, y]) => { const r = window.__view.rig; r.tx = x + 1.5; r.tz = y + 1.5; r.dist = 17; window.__view.updateCamera(); }, spot.f);
+await tap(...weg[0]); await tap(...weg[1]);
+h = await hint(); console.log(h);
+check(/2 Ackerfelder gehen verloren/.test(h), 'Weg über Felder: Hinweis');
+await shot('5-weg');
+await page.evaluate(() => window.__ui.setMode({ kind: 'none' }));
+// Holzfäller
+await page.evaluate(() => {
+  const g = window.__game(), k = g.kontor(), [kx, ky] = g.center(k);
+  let p = null, bd = 1e9;
+  for (let y = Math.floor(ky - 8); y < ky + 8; y++) for (let x = Math.floor(kx - 8); x < kx + 8; x++) if (g.canPlace('holzfaeller', x, y).ok) { const d = Math.hypot(x - kx, y - ky); if (d < bd && g.felderUnter(x, y, 2) === 0) { bd = d; p = [x, y]; } }
+  g.place('holzfaeller', p[0], p[1]); window.__ui.select(g.buildingAt(p[0], p[1]));
+});
+await shot('6-holzfaeller');
+await page.click('#infoPflanz');
+await page.waitForTimeout(300);
+const pf = await page.evaluate(() => [window.__game().buildings.filter((b) => b.type === 'holzfaeller').map((b) => [b.owner, b.pflanzt ?? null]), window.__ui.selected?.type, document.querySelector('#infoPflanz')?.innerText]);
+check(pf[0].some(([o, v]) => o === 0 && v === false) && /Aus/.test(pf[2]), `Holzfäller: Pflanzen ausgeschaltet ${JSON.stringify(pf)}`);
+// reife Felder und Weide
+await page.evaluate(([x, y]) => {
+  const g = window.__game(), l = g.lagerOf(0, g.kontor().island); l.holz = l.werkzeug = 30; g.players[0].money = 5000; window.__ui.select(null);
+  const [kx, ky] = g.center(g.kontor()); let p = null, bd = 1e9;
+  for (let j = Math.floor(ky - 8); j < ky + 8; j++) for (let i = Math.floor(kx - 8); i < kx + 8; i++) if (g.canPlace('schaffarm', i, j).ok && !g.felderUnter(i, j, 3)) { const d = Math.hypot(i - x, j - y); if (d < bd) { bd = d; p = [i, j]; } }
+  if (p) g.place('schaffarm', p[0], p[1]);
+  for (let i = 0; i < 400; i++) g.tick(0.25);
+  const r = window.__view.rig; r.tx = x + 1.5; r.tz = y + 1.5; r.dist = 22; window.__view.updateCamera();
+}, spot.f);
+await shot('7-reif');
+check(!errs.length, `keine Fehler im Browser ${errs.slice(0, 3).join(' / ')}`);
+await browser.close(); server.close();
+console.log(fails.length ? `${fails.length} Prüfungen fehlgeschlagen` : 'Alle Prüfungen in Ordnung');
+process.exit(fails.length ? 1 : 0);
