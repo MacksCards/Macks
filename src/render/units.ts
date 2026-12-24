@@ -7,6 +7,7 @@ import type { Game, Unit } from '../game';
 import { Builder, M, Paint } from './kit';
 import { buildingMaterial } from './materials';
 import { flushInstances } from './instances';
+import { FigurenEbene, Figur, ANGRIFF, SOLDATEN, schlagzeit } from './figuren';
 
 /** Maßstab: Figuren werden in „1 = Körpergröße“ gebaut */
 const S = 0.5;
@@ -295,6 +296,11 @@ const KINDS: Record<UnitType, () => Kind> = { infanterie, reiter, musketier, kan
 
 interface Track { x: number; y: number; ph: number; mv: number }
 interface Dying { group: THREE.Group; t: number; mats: THREE.Material[]; axis: THREE.Vector3 }
+/** gefallener Soldat mit Skelett: fällt, bleibt kurz liegen und versinkt dann im Boden */
+interface Gefallen { type: UnitType; id: number; x: number; z: number; dir: number; color: number; t: number; seite: number }
+const LIEGT = 5, VERSINKT = 2.5;
+/** Dauer eines Rechenschritts des Spiels (s, wie in main.ts) */
+const TICK = 0.25;
 
 export class UnitLayer {
   group = new THREE.Group();
@@ -319,7 +325,9 @@ export class UnitLayer {
   private alive = new Set<number>();
   private pz = { rx: 0, dz: 0 };
 
-  constructor(private g: Game, private height: (x: number, z: number) => number) {
+  private gefallen: Gefallen[] = [];
+
+  constructor(private g: Game, private height: (x: number, z: number) => number, private figuren?: FigurenEbene) {
     for (const t of Object.keys(KINDS) as UnitType[]) {
       const def = KINDS[t]();
       const meshes = def.parts.map((p) => {
@@ -348,6 +356,69 @@ export class UnitLayer {
     this.selected.clear(); this.track.clear();
     for (const d of this.dying) { this.group.remove(d.group); d.mats.forEach((m) => m.dispose()); }
     this.dying = [];
+    this.gefallen = [];
+  }
+
+  /** alle Modelle dieser Soldatenart da? (stößt das Laden an) */
+  private modell(t: UnitType): boolean {
+    const e = this.figuren, s = SOLDATEN[t];
+    return !!e && e.bereit(s.art, ...(s.dazu ?? []).map((d) => d.art));
+  }
+
+  /** Soldat mit Skelett zeigen: laufen, stehen, zuschlagen – der Treffer sitzt genau, wenn Schaden und Geräusch kommen */
+  private zeigeFigur(u: Unit, x: number, z: number, dir: number, color: number) {
+    const e = this.figuren!, S2 = SOLDATEN[u.type];
+    const f = e.figur(S2.art, u.id)!;
+    f.ort(x, z, dir).farbe(color);
+    const g = this.g, jetzt = g.time + g.alpha * TICK;
+    const laeuft = f.strecke > 1e-4;
+    let seit = -1, bis = Infinity;
+    if (!laeuft && u.atk !== undefined) {
+      seit = Math.max(0, jetzt - u.atk);
+      // nächster Schlag: steht im Spiel schon fest (Pause bis zum nächsten Hieb bzw. Takt beim Bäumefällen)
+      const rest = u.chop !== undefined ? 1 - (u.chop % 1) : u.target !== undefined && !u.path.length ? u.cd : Infinity;
+      if (rest < 1e9) bis = Math.max(0, (Math.max(1, Math.ceil(rest / TICK - 1e-6)) - g.alpha) * TICK);
+    }
+    this.bewege(f, laeuft, seit, bis);
+    for (const d of S2.dazu ?? []) {
+      const k = e.figur(d.art, u.id)!;
+      k.farbe(color);
+      if (d.knochen) this.bewege(k.auf(f, d.knochen), laeuft, seit, bis); else k.neben(f, d.versatz).mit(f, laeuft);
+    }
+  }
+
+  private bewege(f: Figur, laeuft: boolean, seit: number, bis: number) {
+    if (laeuft) { f.geht(); return; }
+    const a = ANGRIFF.find((n) => f.art.bew.has(n)), b = a && f.art.bew.get(a);
+    if (b && seit >= 0) {
+      const t = schlagzeit(b, seit, bis);
+      if (t !== null) { f.tut(b.name, t, 0.14); return; }
+      if (bis < 1e9 && f.art.bew.has('laden')) { f.tut('laden'); return; }
+    }
+    f.tut('stehen');
+  }
+
+  /** Gefallene: umfallen, liegen bleiben, versinken */
+  private zeigeGefallene(dt: number) {
+    const e = this.figuren;
+    if (!e || !this.gefallen.length) return;
+    for (const d of this.gefallen) {
+      d.t += dt;
+      const S2 = SOLDATEN[d.type], f = e.figur(S2.art, d.id);
+      if (!f) continue;
+      const y = Math.max(0.02, this.height(d.x, d.z)) - Math.max(0, d.t - LIEGT) * 0.09;
+      const faellt = f.art.finde('fallen');
+      f.ort(d.x, d.z, d.dir, y).farbe(d.color);
+      if (faellt) f.tut('fallen', d.t, 0.12);
+      else { f.tut('stehen'); f.kippe(Math.min(1, (d.t / 0.8) ** 2) * d.seite * 1.45); }
+      for (const k of S2.dazu ?? []) {
+        const o = e.figur(k.art, d.id);
+        if (!o) continue;
+        if (k.knochen) o.auf(f, k.knochen); else { o.neben(f, k.versatz); o.y = y; }
+        o.farbe(d.color).tut(o.art.finde('fallen') ? 'fallen' : 'stehen', o.art.finde('fallen') ? d.t : undefined, 0.12);
+      }
+    }
+    if (this.gefallen.some((d) => d.t > LIEGT + VERSINKT)) this.gefallen = this.gefallen.filter((d) => d.t <= LIEGT + VERSINKT);
   }
 
   private visible(u: Unit) {
@@ -411,14 +482,17 @@ export class UnitLayer {
       if (cam && Math.abs(ux - cam.x) > far && Math.abs(uy - cam.z) > far) continue;
       const k = this.kinds.get(u.type);
       if (!k) continue;
+      const color = g.players[u.owner]?.color ?? 0xffffff;
+      const gy = Math.max(0.02, this.height(ux, uy));
+      const neu = this.modell(u.type);
       const i = counts.get(u.type) ?? 0;
+      if (neu) this.zeigeFigur(u, ux, uy, udir, color);
+      else {
       if (i >= MAX) continue;
       counts.set(u.type, i + 1);
-      const gy = Math.max(0.02, this.height(ux, uy));
       const bob = Math.abs(Math.sin(tr.ph)) * 0.025 * tr.mv * (u.type === 'reiter' ? 2 : 1);
       tm.base.compose(tm.v.set(ux, gy + bob, uy), tm.q.setFromAxisAngle(tm.s.set(0, 1, 0), udir), tm.s.set(S, S, S));
       const atk = u.atk !== undefined ? g.time - u.atk : 99;
-      const color = g.players[u.owner]?.color ?? 0xffffff;
       const parts = k.def.parts;
       for (let pi = 0; pi < parts.length; pi++) {
         const p = parts[pi], m = k.meshes[pi];
@@ -431,6 +505,7 @@ export class UnitLayer {
         }
         m.setMatrixAt(i, tm.part);
         if (p.tint) m.setColorAt(i, this.col.setHex(color));
+      }
       }
       if (this.selected.has(u.id) && rings < MAX) {
         const r = k.def.ring * S * 1.6;
@@ -447,6 +522,7 @@ export class UnitLayer {
     for (const id of this.track.keys()) if (!alive.has(id)) this.track.delete(id);
     for (const id of this.selected) if (!alive.has(id)) this.selected.delete(id);
     this.animateDying(dt);
+    this.zeigeGefallene(this.figuren?.dt ?? 0);
   }
 
   /** Soldat gefallen: Figur kippt um und verblasst */
@@ -454,6 +530,11 @@ export class UnitLayer {
     if (!this.visible(u)) return;
     const k = this.kinds.get(u.type);
     if (!k) return;
+    if (this.modell(u.type)) {
+      const [x, z] = this.g.ip(u);
+      this.gefallen.push({ type: u.type, id: u.id, x, z, dir: this.g.ipDir(u), color: this.g.players[u.owner]?.color ?? 0xffffff, t: 0, seite: Math.random() < 0.5 ? -1 : 1 });
+      return;
+    }
     const grp = new THREE.Group();
     const mats: THREE.Material[] = [];
     const color = this.g.players[u.owner]?.color ?? 0xffffff;

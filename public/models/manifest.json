@@ -82,7 +82,7 @@
    [
     -0.29,
     0.697,
-    0.0
+    0
    ],
    [
     0.3,
@@ -369,5 +369,182 @@
   "building": "hochschule",
   "tier": 0,
   "size": 3
+ },
+ "figur-arbeiter": {
+  "file": "figuren/spiel/arbeiter.glb",
+  "art": "figur",
+  "meta": {
+   "id": "arbeiter",
+   "hoehe": 1,
+   "besitzerfarbe": false,
+   "bewegungen": [
+    {
+     "name": "gehen",
+     "dauer": 1.1,
+     "weg": 0.78,
+     "schleife": true
+    },
+    {
+     "name": "stehen",
+     "dauer": 6,
+     "weg": 0,
+     "schleife": true
+    },
+    {
+     "name": "tragen",
+     "dauer": 1.2,
+     "weg": 0.7,
+     "schleife": true
+    },
+    {
+     "name": "hacken",
+     "dauer": 1.8,
+     "weg": 0,
+     "schleife": true,
+     "treffer": 0.936,
+     "trefferpunkt": [
+      0.095,
+      0.41,
+      0.633
+     ]
+    }
+   ],
+   "massstab": 0.5,
+   "teile": {
+    "axt": [
+     "stehen",
+     "gehen",
+     "hacken"
+    ],
+    "last": [
+     "tragen"
+    ]
+   }
+  }
+ },
+ "figur-schaf": {
+  "file": "figuren/spiel/schaf.glb",
+  "art": "figur",
+  "meta": {
+   "id": "schaf",
+   "hoehe": 0.426,
+   "besitzerfarbe": false,
+   "bewegungen": [
+    {
+     "name": "stehen",
+     "dauer": 8,
+     "weg": 0,
+     "schleife": true
+    },
+    {
+     "name": "gehen",
+     "dauer": 1.0667,
+     "weg": 0.42,
+     "schleife": true
+    },
+    {
+     "name": "grasen",
+     "dauer": 11,
+     "weg": 0,
+     "schleife": true,
+     "unten_von": 0.1636,
+     "unten_bis": 0.8182
+    },
+    {
+     "name": "hinlegen",
+     "dauer": 3.4,
+     "weg": 0,
+     "schleife": false
+    },
+    {
+     "name": "ruhen",
+     "dauer": 8,
+     "weg": 0,
+     "schleife": true
+    },
+    {
+     "name": "aufstehen",
+     "dauer": 3.8,
+     "weg": 0,
+     "schleife": false
+    }
+   ],
+   "massstab": 0.55,
+   "varianten": [
+    {
+     "name": "hell",
+     "vlies": "#ffffff",
+     "haut": "#f6ecdd",
+     "haeufig": 0.55
+    },
+    {
+     "name": "creme",
+     "vlies": "#fff5e4",
+     "haut": "#f3e2cb",
+     "haeufig": 0.18
+    },
+    {
+     "name": "dunkelkopf",
+     "vlies": "#f7f3ea",
+     "haut": "#51453d",
+     "haeufig": 0.17
+    },
+    {
+     "name": "grau",
+     "vlies": "#8f9094",
+     "haut": "#6a6766",
+     "haeufig": 0.07
+    },
+    {
+     "name": "braun",
+     "vlies": "#a98c6e",
+     "haut": "#7a6350",
+     "haeufig": 0.03
+    }
+   ]
+  }
+ },
+ "figur-soldat": {
+  "file": "figuren/spiel/soldat.glb",
+  "art": "figur",
+  "meta": {
+   "id": "soldat",
+   "hoehe": 1,
+   "besitzerfarbe": true,
+   "bewegungen": [
+    {
+     "name": "stehen",
+     "dauer": 5,
+     "weg": 0,
+     "schleife": true
+    },
+    {
+     "name": "gehen",
+     "dauer": 1,
+     "weg": 0.78,
+     "schleife": true
+    },
+    {
+     "name": "angreifen",
+     "dauer": 1.4,
+     "weg": 0,
+     "schleife": true,
+     "treffer": 0.6,
+     "trefferpunkt": [
+      -0.04,
+      0.846,
+      0.758
+     ]
+    },
+    {
+     "name": "fallen",
+     "dauer": 1.7,
+     "weg": 0,
+     "schleife": false,
+     "luft": true
+    }
+   ],
+   "massstab": 0.5
+  }
  }
 }

@@ -149,6 +149,8 @@ export class Vegetation {
   private grassMat = windMaterial({ side: THREE.DoubleSide }, 3.5, 'gras-wind');
   /** Bäume je Feld (für Wachsen/Fällen) */
   slots = new Map<number, TreeSlot[]>();
+  /** einzelne Bäume auf Wiesen je Feld (damit Menschen und Tiere nicht durch den Stamm laufen) */
+  readonly einzeln = new Map<number, { x: number; z: number }[]>();
   private blocks = new Map<number, Block>();
   private far = new Map<number, FarBlock>();
   private nb: number;
@@ -277,7 +279,7 @@ export class Vegetation {
     const g = this.g, N = g.size;
     bk.dirty = false;
     const x0 = bk.bx * B, y0 = bk.by * B, x1 = Math.min(N, x0 + B), y1 = Math.min(N, y0 + B);
-    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) this.slots.delete(y * N + x);
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { this.slots.delete(y * N + x); this.einzeln.delete(y * N + x); }
     const plants: Plant[] = [];
     let ng = 0;
     const m = TMP.m, q = TMP.q, up = TMP.up;
@@ -378,7 +380,7 @@ export class Vegetation {
         const list = this.slots.get(p.tile);
         if (list) list.push(slot); else this.slots.set(p.tile, [slot]);
         p.slot = slot; // einzelne Laubbäume auf Wiesen wachsen nicht nach: ohne Eintrag
-      }
+      } else { const l = this.einzeln.get(p.tile); if (l) l.push({ x: p.x, z: p.z }); else this.einzeln.set(p.tile, [{ x: p.x, z: p.z }]); }
       this.put(mesh, i, p, 1);
       if (hm) this.put(hm, hi, p, p.hs);
     }
@@ -514,7 +516,7 @@ export class Vegetation {
     for (const m of all) if (m) { this.group.remove(m); m.dispose(); }
     this.blocks.clear();
     this.far.clear();
-    this.slots.clear();
+    this.slots.clear(); this.einzeln.clear();
     for (const geo of [...this.geo.flat(), this.geoG]) geo.dispose();
     this.treeMat.dispose();
     this.trees.depth.dispose();

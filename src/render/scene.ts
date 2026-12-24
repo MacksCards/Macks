@@ -18,6 +18,7 @@ import { ModelLibrary } from './glb';
 import { ShipLayer } from './ships';
 import { CartLayer } from './carts';
 import { LifeLayer } from './life';
+import { FigurenEbene } from './figuren';
 import { buildingMaterial } from './materials';
 import { Builder, ModelDef } from './kit';
 import { Level, Quality, QualityMode } from './quality';
@@ -112,6 +113,8 @@ export class View {
   ships!: ShipLayer;
   /** Soldaten */
   units!: UnitLayer;
+  /** alle Menschen und Tiere mit Skelett (Holzfäller, Soldaten, Schafe …) */
+  readonly figuren = new FigurenEbene();
   /** Kampf-Effekte und Lebensbalken */
   fx!: Fx;
   /** alle Fahnen, Wimpel und Fahnenmasten in Besitzerfarbe (wenige Zeichenaufrufe für alle Gebäude) */
@@ -231,6 +234,12 @@ export class View {
       // Vorschau beim Platzieren: Meshy-Modell ist jetzt da → austauschen
       if (this.ghostArgs && what.buildings.has(this.ghostArgs[0])) this.setGhost(...this.ghostArgs);
     };
+    // Figuren mit Skelett: Liste merken; ein Modell kommt erst, wenn eine solche Figur zu sehen ist (bis dahin die alte)
+    this.lib.onFiguren = (l) => this.figuren.setze(l);
+    this.figuren.lade = (datei) => this.lib.figur(datei);
+    this.figuren.vorbereiten = (o) => this.figurVorbereiten(o);
+    this.figuren.fertig = () => { this.dirty = true; };
+    this.scene.add(this.figuren.group);
     void this.lib.load();
 
     this.scene.add(this.place.group);
@@ -349,9 +358,12 @@ export class View {
     this.scene.add(this.terrain.group);
     if (!this.ships) { this.ships = new ShipLayer(g); this.scene.add(this.ships.group); this.ships.models = (id) => this.lib.other(id); }
     const h = (x: number, z: number) => this.terrain.heightAt(x, z);
-    if (!this.carts) { this.carts = new CartLayer(g, h); this.scene.add(this.carts.group); } else this.carts.setGame(g, h);
-    if (!this.life) { this.life = new LifeLayer(g, h); this.scene.add(this.life.group); } else this.life.setGame(g, h);
-    if (!this.units) { this.units = new UnitLayer(g, h); this.scene.add(this.units.group); } else this.units.setGame(g, h);
+    this.figuren.boden = (x, z) => Math.max(0.03, this.terrain.heightAt(x, z));
+    this.figuren.leeren();
+    if (!this.carts) { this.carts = new CartLayer(g, h, this.figuren); this.scene.add(this.carts.group); } else this.carts.setGame(g, h);
+    if (!this.life) { this.life = new LifeLayer(g, h, this.figuren); this.scene.add(this.life.group); } else this.life.setGame(g, h);
+    this.life.setUmgebung({ staemme: (k) => this.veg.slots.get(k) ?? this.veg.einzeln.get(k) ?? [], front: (b) => this.facing(b), kamera: () => this.rig.yaw });
+    if (!this.units) { this.units = new UnitLayer(g, h, this.figuren); this.scene.add(this.units.group); } else this.units.setGame(g, h);
     if (!this.fx) { this.fx = new Fx(g, h); this.scene.add(this.fx.group); } else this.fx.setGame(g, h);
     this.ships.fx = this.fx;
     this.areaShown = false;
@@ -403,6 +415,8 @@ export class View {
       grp.add(inst);
     }
     grp.add(...this.marks.warm(), ...this.selMarks.warm());
+    const figWarm = this.figuren.warm();
+    if (figWarm.length) grp.add(...figWarm);
     // (Rauch und Symbole hängen immer in der Szene – auch leer –, ihre Programme werden also mit vorbereitet)
     // unter dem Meeresboden: wird gezeichnet (und damit vorbereitet), ist aber nie zu sehen
     grp.position.set(this.rig.tx, -6, this.rig.tz);
@@ -422,6 +436,7 @@ export class View {
       this.scene.remove(grp);
       geo.dispose();
       for (const c of grp.children) if (c instanceof THREE.InstancedMesh) c.dispose();
+      for (const c of figWarm) (c.userData.weg as () => void)();
       if (token === this.prepToken) { this.preparing = false; this.showPrepHint(false); this.dirty = true; }
     }
   }
@@ -446,6 +461,17 @@ export class View {
       };
       setTimeout(check, 0);
     });
+  }
+
+  /** neues Figuren-Modell: Bilder hochladen und Grafik-Programm übersetzen, bevor es zum ersten Mal gezeigt wird */
+  private async figurVorbereiten(o: THREE.Object3D) {
+    const T = new Set<THREE.Texture>();
+    o.traverse((m) => { const s = (m as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (s) for (const t of [s.map, s.normalMap, s.roughnessMap]) if (t) T.add(t); });
+    for (const t of T) {
+      this.renderer.initTexture(t);
+      await new Promise((r) => setTimeout(r, 0)); // je Bild eine kleine Pause, damit das Spiel nicht hakt
+    }
+    await this.renderer.compileAsync(o, this.camera, this.scene);
   }
 
   private showPrepHint(on: boolean) {
@@ -641,6 +667,8 @@ export class View {
     this.dirty = true;
     const list = this.veg.slots.get(k);
     if (!list || !this.g.seen[k]) return;
+    // steht ein Holzfäller am Stamm, fällt der Baum von ihm weg
+    const weg = this.life.leute?.fallRichtung(k);
     for (const t of list) {
       const mesh = new THREE.Mesh(t.mesh.geometry, this.veg.material);
       mesh.position.set(t.x, t.y, t.z);
@@ -649,7 +677,7 @@ export class View {
       mesh.scale.set(t.s * 0.9, t.sy * 0.9, t.s * 0.9);
       mesh.castShadow = true;
       mesh.customDepthMaterial = this.veg.depthMaterial;
-      const a = Math.random() * Math.PI * 2;
+      const a = weg ? Math.atan2(-weg[0], weg[1]) + (Math.random() - 0.5) * 0.4 : Math.random() * Math.PI * 2;
       this.scene.add(mesh);
       this.falling.push({ mesh, t: 0, axis: new THREE.Vector3(Math.cos(a), 0, Math.sin(a)), base });
     }
@@ -1537,6 +1565,7 @@ export class View {
     this.animateFalling(cdt);
     this.growT += dt;
     if (this.growT > 1.5) { this.growT = 0; this.veg.updateGrowth(); }
+    this.figuren.beginn(gameDt, dt);
     this.ships.update(t);
     this.carts.update(t);
     const cam = this.cam;
@@ -1559,6 +1588,7 @@ export class View {
     windTime.value = calmClock.value;
     this.spinParts(gameDt);
     this.updateCamera();
+    this.figuren.ende(this.camera);
     this.updateSigns(dt);
     this.updateSelMarks(t);
     this.roadHandles.update(this.camera, vh);

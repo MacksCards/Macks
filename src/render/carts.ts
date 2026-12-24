@@ -4,6 +4,8 @@ import { BUILDINGS } from '../data';
 import { Game } from '../game';
 import { Builder, M } from './kit';
 import { buildingMaterial } from './materials';
+import { BERUFE } from './figuren';
+import type { FigurenEbene } from './figuren';
 
 function cartGeometry(loaded: boolean): THREE.BufferGeometry {
   const b = new Builder();
@@ -27,7 +29,7 @@ export class CartLayer {
   private mat = buildingMaterial();
   private last = new Map<number, [number, number]>();
 
-  constructor(private g: Game, private height: (x: number, z: number) => number) {}
+  constructor(private g: Game, private height: (x: number, z: number) => number, readonly figuren?: FigurenEbene) {}
 
   setGame(g: Game, height: (x: number, z: number) => number) {
     this.g = g; this.height = height;
@@ -47,12 +49,13 @@ export class CartLayer {
         this.group.add(m);
         this.meshes.set(c.id, m);
       }
-      const was = m.visible;
+      const was = m.userData.an === true;
       const k = this.g.idx(Math.floor(c.x), Math.floor(c.y));
       // nie in einem Gebäude zeigen (Übergabe an einem direkt angrenzenden Betrieb, abgerissener Weg …) – Tore sind offen
       const occ = this.g.occ[k] ? this.g.byId.get(this.g.occ[k]) : undefined;
       const inside = !!occ && !BUILDINGS[occ.type].gate;
       m.visible = c.state !== 'idle' && !inside && this.g.seen[k] === 1;
+      m.userData.an = m.visible;
       m.geometry = c.n > 0 ? this.geoFull : this.geoEmpty;
       const [cx, cy] = this.g.ip(c);
       const prev = this.last.get(c.id);
@@ -75,6 +78,18 @@ export class CartLayer {
       this.last.set(c.id, [cx, cy]);
       const bob = m.visible && moving ? Math.abs(Math.sin(t * 9 + c.id)) * 0.015 : 0;
       m.position.set(cx, Math.max(this.height(cx, cy), 0.05) + 0.03 + bob, cy);
+      // Karrenzieher und Karren mit Skelett, sobald beide Modelle da sind
+      const E = this.figuren, B = BERUFE.karren;
+      if (m.visible && E?.bereit(B.art, B.dazu.art)) {
+        m.visible = false;
+        const f = E.figur(B.art, c.id)!.ort(cx, cy, m.rotation.y);
+        if (moving) f.geht('ziehen', ''); else f.tut('stehen');
+        const k2 = E.figur(B.dazu.art, c.id)!.neben(f, B.dazu.versatz), voll = c.n > 0;
+        // Ladung: Säcke, Kiste oder Fass (je Karren eins)
+        const lad = k2.art.meta.ladung ?? ['ladung'];
+        lad.forEach((l, i) => k2.teil(l, voll && i === c.id % lad.length));
+        if (moving) k2.geht(voll ? 'rollen_schwer' : 'rollen', ''); else k2.tut(k2.bew?.name ?? 'rollen', k2.zeit);
+      }
     }
     for (const [id, m] of this.meshes) if (!alive.has(id)) { this.group.remove(m); this.meshes.delete(id); this.last.delete(id); }
   }

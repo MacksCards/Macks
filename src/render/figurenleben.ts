@@ -1,0 +1,423 @@
+// Was Menschen und Tiere mit Skelett tun: Holzfäller (hinlaufen, hacken, Stamm heimtragen) und Weidetiere (grasen, laufen, liegen).
+// Alles folgt dem Spielzustand: Der letzte Axthieb sitzt genau in dem Augenblick, in dem der Baum im Spiel fällt.
+// Niemand läuft durch Gebäude, Stände, Zäune oder Baumstämme.
+import { BUILDINGS } from '../data';
+import { Building, Game } from '../game';
+import { findLandPath } from '../path';
+import { T } from '../world';
+import type { Bewegung, FigurenEbene, Figur } from './figuren';
+
+/** Dauer eines Rechenschritts des Spiels (s, wie in main.ts) */
+const TICK = 0.25;
+const zufall = (n: number) => { const v = Math.sin(n * 91.3458 + 1.71) * 47453.5453; return v - Math.floor(v); };
+/** kürzester Drehwinkel von a nach b */
+const winkel = (a: number, b: number) => { const d = b - a; return d - Math.round(d / (Math.PI * 2)) * Math.PI * 2; };
+
+/** Was die Figuren über ihre Umgebung wissen müssen (kommt aus scene.ts) */
+export interface Umgebung {
+  /** Baumstämme auf diesem Feld (Mitte des Stamms) */
+  staemme(k: number): readonly { x: number; z: number }[];
+  /** Richtung, in die die Vorderseite (Tür) eines Gebäudes zeigt (0 = +z) */
+  front(b: Building): number;
+  /** aus welcher Richtung die Kamera schaut (dorthin stellt sich der Holzfäller, sonst verdeckt ihn der Baum) */
+  kamera(): number;
+}
+const LEER: Umgebung = { staemme: () => [], front: () => 0, kamera: () => Math.PI / 4 };
+
+/** Darf man dieses Feld betreten? (Tore sind offen) */
+function begehbar(g: Game, k: number): boolean {
+  const t = g.tiles[k];
+  if (t === T.Wasser || t === T.Berg) return false;
+  const o = g.occ[k];
+  return !o || !!BUILDINGS[g.byId.get(o)?.type ?? 'weg'].gate;
+}
+/** gerade Strecke frei? (mit Abstand zu den Hauswänden) */
+export function streckeFrei(g: Game, ax: number, az: number, bx: number, bz: number, rand = 0.14): boolean {
+  const l = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.ceil(l / 0.12));
+  const qx = l ? (-(bz - az) / l) * rand : 0, qz = l ? ((bx - ax) / l) * rand : 0;
+  for (let i = 0; i <= n; i++) {
+    const x = ax + ((bx - ax) * i) / n, z = az + ((bz - az) * i) / n;
+    for (const s of [-1, 1]) {
+      const kx = Math.floor(x + qx * s), kz = Math.floor(z + qz * s);
+      if (!g.inMap(kx, kz) || !begehbar(g, g.idx(kx, kz))) return false;
+    }
+  }
+  return true;
+}
+/** Fußweg um Gebäude herum: Knickpunkte von (ax, az) nach (bx, bz), null = kein Weg */
+export function fussweg(g: Game, ax: number, az: number, bx: number, bz: number): [number, number][] | null {
+  if (streckeFrei(g, ax, az, bx, bz)) return [[ax, az], [bx, bz]];
+  const p = findLandPath(g.size, (k) => (begehbar(g, k) ? (g.roads[k] ? 0.8 : 1) : Infinity), Math.floor(ax), Math.floor(az), Math.floor(bx), Math.floor(bz), 1500);
+  if (!p) return null;
+  const e = p.length ? p[p.length - 1] : [ax, az];
+  if (Math.hypot(e[0] - bx, e[1] - bz) > 1.2) return null; // nur ein Stück gefunden
+  const alle: [number, number][] = [[ax, az], ...p.slice(0, -1), [bx, bz]];
+  // gerade ziehen: Knickpunkte weglassen, solange die Strecke frei bleibt
+  const w: [number, number][] = [alle[0]];
+  for (let i = 0; i < alle.length - 1;) {
+    let j = alle.length - 1;
+    while (j > i + 1 && !streckeFrei(g, alle[i][0], alle[i][1], alle[j][0], alle[j][1])) j--;
+    w.push(alle[j]); i = j;
+  }
+  return w;
+}
+
+interface Arbeiter {
+  /** heim = im Haus, hin = zum Baum, arbeit = hacken, nach = ausschwingen und dem Baum nachsehen, zurueck = mit der Last heim */
+  tun: 'heim' | 'hin' | 'arbeit' | 'nach' | 'zurueck';
+  ziel: number;
+  weg: [number, number][]; laenge: number; s: number;
+  /** Stamm und Standplatz samt Blickrichtung */
+  px: number; pz: number; sx: number; sz: number; dir: number;
+  t: number;
+  x: number; z: number; blick: number; tempo: number;
+  /** seitlicher Bogen um Baumstämme (läuft weich nach) */
+  ox: number; oz: number;
+  /** Baustand, für den der Weg geprüft ist */
+  fassung: number;
+}
+/** Leute eines Betriebs; rest = Zeit bis zum Fällen im letzten Bild, still = seit wann der Betrieb stillsteht */
+interface Leute { liste: Arbeiter[]; bild: number; rest: number; still: number }
+
+/** Arbeiter, die an einem Ziel auf der Karte etwas holen (Holzfäller; ebenso vorbereitet für den Jäger) */
+export class ArbeiterLeben {
+  private leute = new Map<number, Leute>();
+  private bild = 0;
+  umgebung: Umgebung = LEER;
+  /** Axthieb trifft (Ort) */
+  hieb: (x: number, z: number) => void = () => {};
+
+  constructor(private g: Game, private e: FigurenEbene) {}
+  setGame(g: Game) { this.g = g; this.leute.clear(); }
+  beginn() { this.bild++; }
+  /** Leute von Betrieben vergessen, die es nicht mehr gibt oder die lange nicht im Bild waren */
+  ende() { if (this.bild % 120 === 0) for (const [id, a] of this.leute) if (a.bild < this.bild - 60) this.leute.delete(id); }
+  /** Wo sind die Leute dieses Betriebs? (für Tests) */
+  wo(id: number) { return (this.leute.get(id)?.liste ?? []).map((a) => ({ tun: a.tun, x: a.x, z: a.z, ziel: a.ziel })); }
+  /** Fällt der Baum auf Feld k, weil hier jemand hackt: in welche Richtung? */
+  fallRichtung(k: number): [number, number] | null {
+    for (const l of this.leute.values()) for (const a of l.liste) if (a.ziel === k && (a.tun === 'arbeit' || a.tun === 'nach')) {
+      // vom Arbeiter weg, aber möglichst nicht quer über seinen Heimweg
+      const weg = Math.atan2(a.px - a.sx, a.pz - a.sz), heim = Math.atan2(a.weg[0][0] - a.px, a.weg[0][1] - a.pz), d = winkel(heim, weg);
+      const w = weg + (d < 0 ? -1 : 1) * Math.max(0, Math.min(1.2, 1.7 - Math.abs(d)));
+      return [Math.sin(w), Math.cos(w)];
+    }
+    return null;
+  }
+
+  /** Haustür: freies Feld am Haus, möglichst vor der Vorderseite und nicht weit vom Ziel */
+  private tuer(b: Building, tx: number, tz: number): [number, number] | null {
+    const g = this.g, n = BUILDINGS[b.type].size, cx = b.x + n / 2, cz = b.y + n / 2, f = this.umgebung.front(b), fx = cx + Math.sin(f) * (n / 2 + 0.2), fz = cz + Math.cos(f) * (n / 2 + 0.2);
+    let best: [number, number] | null = null, bv = 1e9;
+    for (const [x, y] of g.ring(b)) {
+      if (!g.inMap(x, y) || !begehbar(g, g.idx(x, y))) continue;
+      const mx = x + 0.5, mz = y + 0.5, v = Math.hypot(mx - fx, mz - fz) + Math.hypot(mx - tx, mz - tz) * 0.3;
+      // nah an der Hauswand, nicht in der Feldmitte
+      if (v < bv) { bv = v; best = [Math.max(b.x - 0.25, Math.min(b.x + n + 0.25, mx)), Math.max(b.y - 0.25, Math.min(b.y + n + 0.25, mz))]; }
+    }
+    return best;
+  }
+
+  /** Standplatz am Baum: dort, wo die Axt den Stamm trifft, möglichst frei von anderen Stämmen und dort, wo man ihn sieht */
+  private platz(a: Arbeiter, hx: number, hz: number, vor: number, seite: number) {
+    const g = this.g, zum = Math.atan2(hx - a.px, hz - a.pz), d = Math.hypot(vor, seite);
+    let bv = -1e9;
+    for (let i = 0; i < 12; i++) {
+      const w = zum + ((i % 2 ? 1 : -1) * Math.ceil(i / 2) * Math.PI) / 6, x = a.px + Math.sin(w) * d, z = a.pz + Math.cos(w) * d;
+      const kx = Math.floor(x), kz = Math.floor(z);
+      if (!g.inMap(kx, kz) || !begehbar(g, g.idx(kx, kz))) continue;
+      let eng = 0;
+      for (let j = -1; j <= 1; j++) for (let k = -1; k <= 1; k++) if (g.inMap(kx + k, kz + j)) for (const s of this.umgebung.staemme(g.idx(kx + k, kz + j))) eng = Math.max(eng, 0.45 - Math.hypot(s.x - x, s.z - z) + (s.x === a.px && s.z === a.pz ? -1 : 0));
+      // lieber im Freien als im Dickicht (dort sieht man ihn auch)
+      const v = -eng * 6 + Math.cos(w - this.umgebung.kamera()) * 1.2 + Math.cos(w - zum) * 0.3 - (g.tiles[g.idx(kx, kz)] === T.Wald ? 0.8 : 0);
+      if (v > bv) { bv = v; a.sx = x; a.sz = z; a.dir = Math.atan2(a.px - x, a.pz - z) - Math.atan2(seite, vor); }
+    }
+    return bv > -1e9;
+  }
+
+  /** Baum (oder Wild) auf Feld k als Ziel nehmen: Stamm, Standplatz und Weg von der Haustür dorthin */
+  private nimm(w: Arbeiter, b: Building, k: number, takt: Bewegung | null, res: 'baum' | 'wild'): boolean {
+    const g = this.g, n = BUILDINGS[b.type].size, st = res === 'baum' ? this.umgebung.staemme(k)[0] : undefined;
+    w.px = st?.x ?? (k % g.size) + 0.5; w.pz = st?.z ?? ((k / g.size) | 0) + 0.5; w.ziel = k;
+    const tp = takt?.trefferpunkt, tuer = this.tuer(b, w.px, w.pz), t = tuer ?? [b.x + n / 2, b.y + n / 2];
+    // mit der Axt so weit weg, dass die Schneide den Stamm trifft; der Jäger hält Abstand
+    if (!this.platz(w, t[0], t[1], res === 'baum' ? (tp?.[2] ?? 0.3) + 0.045 : 1.3, res === 'baum' ? tp?.[0] ?? 0 : 0)) return false;
+    // führt kein Weg dorthin, ist er nur bei der Arbeit zu sehen
+    this.setzeWeg(w, (tuer && fussweg(g, t[0], t[1], w.sx, w.sz)) || [[w.sx, w.sz], [w.sx, w.sz]]);
+    w.ox = w.oz = 0;
+    return true;
+  }
+  private setzeWeg(w: Arbeiter, weg: [number, number][]) {
+    w.weg = weg; w.laenge = 0; w.fassung = this.g.buildVersion;
+    for (let i = 1; i < weg.length; i++) w.laenge += Math.hypot(weg[i][0] - weg[i - 1][0], weg[i][1] - weg[i - 1][1]);
+  }
+  /** Es wurde gebaut, während er unterwegs ist: steht etwas im Weg, einen neuen suchen (sonst geht er heim, ohne durch Wände zu laufen) */
+  private wegPruefen(a: Arbeiter, b: Building) {
+    a.fassung = this.g.buildVersion;
+    if (a.weg.every((p, i) => !i || streckeFrei(this.g, a.weg[i - 1][0], a.weg[i - 1][1], p[0], p[1], 0.05))) return;
+    const hin = a.tun === 'hin', t = this.tuer(b, a.x, a.z), w = hin ? fussweg(this.g, a.x, a.z, a.sx, a.sz) : t && fussweg(this.g, t[0], t[1], a.x, a.z);
+    if (!w) { a.tun = 'heim'; a.t = 0; return; }
+    this.setzeWeg(a, w); a.s = hin ? 0 : a.laenge; a.ox = a.oz = 0;
+  }
+
+  /**
+   * Leute dieses Betriebs zeigen. false = Modell fehlt noch (alte Figur zeichnen). Ein Betrieb hat bis zu zwei Leute:
+   * Trägt der eine noch seinen Stamm heim, geht der andere schon zum nächsten Baum – so muss niemand rennen.
+   */
+  zeige(b: Building, art: string, res: 'baum' | 'wild'): boolean {
+    const E = this.e, g = this.g, A = E.art(art);
+    if (!A) return false;
+    const T0 = BUILDINGS[b.type].prod!.time, ziel = b.loaded && b.target !== undefined && b.target >= 0 ? b.target : -1;
+    const p = g.ipProgress(b), takt = A.finde(res === 'baum' ? 'hacken' : 'schiessen');
+    // gezeigter Fortschritt in dem Augenblick, in dem der Baum fällt (das Spiel rechnet in Schritten, das Bild einen Schritt später)
+    const rate = Math.max(0.05, g.fertility(b.type, b.x, b.y)), schritt = TICK * rate;
+    const fall = (Math.ceil((T0 * 0.8) / schritt - 1e-6) - 1) * schritt, rest = (fall - p) / rate;
+    const gehen = A.finde('gehen')!, natur = gehen.weg / gehen.dauer, dt = E.dt;
+    let l = this.leute.get(b.id);
+    const neu = !l || l.bild < this.bild - 2;
+    if (!l || neu) this.leute.set(b.id, (l = { liste: [], bild: 0, rest, still: 0 }));
+    l.bild = this.bild;
+    if (dt > 0) l.still = Math.abs(rest - l.rest) > 1e-5 ? 0 : l.still + dt;
+    const da = (): Arbeiter => { const a: Arbeiter = { tun: 'heim', ziel: -1, weg: [], laenge: 0, s: 0, px: 0, pz: 0, sx: 0, sz: 0, dir: 0, t: 9, x: 0, z: 0, blick: 0, tempo: natur, ox: 0, oz: 0, fassung: 0 }; l!.liste.push(a); return a; };
+    if (ziel >= 0) {
+      if (neu && p > T0 * 0.12) {
+        // kommt neu ins Bild: dort einsetzen, wo er gerade sein müsste
+        const a = da();
+        if (this.nimm(a, b, ziel, takt, res)) {
+          const ab = !!b.cut || rest <= 0, v = natur * 1.4;
+          a.tun = ab ? 'zurueck' : (p / rate) * v >= a.laenge ? 'arbeit' : 'hin';
+          a.s = a.tun === 'arbeit' ? a.laenge : a.tun === 'hin' ? (p / rate) * v : Math.max(0, a.laenge - Math.max(0, (p - fall) / rate - 1.2) * v);
+          if (a.tun === 'arbeit') { a.x = a.sx; a.z = a.sz; } else [a.x, a.z] = this.punkt(a);
+          a.blick = a.dir; a.t = 1;
+        }
+      } else if (!b.cut && rest > 0.5 && l.still < 0.5 && !l.liste.some((a) => a.ziel === ziel && a.tun !== 'heim')) {
+        // neuer Baum: Wer zu Hause ist, geht los
+        const a = l.liste.find((w) => w.tun === 'heim' && w.t > 0.5) ?? (l.liste.length < 2 ? da() : undefined);
+        if (a && this.nimm(a, b, ziel, takt, res)) { a.tun = 'hin'; a.s = 0; a.t = 0; a.tempo = natur; [a.x, a.z] = a.weg[0]; a.blick = Math.atan2(a.weg[1][0] - a.x, a.weg[1][1] - a.z); }
+      }
+    }
+    l.liste.forEach((a, i) => {
+      a.t += dt;
+      if (a.tun === 'heim') return; // im Haus
+      if ((a.tun === 'hin' || a.tun === 'zurueck') && a.fassung !== g.buildVersion) this.wegPruefen(a, b);
+      const f = E.figur(art, b.id * 2 + i)!, meins = a.ziel === ziel && !b.cut;
+      if (a.tun === 'hin' || a.tun === 'zurueck') {
+        const hin = a.tun === 'hin';
+        // so schnell, dass vor dem Fällen noch zwei Hiebe Zeit bleiben; heim geht es in Ruhe
+        const soll = Math.max(natur * 1.15, Math.min(natur * 2.2, hin ? (a.laenge - a.s) / Math.max(0.3, rest - (takt?.dauer ?? 2) * 2) : a.laenge / (T0 + 2)));
+        if (dt > 0) a.tempo += (soll - a.tempo) * Math.min(1, dt * 3);
+        a.s = hin ? Math.min(a.laenge, a.s + a.tempo * dt) : Math.max(0, a.s - a.tempo * dt);
+        const [x, z] = this.punkt(a, dt);
+        if (Math.hypot(x - a.x, z - a.z) > 1e-4) a.blick = Math.atan2(x - a.x, z - a.z);
+        a.x = x; a.z = z;
+        f.ort(a.x, a.z, a.blick);
+        if (hin) f.geht('gehen'); else f.geht('tragen', '');
+        if (hin && a.s >= a.laenge) { a.tun = 'arbeit'; a.t = 0; } else if (!hin && a.s <= 0) { a.tun = 'heim'; a.t = 0; }
+        // Baum ist ohne ihn gefallen (Weg war zu weit): das letzte Stück spart er sich
+        else if (hin && !meins) a.tun = 'zurueck';
+        return;
+      }
+      if (a.tun === 'arbeit' && (!meins || (res === 'wild' && rest <= 0))) {
+        if (res === 'baum' && a.t > 0.25) this.hieb(a.px, a.pz);
+        a.tun = 'nach'; a.t = 0;
+      }
+      // letztes Stückchen bis genau an den Stamm
+      const n = Math.min(1, dt * 6);
+      a.x += (a.sx - a.x) * n; a.z += (a.sz - a.z) * n;
+      f.ort(a.x, a.z, a.dir);
+      a.blick = a.dir;
+      const aus = takt ? takt.dauer - takt.treffer : 0;
+      if (!takt) f.tut('stehen');
+      else if (a.tun === 'arbeit') {
+        if (l!.still > 0.4) f.tut('stehen');
+        else {
+          const z = takt.treffer - rest, D = takt.dauer;
+          f.tut(takt.name, res === 'baum' ? z - Math.floor(z / D) * D : Math.max(0, z), 0.3);
+          // Hieb hörbar machen, wenn die Schneide trifft
+          if (res === 'baum' && dt > 0 && a.t > 0.25 && Math.ceil(l!.rest / D) !== Math.ceil(rest / D)) this.hieb(a.px, a.pz);
+        }
+      } else if (a.t < aus) f.tut(takt.name, takt.treffer + a.t, 0.15);
+      else f.tut('stehen', undefined, 0.35);
+      if (a.tun === 'nach' && a.t > aus + 0.35) { a.tun = 'zurueck'; a.t = 0; a.s = a.laenge; a.ox = a.x - a.sx; a.oz = a.z - a.sz; a.tempo = natur; }
+    });
+    l.rest = rest;
+    return true;
+  }
+
+  /** Ort auf dem Weg; um Baumstämme macht er einen kleinen, weichen Bogen */
+  private punkt(a: Arbeiter, dt = 9): [number, number] {
+    let s = a.s, x = a.weg[0][0], z = a.weg[0][1], rx = 0, rz = 1;
+    for (let i = 1; i < a.weg.length; i++) {
+      const [ax, az] = a.weg[i - 1], [bx, bz] = a.weg[i], l = Math.hypot(bx - ax, bz - az);
+      if (l < 1e-6) continue;
+      const u = Math.min(1, s / l);
+      rx = (bx - ax) / l; rz = (bz - az) / l;
+      x = ax + (bx - ax) * u; z = az + (bz - az) * u;
+      if (s <= l) break;
+      s -= l;
+    }
+    const g = this.g, kx = Math.floor(x), kz = Math.floor(z), R = 0.26;
+    let quer = 0;
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+      if (!g.inMap(kx + i, kz + j)) continue;
+      for (const t of this.umgebung.staemme(g.idx(kx + i, kz + j))) {
+        const dx = x - t.x, dz = z - t.z, laengs = dx * rx + dz * rz, seite = dx * rz - dz * rx; // seite > 0: rechts vorbei
+        if (Math.abs(seite) >= R || Math.abs(laengs) >= R * 2) continue;
+        const c = Math.cos((laengs / (R * 4)) * Math.PI), v = (seite < 0 ? -1 : 1) * (R - Math.abs(seite)) * c * c;
+        if (Math.abs(v) > Math.abs(quer)) quer = v;
+      }
+    }
+    // am Standplatz und an der Tür nicht ausweichen, sonst ruckt es beim Ankommen
+    quer *= Math.min(1, Math.max(0, Math.min(a.s, a.laenge - a.s)) / 0.2);
+    // nur so schnell zur Seite, wie er auch geht
+    const vx = rz * quer - a.ox, vz = -rx * quer - a.oz, n = Math.min(1, (dt * a.tempo) / Math.max(1e-6, Math.hypot(vx, vz)));
+    a.ox += vx * n; a.oz += vz * n;
+    return [x + a.ox, z + a.oz];
+  }
+}
+
+// ---------- Weidetiere ----------
+
+interface Tier {
+  x: number; z: number; dir: number;
+  tun: 'grasen' | 'stehen' | 'gehen' | 'hinlegen' | 'ruhen' | 'aufstehen';
+  t: number; dauer: number; zx: number; zz: number; v: number; samen: number;
+}
+interface Herde { fassung: number; felder: Set<number>; liste: number[]; tiere: Tier[]; bild: number }
+
+/** Schafe und Schweine: grasen auf den Weiden rings um ihren Hof, laufen ein Stück weiter, legen sich hin */
+export class WeideLeben {
+  private herden = new Map<number, Herde>();
+  private bild = 0;
+  umgebung: Umgebung = LEER;
+  constructor(private g: Game, private e: FigurenEbene, private zahl = 6) {}
+  setGame(g: Game) { this.g = g; this.herden.clear(); }
+  beginn() { this.bild++; }
+  ende() { if (this.bild % 120 === 0) for (const [id, h] of this.herden) if (h.bild < this.bild - 60) this.herden.delete(id); }
+  /** alle Tiere eines Hofs (für Tests) */
+  tiere(id: number): readonly Tier[] { return this.herden.get(id)?.tiere ?? []; }
+
+  /** Weidefelder, die vom Hof aus zusammenhängen (nicht jenseits eines Hauses oder Wegs, nah am Hof) */
+  private weiden(b: Building): Set<number> {
+    const g = this.g, n = BUILDINGS[b.type].size, cx = b.x + n / 2, cz = b.y + n / 2;
+    const erlaubt = new Set(g.workTiles(b.type, b.x, b.y).filter((k) => g.resOk('weide', k) && g.tiles[k] === T.Gras && Math.hypot((k % g.size) + 0.5 - cx, ((k / g.size) | 0) + 0.5 - cz) < n / 2 + 2.6));
+    const offen = g.ring(b).filter(([x, y]) => g.inMap(x, y)).map(([x, y]) => g.idx(x, y)).filter((k) => erlaubt.has(k)), aus = new Set(offen);
+    while (offen.length) {
+      const k = offen.pop()!;
+      for (const q of [k - 1, k + 1, k - g.size, k + g.size]) if (erlaubt.has(q) && !aus.has(q)) { aus.add(q); offen.push(q); }
+    }
+    return aus;
+  }
+
+  /** Platz für ein Tier: mit Körperlänge Abstand zu Gebäuden, Wegen, Wasser und Baumstämmen */
+  private frei(h: Herde, x: number, z: number, r = 0.24): boolean {
+    const g = this.g;
+    for (const [i, j] of ECKEN) { const kx = Math.floor(x + i * r), kz = Math.floor(z + j * r); if (!g.inMap(kx, kz) || !h.felder.has(g.idx(kx, kz))) return false; }
+    const kx = Math.floor(x), kz = Math.floor(z);
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (g.inMap(kx + i, kz + j)) for (const s of this.umgebung.staemme(g.idx(kx + i, kz + j))) if (Math.hypot(s.x - x, s.z - z) < 0.32) return false;
+    return true;
+  }
+  private abstand(h: Herde, t: Tier | null, x: number, z: number): number { let d = 9; for (const o of h.tiere) if (o !== t) d = Math.min(d, Math.hypot(o.x - x, o.z - z), o.tun === 'gehen' ? Math.hypot(o.zx - x, o.zz - z) : 9); return d; }
+
+  private wuerfel = 1;
+  private rnd() { this.wuerfel = (this.wuerfel + 1) % 1e6; return zufall(this.wuerfel); }
+
+  private ort(h: Herde): [number, number] | null {
+    const N = this.g.size;
+    for (let v = 0; v < 40 && h.liste.length; v++) {
+      const k = h.liste[Math.floor(this.rnd() * h.liste.length)], x = (k % N) + this.rnd(), z = ((k / N) | 0) + this.rnd();
+      if (this.frei(h, x, z) && this.abstand(h, null, x, z) > 0.55) return [x, z];
+    }
+    return null;
+  }
+
+  private neueHerde(b: Building): Herde {
+    const h: Herde = { fassung: -1, felder: new Set(), liste: [], tiere: [], bild: 0 };
+    this.herden.set(b.id, h);
+    this.wuerfel = (b.id * 131) % 1e6;
+    this.auffrischen(b, h);
+    for (let i = 0; i < this.zahl && h.liste.length * 2.2 > i; i++) {
+      const o = this.ort(h);
+      if (!o) break;
+      const r = this.rnd(), t: Tier = { x: o[0], z: o[1], dir: this.rnd() * 6.283, tun: r < 0.6 ? 'grasen' : r < 0.8 ? 'ruhen' : 'stehen', t: this.rnd() * 6, dauer: 8 + this.rnd() * 14, zx: 0, zz: 0, v: 0, samen: b.id * 16 + i };
+      h.tiere.push(t);
+    }
+    return h;
+  }
+  /** Es wurde gebaut oder abgerissen: Weide neu bestimmen; wer im Neubau stünde, zieht um */
+  private auffrischen(b: Building, h: Herde) {
+    h.fassung = this.g.buildVersion;
+    h.felder = this.weiden(b); h.liste = [...h.felder];
+    h.tiere = h.tiere.filter((t) => {
+      const k = this.g.idx(Math.floor(t.x), Math.floor(t.z));
+      if (h.felder.has(k)) { if (t.tun === 'gehen') { t.tun = 'stehen'; t.t = 0; } return true; }
+      const o = this.ort(h); if (!o) return false;
+      [t.x, t.z] = o; t.tun = 'grasen'; t.t = 0; return true;
+    });
+  }
+
+  zeige(b: Building, art: string): boolean {
+    const E = this.e, A = E.art(art);
+    if (!A) return false;
+    let h = this.herden.get(b.id);
+    if (!h) h = this.neueHerde(b);
+    if (h.fassung !== this.g.buildVersion) this.auffrischen(b, h);
+    h.bild = this.bild;
+    // Tiere leben immer im echten Takt: im Zeitraffer rennen sie nicht
+    const dt = E.ruhig, gehen = A.finde('gehen')!, natur = gehen.weg / gehen.dauer;
+    for (const t of h.tiere) {
+      const f = E.figur(art, t.samen * 4 + (art === 'schaf' ? 0 : 1))!;
+      f.variante(zufall(t.samen + 0.5));
+      f.groesse = 0.92 + zufall(t.samen + 7.7) * 0.14;
+      this.schritt(h, t, f, dt, natur);
+      f.ort(t.x, t.z, t.dir);
+      switch (t.tun) {
+        case 'gehen': f.geht('gehen', ''); break;
+        case 'hinlegen': case 'aufstehen': f.tut(t.tun, t.t, 0.3); break;
+        default: f.tut(t.tun, undefined, 0.4);
+      }
+    }
+    return true;
+  }
+
+  private schritt(h: Herde, t: Tier, f: Figur, dt: number, natur: number) {
+    if (dt <= 0) return;
+    t.t += dt;
+    const A = f.art;
+    if (t.tun === 'gehen') {
+      const d = Math.hypot(t.zx - t.x, t.zz - t.z), w = winkel(t.dir, Math.atan2(t.zx - t.x, t.zz - t.z));
+      // Tiere drehen sich im Gehen (Bogen), nie auf der Stelle
+      t.dir += Math.max(-1.5 * dt, Math.min(1.5 * dt, w));
+      const soll = natur * (Math.abs(w) > 0.9 ? 0.55 : 1) * Math.min(1, d / 0.12 + 0.35) * f.groesse;
+      t.v += (soll - t.v) * Math.min(1, dt * 4);
+      const nx = t.x + Math.sin(t.dir) * t.v * dt, nz = t.z + Math.cos(t.dir) * t.v * dt;
+      const vx = nx + Math.sin(t.dir) * 0.2, vz = nz + Math.cos(t.dir) * 0.2;
+      let voll = false;
+      for (const o of h.tiere) if (o !== t && Math.hypot(o.x - vx, o.z - vz) < 0.36 && Math.hypot(o.x - vx, o.z - vz) < Math.hypot(o.x - t.x, o.z - t.z)) voll = true;
+      if (d < 0.07 || t.t > t.dauer || voll || !this.frei(h, nx, nz, 0.16)) this.ruhe(t, voll); else { t.x = nx; t.z = nz; }
+      return;
+    }
+    if (t.tun === 'hinlegen') { if (t.t >= (A.bew.get('hinlegen')?.dauer ?? 0)) this.setze(t, 'ruhen', 14 + this.rnd() * 26); return; }
+    if (t.tun === 'aufstehen') { if (t.t >= (A.bew.get('aufstehen')?.dauer ?? 0)) this.setze(t, 'stehen', 1 + this.rnd() * 3); return; }
+    if (t.t < t.dauer) return;
+    if (t.tun === 'grasen' && f.bew?.name === 'grasen') { const ph = f.zeit / f.bew.dauer; if (ph > 0.12 && ph < 0.93) return; } // erst den Kopf heben
+    if (t.tun === 'ruhen') { this.setze(t, A.bew.has('aufstehen') ? 'aufstehen' : 'stehen', 2); return; }
+    const r = this.rnd();
+    if (r < 0.1 && A.bew.has('hinlegen')) { this.setze(t, 'hinlegen', 9); return; }
+    if (r < 0.62) {
+      // ein Stück weiter ziehen
+      for (let v = 0; v < 12; v++) {
+        const w = t.dir + (this.rnd() - 0.5) * (v < 6 ? 2.4 : 6.2), l = 0.35 + this.rnd() * 1.1, x = t.x + Math.sin(w) * l, z = t.z + Math.cos(w) * l;
+        if (!this.frei(h, x, z) || this.abstand(h, t, x, z) < 0.5) continue;
+        let ok = true;
+        for (let u = 0.2; u < l && ok; u += 0.15) ok = this.frei(h, t.x + Math.sin(w) * u, t.z + Math.cos(w) * u, 0.2);
+        if (!ok) continue;
+        t.zx = x; t.zz = z; t.v = 0; this.setze(t, 'gehen', 14); return;
+      }
+    }
+    this.ruhe(t, r > 0.85);
+  }
+  private ruhe(t: Tier, stehen: boolean) { if (stehen) this.setze(t, 'stehen', 2 + this.rnd() * 5); else this.setze(t, 'grasen', 6 + this.rnd() * 16); }
+  private setze(t: Tier, tun: Tier['tun'], dauer: number) { t.tun = tun; t.t = 0; t.dauer = dauer; }
+}
+const ECKEN = [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]] as const;
