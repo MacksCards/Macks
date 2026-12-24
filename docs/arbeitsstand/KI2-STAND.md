@@ -1,4 +1,39 @@
-# Arbeitsstand KI2 (Computergegner) – Stand KI4
+# Arbeitsstand KI2 (Computergegner) – Stand L4
+
+## L4 – Farmen mit bezahlten, reifenden Feldern
+
+### Ursachen (je Gegner nachverfolgt)
+Felder und Weiden nutzten vorher dasselbe Gras doppelt; jetzt gehört jedes Feld einem Betrieb, Land ist also wirklich knapper. Die
+Städte wuchsen gleich schnell, aber die ersten Bürger kamen später (Alkohol fehlte), obwohl Geld und über 1 000 freie Grasfelder da waren:
+- **Marktplatz hinter Marktplatz:** Das Wegenetz (`kernOf`) zählte nur Wege, die selbst am Kontor hängen. Beginnt ein Weg erst an einem
+  angeschlossenen Marktplatz, galt der nächste als nicht angeschlossen (in einer Stadt 6 von 12) – dort suchte die KI nie einen Farmplatz.
+- **Feste Reserve von zwei Feldern:** Plätze mit 9 von 10 Feldern oder 5 von 5 wurden abgelehnt.
+- **Farmen mitten in der größten Wiese:** Sie zerschnitten das Land für die nächste Farm.
+
+### Änderungen (`src/ai.ts`, `src/felder.ts`)
+- `kernOf` geht über angeschlossene Marktplätze weiter; die Reserve ist weg (es gilt nur `mindestErgiebig`, drei Viertel der Leistung).
+- `resourceNear`: Plätze, deren Land gerade reicht, sind am besten; eigenes Weideland zählt für Felder halb. 24 statt 12 Plätze genau geprüft.
+- `feldWahl` (auch beim Spieler): Felder meiden Weideland stärker.
+- `assess`: Stehen so viele Pionierhäuser zugleich bereit, dass die Stadt über 160 % der Einwohnergrenze käme, sperrt die KI kurz das
+  Baumaterial (sonst 276 statt 150 Einwohner neben einem untätigen Spieler). Bei einem Spieler, der selbst wächst, greift das nie
+  (gemessen: gleiche Ergebnisse mit und ohne).
+- **Verworfen:** Häuser halten offenes Ackerland frei und Wald zählt bei neuen Marktplätzen halb – zusammen kein Nutzen (Kaufleute nach 120 min
+  64 statt 85 % in denselben 11 Welten). Grenze bei 140 % oder ohne Blick auf das Material: Städte blieben bei 120–130 Einwohnern stehen.
+
+### Messung (16 Welten × 3 = 48 Gegner, „normal“, Frieden; „vor L4“ = Spiel vor den Feldern, „L4 alt“ = Felder ohne diese Änderungen)
+| | vor L4 | L4 alt | jetzt |
+|---|---|---|---|
+| Einwohner nach 60 min | 448 | 431 | 481 |
+| Bürger nach 90 min | 92 % | 81 % | 100 % |
+| Kaufleute nach 120 min | 52 % | 46 % | 83 % |
+| Kaufleute nach 180 min | – | – | 94 % |
+| Einwohner nach 180 min | – | – | 1 091 |
+| festgefahren | 0 (120 min) | 0 (120 min) | 1 (180 min) |
+
+Hunger nach 180 min Ø 2,5 % der Häuser (2 Städte einmal über 20 %). Krieg, 120 min: Bürger 100 %, Kaufleute 65 %, Wellen in 15 von 16
+Welten. „leicht“ (8 Welten, 120 min): 599 Einwohner, keine Kaufleute (Grenze der Stufe). Spieler passiv (8 Welten): Ø 154 Einwohner,
+höchstens 237. Rechenzeit allein, 4 Welten: 120 min Ø 0,14 ms, höchstens 11,5 ms; 180 min Ø 0,19 ms, höchstens 11,8 ms.
+`scripts/ki-sim.ts --ab N` überspringt die ersten N Welten: So lässt sich eine große Messung auf mehrere Läufe aufteilen.
 
 ## KI4 – Gegner wachsen bis zu den Kaufleuten (große Inselwelt)
 

@@ -11,7 +11,7 @@ import { SYSTEMS } from './systems';
 import { Island, LEGACY_SIZE, PFLANZEN, T, WORLD_SIZE, WORLD_SIZES, generateWorld, generateWorldV1, landAbstand, rng } from './world';
 import { SCHWIERIGKEIT, stufe } from './schwierigkeit';
 import { book } from './stats';
-import { FELD_PREIS, FELD_REIFE, feldBedarf, feldFrei, feldPlatz, feldWahl, felderUmstellen, hatFelder, pflegeWald } from './felder'; // (L4)
+import { FELD_PREIS, FELD_REIFE, WEIDE_NACH, feldBedarf, feldFrei, feldPlatz, feldWahl, felderUmstellen, hatFelder, pflegeWald } from './felder'; // (L4)
 import type { Pflanze } from './world';
 import { KEIN_FESTES_LAND, landVorbereiten, trockeneFlaeche } from './landhoehe'; // (KL)
 
@@ -345,7 +345,7 @@ const SHIP_SIGHT = 9;
 /** so viele Seewege merkt sich das Spiel höchstens (siehe seaWay) */
 const SEA_WAYS = 200;
 /** Nachwachsen je Sekunde (voller Bestand = 1): Baum ~5 min, Fischgrund ~2,5 min, Wild ~6,5 min, Weide ~1,5 min */
-const REGEN: Record<Res, number> = { baum: 1 / 300, fisch: 1 / 150, wild: 1 / 400, weide: 1 / 90, feld: 1 / FELD_REIFE };
+const REGEN: Record<Res, number> = { baum: 1 / 300, fisch: 1 / 150, wild: 1 / 400, weide: 1 / WEIDE_NACH, feld: 1 / FELD_REIFE };
 const CART_SPEED = 1.8; // Felder pro Spielsekunde
 /** so weit reicht das sichtbare Karrenmodell höchstens von seiner Mitte (Felder): Zieher vorne 0,38, Karrenende
  *  hinten 0,36, Räder seitlich 0,17 – in jeder Drehung (src/render/carts.ts, Maßstab 1,4) */
@@ -1292,7 +1292,7 @@ export class Game {
 
   /** (KI3) Felder eines stehenden Betriebs, einmal je Gebäude gerechnet (Art und Ort eines Gebäudes ändern sich nie) */
   private felder = new WeakMap<Building, number[]>();
-  private felderVon(b: Building): number[] {
+  felderVon(b: Building): number[] {
     let l = this.felder.get(b);
     if (!l) this.felder.set(b, (l = this.workTiles(b.type, b.x, b.y)));
     return l;
@@ -1308,6 +1308,9 @@ export class Game {
 
   /** Grasen hier Tiere eines Betriebs? (Bestand der Weide: this.weide[k]) */
   weideGenutzt(k: number): boolean { return !!this.share.weide?.[k] && this.resOk('weide', k); }
+
+  /** Wie viele Betriebe teilen sich dieses Weideland? */
+  weideTeiler(k: number): number { return Math.max(1, this.share.weide?.[k] ?? 0); }
 
   /** Feld auf die Karte setzen (ohne Bezahlung und Neuberechnung) */
   private feldAn(b: Building, k: number, reife = 0) {

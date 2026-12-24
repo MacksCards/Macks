@@ -291,7 +291,7 @@ Stand 31.10.2026 (nach dem 1:1-Abgleich, Details und Status je Punkt: `docs/ABGL
 |---|---|---|---|
 | Rinderfarm → Fleischerei | **Schweinezucht → Fleischerei** | Regel 3 | Wunsch |
 | Steinbruch + Steinmetz → Ziegel | **Steinbruch → Steine** (ohne Steinmetz); Steine ersetzen Ziegel überall (Pflasterwege, Mauern, Kirche …) | Regel 11 | Wunsch |
-| Forsthaus pflanzt Bäume | Der Holzfäller fällt reife Bäume und pflanzt auf freiem Gras im Umkreis Setzlinge, bis der Wald für volle Arbeit reicht (abschaltbar) (L4) | ein Haus pflanzt und fällt, wie im Vorbild | wie im Vorbild |
+| Forsthaus pflanzt Bäume | Der Holzfäller fällt reife Bäume und pflanzt auf freiem Gras im Umkreis Setzlinge, bis der Wald für volle Arbeit reicht (abschaltbar), nicht auf Feldern und Weiden (L4) | ein Haus pflanzt und fällt, wie im Vorbild | wie im Vorbild |
 | Webstube + Weberei (zwei Gebäude) | eine Weberei für Schafwolle und Baumwolle | vereinfacht | Vereinfachung |
 | – | **Brauerei**: Getreide → Alkohol | zusätzliche Alkohol-Quelle für Inseln ohne Wein oder Zuckerrohr | Vereinfachung |
 | Bäckerei 2 Mehl → 1 Nahrung, Fleischerei 2 Rinder → 1 Nahrung | 1 → 2 (Spiel läuft schneller, kleinere Mengen) | Spielzeit auf dem Handy | Vereinfachung |

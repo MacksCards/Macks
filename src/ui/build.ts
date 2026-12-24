@@ -8,7 +8,7 @@ import './build.css';
 import { BUILDINGS, BuildingId, CATEGORIES, Category, Cost, TIERS } from '../data';
 import { Building, HUMAN, UNDO_SECONDS, turnOf, turnable } from '../game';
 import { T } from '../world';
-import { FELD_PREIS, feldBedarf, hatFelder } from '../felder';
+import { FELD_PREIS, feldBedarf, hatFelder, weideVerlust } from '../felder';
 import { clampSpan, everBuilt, fieldPlan, markBuilt } from '../bedienung';
 import { sound } from '../audio';
 import { placeClear } from '../render/trees';
@@ -321,6 +321,8 @@ export class BuildTool {
           felder = n ? ` <span class="cost">+ ${n} ${n === 1 ? 'Feld' : 'Felder'} · ${n * FELD_PREIS} Taler</span>` : '';
           if (n < platz) msg = `⚠️ Das Geld reicht nur für ${n} von ${need} Feldern. ` + msg;
           else if (platz < need && eff >= 0.2) msg = `Hier ist nur Platz für ${platz} von ${need} Feldern. ` + msg;
+          const w = weideVerlust(g, this.plan(m.type, m.gx, m.gy).slice(0, n));
+          if (w) msg = `⚠️ Die Felder nehmen Weide weg: ${BUILDINGS[w.b.type].name} nur noch ${Math.round(w.nach * 100)} % statt ${Math.round(w.vor * 100)} %. ` + msg;
         }
         const pct = Math.round(eff * 100);
         const col = eff < 0.4 ? '#e2553f' : eff < 0.75 ? '#e8b93a' : '#7cc95a';

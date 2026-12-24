@@ -66,7 +66,7 @@ export function feldWahl(g: Game, type: BuildingId, x: number, y: number, owner:
   for (const k of g.workTiles(type, x, y)) {
     if (!feldFrei(g, k, owner, isl)) continue;
     const dx = (k % N) + 0.5 - cx, dy = ((k / N) | 0) + 0.5 - cy, r = Math.hypot(dx, dy);
-    cand.push({ k, c: ((dx * ux + dy * uy) / r) * 1.2 + r * 0.35 + (g.weideGenutzt(k) ? 1.5 : 0) + (g.own[k] === owner ? 0 : 0.8) });
+    cand.push({ k, c: ((dx * ux + dy * uy) / r) * 1.2 + r * 0.35 + (g.weideGenutzt(k) ? 3 : 0) + (g.own[k] === owner ? 0 : 0.8) });
   }
   const mine = new Set(have), out: number[] = [];
   while (out.length < max && cand.length) {
@@ -82,6 +82,26 @@ export function feldWahl(g: Game, type: BuildingId, x: number, y: number, owner:
     mine.add(k); out.push(k);
   }
   return out;
+}
+
+/** So viele Sekunden braucht abgegrastes Gras, bis es nachgewachsen ist (Gegenstück: REGEN.weide in game.ts) */
+export const WEIDE_NACH = 90;
+
+/** Nehmen diese neuen Felder eigenen Schafen oder Schweinen die Weide weg? Der am stärksten betroffene Betrieb mit seiner
+ *  Ergiebigkeit vorher und nachher (ab 3 Prozentpunkten Verlust), für den Hinweis beim Bauen; null = kaum oder keiner */
+export function weideVerlust(g: Game, ks: readonly number[], owner = 0): { b: Building; vor: number; nach: number } | null {
+  const neu = new Set(ks.filter((k) => g.weideGenutzt(k)));
+  if (!neu.size) return null;
+  let best: { b: Building; vor: number; nach: number } | null = null;
+  for (const b of g.buildings) {
+    const d = BUILDINGS[b.type];
+    if (b.owner !== owner || d.harvest?.res !== 'weide' || !d.prod) continue;
+    let alle = 0, weg = 0;
+    for (const k of g.felderVon(b)) if (g.weideGenutzt(k)) { const v = 1 / g.weideTeiler(k); alle += v; if (neu.has(k)) weg += v; }
+    const need = (d.harvest.per / d.prod.time) * WEIDE_NACH, vor = Math.min(1, alle / need), nach = Math.min(1, (alle - weg) / need);
+    if (vor - nach >= 0.03 && (!best || vor - nach > best.vor - best.nach)) best = { b, vor, nach };
+  }
+  return best;
 }
 
 /** Setzling des Holzfällers: der beste freie Platz im Umkreis (am Waldrand, nah), -1 = keiner. Nicht auf Feldern und

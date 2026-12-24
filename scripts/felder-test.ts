@@ -10,7 +10,7 @@ g0.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
 import { gunzipSync } from 'zlib';
 import ALT from './daten/stand-vor-feldern.json';
 import { BUILDINGS, BuildingId, GOODS } from '../src/data';
-import { FELD_PREIS, feldBedarf, hatFelder } from '../src/felder';
+import { FELD_PREIS, feldBedarf, hatFelder, weideVerlust } from '../src/felder';
 import { Building, Game, HUMAN, SaveData } from '../src/game';
 import { PFLANZEN, T } from '../src/world';
 
@@ -238,6 +238,21 @@ console.log('--- Regel 5: Weiden');
   check('Weide ist als solche erkennbar', w.length > 20, `${w.length} Felder`);
   run(g, 120, () => { s.connected = true; s.stock = 0; });
   check('Weide wird abgegrast', w.some((o) => g.weide[o] < 0.9), `Bestand ab ${Math.min(...w.map((o) => g.weide[o])).toFixed(2)}`);
+}
+
+console.log('--- Felder und Weide: Hinweis beim Bauen');
+{
+  const { g, k } = setup();
+  const s = put(g, 'schaffarm', k), eff = (g.recompute(), s.eff);
+  const weide = g.workTiles(s.type, s.x, s.y).filter((o) => g.weideGenutzt(o));
+  const viele = weideVerlust(g, weide.slice(0, 20)), fern = weideVerlust(g, [g.idx(k.x, k.y)]);
+  check('Felder auf der ganzen Weide: Warnung mit der Schaffarm', viele?.b === s && viele.nach < viele.vor - 0.1, viele ? `${Math.round(viele.vor * 100)} % -> ${Math.round(viele.nach * 100)} %` : 'keine');
+  check('Vorher-Wert stimmt mit der Ergiebigkeit im Infofenster überein', !!viele && Math.abs(viele.vor - eff) < 0.03, `${eff.toFixed(2)}`);
+  check('Felder abseits der Weide: kein Hinweis', fern === null);
+  // Gegenprobe: dieselben Felder wirklich belegen – die Schaffarm hat danach genau den angekündigten Wert
+  for (const o of weide.slice(0, 20)) g.roads[o] = 1;
+  g.recompute();
+  check('Die Ankündigung trifft zu', !!viele && Math.abs(s.eff - viele.nach) < 0.03, `angekündigt ${viele?.nach.toFixed(2)}, wirklich ${s.eff.toFixed(2)}`);
 }
 
 console.log('--- Regel 6: Holzfäller pflanzt');

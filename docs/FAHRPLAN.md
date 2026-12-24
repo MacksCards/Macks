@@ -20,7 +20,7 @@ Akt 2 und 3 werden **erst nach Akt 1** gebaut. Vorher gibt es dafür ein eigenes
 | Feuer, Pest, Diebe, Dürre, Schatzfund (Feuerwehr, Arzt, Galgen) | ✅ drin |
 | Mauern, Türme, Burgen, vier Soldatenarten, Schiffe mit Kanonen, Belagerung, Eroberung, Piraten, Diplomatie | ✅ drin, Feinheiten offen (Piratennest, Bestechen, Tribut: M2) |
 | Händlerschiff, Aufträge, Handelsrouten | ✅ drin |
-| Sichtbare Felder und Weiden, nachgepflanzter Wald (L4) | ✅ fertig; Arbeiter auf den Feldern kommen mit den Figuren (G3b) |
+| Sichtbare Felder und Weiden, nachgepflanzter Wald (L4) | ✅ fertig, auch für die Computergegner (gleiche Preise und Regeln); Arbeiter auf den Feldern kommen mit den Figuren (G3b) |
 | Ureinwohner mit Dörfern und Tauschhandel (S4) | ❌ fehlt |
 | Punkte, Spielziele, Rangliste, richtiges Ende (S5) | ❌ fehlt |
 | Szenarien (F2) | ❌ fehlt |
@@ -35,7 +35,7 @@ Akt 2 und 3 werden **erst nach Akt 1** gebaut. Vorher gibt es dafür ein eigenes
 ### Reihenfolge
 1. ✅ Große Inseln (Version 11), Gegner (Version 12).
 2. Figuren-Probe ist gezeigt; nach Freigabe alle Figuren, Soldaten und Tiere, dann die 16 fehlenden Gebäude.
-3. Felder und Weiden (L4), Leben in der Stadt (G3b).
+3. ✅ Felder und Weiden (L4); offen: Leben in der Stadt (G3b).
 4. Ureinwohner (S4), Kampf-Feinheiten (M2).
 5. Prestigebauten, Plätze, Flüsse und Brücken (L3/L5).
 6. Punkte, Ziele und Ende (S5), Szenarien (F2), Klänge (A1), Landschaft (G4), Feinschliff.
