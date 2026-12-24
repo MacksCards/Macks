@@ -1,0 +1,81 @@
+{
+ "id": "schaf",
+ "datei": "schaf.glb",
+ "fern": "schaf-fern.glb",
+ "hoehe": 0.426,
+ "besitzerfarbe": false,
+ "bewegungen": [
+  {
+   "name": "stehen",
+   "dauer": 8.0,
+   "weg": 0.0,
+   "schleife": true
+  },
+  {
+   "name": "gehen",
+   "dauer": 1.0667,
+   "weg": 0.42,
+   "schleife": true
+  },
+  {
+   "name": "grasen",
+   "dauer": 11.0,
+   "weg": 0.0,
+   "schleife": true,
+   "unten_von": 0.1636,
+   "unten_bis": 0.8182
+  },
+  {
+   "name": "hinlegen",
+   "dauer": 3.4,
+   "weg": 0.0,
+   "schleife": false
+  },
+  {
+   "name": "ruhen",
+   "dauer": 8.0,
+   "weg": 0.0,
+   "schleife": true
+  },
+  {
+   "name": "aufstehen",
+   "dauer": 3.8,
+   "weg": 0.0,
+   "schleife": false
+  }
+ ],
+ "grenze_dreiecke": 4000,
+ "massstab": 0.55,
+ "varianten": [
+  {
+   "name": "hell",
+   "vlies": "#ffffff",
+   "haut": "#f6ecdd",
+   "haeufig": 0.55
+  },
+  {
+   "name": "creme",
+   "vlies": "#fff5e4",
+   "haut": "#f3e2cb",
+   "haeufig": 0.18
+  },
+  {
+   "name": "dunkelkopf",
+   "vlies": "#f7f3ea",
+   "haut": "#51453d",
+   "haeufig": 0.17
+  },
+  {
+   "name": "grau",
+   "vlies": "#8f9094",
+   "haut": "#6a6766",
+   "haeufig": 0.07
+  },
+  {
+   "name": "braun",
+   "vlies": "#a98c6e",
+   "haut": "#7a6350",
+   "haeufig": 0.03
+  }
+ ]
+}
