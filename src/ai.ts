@@ -254,7 +254,7 @@ export interface Brain extends AIState {
   /** Denkzeit schon versetzt (damit nicht alle Gegner im selben Rechenschritt denken) */
   off?: boolean;
   /** Gebäudeart (oder 'raster' / 'abriss') → Spielzeit, ab der nach einem vergeblichen Versuch (oder einem Abriss) wieder gesucht wird */
-  wait?: Partial<Record<BuildingId | 'raster' | 'abriss' | 'handel' | 'route' | 'lager' | 'essen' | 'steuer' | 'gruende' | 'stau' | 'ruhe' | 'platz' | 'frei_markt' | 'frei_werft' | 'schulden' | `gruende${number}` | `voll:${number}:${BuildingId}`, number>>;
+  wait?: Partial<Record<BuildingId | 'raster' | 'abriss' | 'handel' | 'route' | 'lager' | 'essen' | 'steuer' | 'gruende' | 'stau' | 'ruhe' | 'platz' | 'frei_markt' | 'frei_werft' | 'schulden' | `gruende${number}`, number>>;
   /** Überfahrt zur gewählten Insel in Etappen: nächste Etappenziele, zuletzt der Ankerplatz am Kontor */
   route?: [number, number][];
   /** Insel gewählt, Fahrt wird im nächsten Denkschritt geplant (verteilt die Rechenarbeit) */
@@ -1394,19 +1394,6 @@ export function schuldenAbbau(g: Game, p: Player, c: Pick<City, 'mine' | 'houses
   return true;
 }
 
-/** So lange (s) baut die KI in einer Kolonie dieselbe Betriebsart nicht neu, nachdem sie dort eine wegen vollem Lager abgerissen hat */
-const VOLL_PAUSE = 45 * 60;
-const vollKey = (island: number, type: BuildingId): `voll:${number}:${BuildingId}` => `voll:${island}:${type}`;
-
-/** Ist diese Betriebsart in der Kolonie gerade gesperrt? Nicht in der Heimat, und nicht, wenn die Ware daheim knapp ist (unter
- *  einem Viertel des Lagers) – sonst hungerte die Stadt, obwohl die Kolonie mehr liefern könnte */
-function vollGesperrt(g: Game, p: Player, island: number, type: BuildingId): boolean {
-  const b = p.brain as Brain, bis = b.wait?.[vollKey(island, type)];
-  if (bis === undefined || g.time >= bis || island === b.island || b.island === undefined) return false;
-  const heim = g.lagerOf(p.id, b.island);
-  return !!heim && heim[BUILDINGS[type].prod!.output] >= g.capOf(p.id, b.island) * 0.25;
-}
-
 /** (KI4) Dauerhaft nutzlose Betriebe abreißen (höchstens einen je Minute), damit ihr Platz und ihr Unterhalt frei werden: Er hat
  *  12 Minuten nicht gearbeitet, und das ändert sich nicht von selbst – seine Ware liegt randvoll im Lager und ein anderer
  *  Betrieb liefert sie auch, sein Boden ist erschöpft, oder eine gleiche Werkstatt steht daneben und der Rohstoff reicht
@@ -1430,9 +1417,6 @@ export function nutzlos(g: Game, p: Player, c: { island: number; prod: Building[
     if (!weg) continue;
     (b.wait ??= {}).abriss = g.time + 60;
     b.wait[o.type] = g.time + 180;
-    // In einer Kolonie reicht der andere Betrieb: Vorher leerte das Schiff das Lager, und kurz darauf stand derselbe
-    // Betrieb wieder am selben Platz (Jagdhütten dreimal in einer Stunde abgerissen und neu gebaut)
-    if (o.status === 'lagerVoll' && c.island !== b.island) b.wait[vollKey(c.island, o.type)] = g.time + VOLL_PAUSE;
     g.removeBuilding(o);
     return true;
   }
@@ -1755,7 +1739,6 @@ function ready(g: Game, p: Player, c: City, type: BuildingId): [GoodId, number][
   const d = BUILDINGS[type];
   const wait = (p.brain as Brain).wait?.[type];
   if (wait !== undefined && g.time < wait) return null;
-  if (d.prod && vollGesperrt(g, p, c.island, type)) return null;
   if (!allowed(g, p, type)) return null;
   const grow = c.mode === 'wachsen';
   if (grow && (c.plus < 0 || p.money - (d.cost.taler ?? 0) < reserve(p) * 0.5)) return null;

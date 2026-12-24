@@ -14,7 +14,7 @@ Akt 2 und 3 werden **erst nach Akt 1** gebaut. Vorher gibt es dafür ein eigenes
 | Start mit Schiff, zufällige Inselwelt, Nebel, Erkunden | ✅ drin |
 | Fünf Inselgrößen, Inselkarte beim Anfahren, Schilder für Erz und Gold | ✅ drin (Version 11) |
 | Kontor, Einflussgebiet, Marktplätze, Wege, Marktkarren | ✅ drin |
-| Bis zu vier Mitspieler (du und bis zu drei Computergegner) | ✅ drin, 🔧 Wachstum der Gegner bis zu den Kaufleuten in Arbeit |
+| Bis zu vier Mitspieler (du und bis zu drei Computergegner) | ✅ drin; Gegner wachsen bis zu den Kaufleuten (Version 12) |
 | Alle Waren und Ketten (Nahrung, Stoffe, Alkohol, Tabak, Gewürze, Kakao, Kleidung, Schmuck, Holz, Stein, Erz, Eisen, Gold, Waffen) | ✅ drin |
 | Fünf Stufen mit Bedürfnissen und Freischaltungen, Steuern, Bilanz | ✅ drin |
 | Feuer, Pest, Diebe, Dürre, Schatzfund (Feuerwehr, Arzt, Galgen) | ✅ drin |
@@ -25,7 +25,7 @@ Akt 2 und 3 werden **erst nach Akt 1** gebaut. Vorher gibt es dafür ein eigenes
 | Punkte, Spielziele, Rangliste, richtiges Ende (S5) | ❌ fehlt |
 | Szenarien (F2) | ❌ fehlt |
 | Prestigebauten Palast, Kathedrale, Denkmal; Plätze; Anlegesteg; Flüsse und Brücken (L3, L5-Rest) | ❌ fehlt |
-| Figuren, Soldaten, Tiere als richtige Modelle mit Bewegung (G5d) | 🔧 Probe in Arbeit (Arbeiter, Soldat, Schaf) |
+| Figuren, Soldaten, Tiere als richtige Modelle mit Bewegung (G5d) | 🔧 Probe fertig (Arbeiter, Soldat, Schaf), wartet auf Freigabe |
 | 16 Gebäude ohne richtiges Modell, z. B. Marktplatz, Badehaus, Jagdhütte, Weberei (G5c) | ❌ fehlt, werden selbst modelliert |
 | Bewohner und Arbeiter in der Stadt (G3b) | ❌ fehlt |
 | Landschaft: Berge, Nord- und Südinseln, Bäume, Schiffe mit bewegten Segeln (G4) | teilweise |
@@ -33,8 +33,8 @@ Akt 2 und 3 werden **erst nach Akt 1** gebaut. Vorher gibt es dafür ein eigenes
 | Test auf dem iPhone des Nutzers | offen |
 
 ### Reihenfolge
-1. Gegner fertigstellen (große Inseln sind ausgeliefert).
-2. Figuren-Probe zeigen; nach Freigabe alle Figuren, Soldaten und Tiere, dann die 16 fehlenden Gebäude.
+1. ✅ Große Inseln (Version 11), Gegner (Version 12).
+2. Figuren-Probe ist gezeigt; nach Freigabe alle Figuren, Soldaten und Tiere, dann die 16 fehlenden Gebäude.
 3. Felder und Weiden (L4), Leben in der Stadt (G3b).
 4. Ureinwohner (S4), Kampf-Feinheiten (M2).
 5. Prestigebauten, Plätze, Flüsse und Brücken (L3/L5).
