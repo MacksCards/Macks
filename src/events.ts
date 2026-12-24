@@ -124,7 +124,7 @@ export const RATE: Record<'aus' | 'mild' | 'normal', number> = { aus: 0, mild: 0
 export const SPREAD: Record<'aus' | 'mild' | 'normal', number> = { aus: 0.15, mild: 0.15, normal: 1 };
 
 /** brennen nie ab (Lager der Insel) */
-const NO_FIRE = new Set<BuildingId>(['kontor', 'markt']);
+const NO_FIRE = new Set<BuildingId>(['kontor', 'markt', 'huette', 'haeuptling']);
 /** kein Schatz beim Bau von Wegen, Mauern, Toren und dem Kontor */
 const NO_TREASURE = new Set<BuildingId>(['kontor', 'palisade', 'steinmauer', 'holztor', 'steintor_klein', 'steintor']);
 

@@ -39,6 +39,8 @@ import { NativesWindow } from './ui/natives';
 // (L5) Inselkarte beim Anfahren und Antippen einer Insel
 import { Inselkarte } from './ui/inselkarte';
 import { inselAmPunkt } from './erkunden';
+import { amDorf, angriffsFolgen, dorfLand, dorfVon, verfeindet } from './natives'; // (S4)
+import { dockAt } from './trade';
 
 export { costText };
 export type { Mode };
@@ -267,7 +269,9 @@ export class UI {
       return;
     }
     const t = this.view.pick(x, y, true);
-    const b = t ? this.g.buildingAt(t[0], t[1]) : undefined;
+    let b = t ? this.g.buildingAt(t[0], t[1]) : undefined;
+    // (S4) Gebäude im Nebel verrät ein Tipp nicht
+    if (b && b.owner !== HUMAN && !g.seen[g.idx(b.x, b.y)]) b = undefined;
     // Soldaten ausgewählt: angreifen, Bäume fällen oder hinlaufen
     if (sel.length && t) {
       if (b && b.owner !== HUMAN) {
@@ -283,6 +287,8 @@ export class UI {
           if (n) { sound.play('marsch'); this.toast(`🪓 ${n === 1 ? 'Ein Soldat fällt' : `${n} Soldaten fällen`} Bäume – zum Hinlaufen auf freies Land tippen`, 'info'); }
           else this.toast('Dort kommen die Soldaten nicht an die Bäume', 'bad');
         };
+        // (S4) die Bäume im Dorf der Ureinwohner bleiben stehen
+        if (dorfLand(g, k)) { this.toast('🪶 Dieser Wald gehört dem Dorf der Ureinwohner', 'info'); return; }
         // im Frieden auf fremdem Gebiet nur nach Rückfrage
         const ow = g.own[k];
         if (ow >= 0 && ow !== HUMAN && !atWar(g, HUMAN, ow)) {
@@ -299,7 +305,9 @@ export class UI {
       }
     }
     // gewählte Schiffe + fremdes Gebäude → beschießen (alle mit Kanonen)
-    if (fleet.length && b && b.owner !== HUMAN && fleet.some((s) => (s.guns ?? 0) > 0)) { this.fleetAttack(fleet, b.owner, b.id, BUILDINGS[b.type].name); return; }
+    // ((S4) die Häuptlingshütte ist zuerst der Ort zum Tauschen: Ziel erst, wenn der Friede schon gebrochen ist)
+    const tausch = !!b && this.natives.isHut(b) && !dorfVon(g, b)?.hostile;
+    if (fleet.length && b && !tausch && b.owner !== HUMAN && fleet.some((s) => (s.guns ?? 0) > 0)) { this.fleetAttack(fleet, b.owner, b.id, BUILDINGS[b.type].name); return; }
     // Flotte: aufs Meer oder an die Küste – in einer Linie hinfahren
     if (this.selShips.length) {
       const gt = this.view.pick(x, y, false) ?? t;
@@ -357,6 +365,19 @@ export class UI {
         sound.play('glocke');
         this.toast(`⛵ Kurs auf ${d.icon} ${d.name} – nochmal tippen zeigt die Info`, 'info');
       } else this.toast('Dorthin findet das Schiff keinen Weg – nochmal tippen zeigt die Info', 'bad');
+      return;
+    }
+    // (S4) Häuptlingshütte der Ureinwohner: hinsegeln; liegt das Schiff schon dort (oder zweiter Tipp), öffnet sich der Tausch
+    const dorf = b && this.natives.isHut(b) ? dorfVon(g, b) : null;
+    if (b && dorf) {
+      if (this.shipGoal === b.id || amDorf(g, s, dorf)) { this.natives.open(b, s); return; }
+      this.shipGoal = b.id;
+      stopPatrol(g, s);
+      const at = dockAt(g, b);
+      if ((at && g.moveShip(s, at[0], at[1])) || this.sailTo(s, b)) {
+        sound.play('glocke');
+        this.toast(`⛵ Kurs auf 🪶 Dorf ${dorf.name} – nochmal tippen zeigt den Tausch`, 'info');
+      } else this.toast('Dorthin findet das Schiff keinen Weg – nochmal tippen zeigt den Tausch', 'bad');
       return;
     }
     const gt = this.view.pick(x, y, false) ?? t;
@@ -432,7 +453,8 @@ export class UI {
     if (atWar(g, HUMAN, owner)) { go(); return; }
     // Ureinwohner: nur auf ausdrücklichen Befehl nach deutlicher Rückfrage, kein Krieg
     if (p.natives) {
-      this.ask('🪶 Wirklich die Ureinwohner angreifen?', '<b>Der Handel mit ihnen endet für immer</b> – sie tauschen nie wieder mit dir. Und ein Fluch droht über deinen Inseln. Das lässt sich nicht rückgängig machen.', '⚔️ Trotzdem angreifen', go);
+      if (verfeindet(g)) { go(); return; } // (S4) die Folgen sind schon da
+      this.ask('🪶 Wirklich die Ureinwohner angreifen?', angriffsFolgen(g), '⚔️ Trotzdem angreifen', go);
       return;
     }
     if (p.pirate) {

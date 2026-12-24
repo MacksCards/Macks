@@ -9,6 +9,7 @@ import './ship.css';
 import { GOOD, GOODS, GoodId, SHIPS, SLOT_CAP, UNITS } from '../data';
 import { armShip, atWar, disarmShip, setWhiteFlag, stopPatrol, unloadTroops, whiteFlag } from '../combat';
 import { HUMAN, Ship } from '../game';
+import { dorfAm } from '../natives'; // (S4)
 import { sound } from '../audio';
 import type { UI } from '../ui';
 import { $, hpHtml } from './util';
@@ -117,6 +118,11 @@ export class ShipPanel {
     h += ui.trade.scrapHtml(s);
     if (canFound) h += `<h4>Insel in der Nähe</h4>${ui.info.islandHtml(near).replace('<h3>', '<h3 class="small">')}`;
     else if (near < 0 && !s.path.length && !dock) h += '<p class="sub">Segle an eine Küste, um dort ein Kontor zu bauen.</p>';
+    // (S4) vor der Häuptlingshütte eines Dorfs: Tauschen
+    const dorf = dorfAm(g, s);
+    if (dorf && !dorf.hostile) {
+      foot = `<button class="btn ok" id="shipTausch">🪶 Tauschen<small>Dorf ${dorf.name}</small></button>` + foot;
+    }
     if (dock || canFound) h += `<p class="sub">${SAIL_HINT}</p>`;
     if (ui.setInfo(h, foot)) this.bind(s);
     this.paint(s);
@@ -209,6 +215,10 @@ export class ShipPanel {
       ui.toast(n ? (n === 1 ? '🪖 Ein Soldat an Land' : `🪖 ${n} Soldaten an Land`) : 'Hier ist kein Platz an der Küste', n ? 'good' : 'bad');
       if (n) sound.play('marsch');
       ui.renderInfo();
+    });
+    document.getElementById('shipTausch')?.addEventListener('click', () => {
+      const v = dorfAm(g, s), c = v && g.byId.get(v.chief);
+      if (c) ui.natives.open(c, s); else ui.toast('Das Schiff liegt nicht mehr am Dorf', 'info');
     });
     document.getElementById('shipKontor')?.addEventListener('click', () => {
       ui.selectShip(null);

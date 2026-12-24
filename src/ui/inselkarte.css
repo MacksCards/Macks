@@ -64,3 +64,5 @@ body:has(#inselkarte:not(.hidden)) #logToasts { bottom: calc(var(--in-b) + 8px +
 .ikarte.eng .ikberg { gap: 0 8px; }
 .ikarte.eng .ikl { display: none; }
 .ikarte.eng .ikberg::before { content: '⛰️'; }
+/* (S4) Dorf der Ureinwohner auf dieser Insel */
+.ikdorf { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--rand); font-size: 13px; line-height: 1.25; text-align: left; }

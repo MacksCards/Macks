@@ -14,7 +14,7 @@
 > | Steuertabelle in Abschnitt 2 (1,2 bis 6,5 Taler, steil) und feste Schwellen | Steuern, Schwellen und Verbrauch in `src/data.ts`; Steuer wie 1602 mit Regler je Stufe und flacher Kurve ist entschieden (Paket L2) |
 > | Bedürfnisse nach Stufen anders verteilt (z. B. Stoffe erst für Siedler, Tabakwaren für Kaufleute) | Verteilung und Aufstiegsbedingungen wie im Vorbild, siehe `1602-INHALT.md` Abschnitt 2 |
 > | Freischaltungen nach „eigenen Festlegungen“ | Schwellen des Vorbilds, siehe `1602-INHALT.md` Abschnitt 6 |
-> | Ureinwohner: nur Ansehensstrafe bei Angriff | wie im Vorbild: Tauschhandel, bei Angriff ein **Fluch** (Dürre, Brände, Seuchen); noch nicht umgesetzt (Paket S4) |
+> | Ureinwohner: nur Ansehensstrafe bei Angriff | wie im Vorbild: Tauschhandel, bei Angriff ein **Fluch** (Dürre, Brände, Seuchen) (umgesetzt, Paket S4) |
 > | Etappen 1 bis 4 | neue Etappen in `CLAUDE.md`: 1) Kernablauf, 2) fünf Stufen, Handel, Piraten, 3) Kampf, 4) Feinschliff, Szenarien, Endwertung. Kampf ist inzwischen weitgehend umgesetzt. |
 > | Computergegner einstellbar „leicht, mittel, schwer“ | Schwierigkeit wählbar (leicht/normal/schwer, Startgeld 20 000/15 000/10 000) im Fenster „Neues Spiel“ (Paket P1); wie stark die Gegner wachsen, kommt mit KI2 |
 
@@ -159,7 +159,7 @@ Dazu gelten die Regeln aus den Anforderungen: Betriebe brauchen einen Weg zum Ko
 - **Südinseln** (tropisch): Zuckerrohr, Tabak, Gewürze, Kakao, Baumwolle; Getreide wächst nur mäßig.
 - **Fruchtbarkeit:** Jede Insel hat pro Pflanze die Stufe gut, mäßig oder ungeeignet. Auf ungeeignetem Boden lässt sich die Pflanze nicht anbauen. Ein Warnhinweis erscheint schon beim Platzieren.
 - **Berge:** Stein gibt es fast überall und er geht nicht aus. **Erz** ist erschöpfbar (jede Ader hat einen Vorrat). Dann hilft die **tiefe Erzmine**. **Gold** ist selten, meist auf kleinen Inseln, und ebenfalls erschöpfbar.
-- **Ureinwohner:** Auf manchen Inseln leben sie in Dörfern. Sie sind friedlich, tauschen Waren (z. B. Gold oder Gewürze gegen Werkzeug oder Stoffe) und teilen die Insel mit dir. Ein Angriff auf sie ist möglich, bringt aber Strafen im Ansehen **(eigene Festlegung)**.
+- **Ureinwohner:** Auf manchen Inseln leben sie in Dörfern. Sie sind friedlich, tauschen Waren ohne Taler (Stoffe und Alkohol gegen Tabakwaren, Gewürze oder Kakao, 1 : 1,5) und teilen die Insel mit dir. Ein Angriff auf sie ist möglich, beendet aber jeden Handel mit ihnen für immer und bringt einen Fluch; mit dem Dorf versiegt das Gold der Insel.
 
 ---
 
@@ -255,4 +255,4 @@ Alles kostet einmalig Waffen und Taler und dann Unterhalt je Minute.
 | Sammel-Bedürfnis „Alkohol“ | Gleiche Idee wie „Nahrung“, mehrere Wege zum selben Ziel. |
 | Eigene Zahlen (Steuern, Schwellen, Verbrauch) | Eigenes Balancing, Feinschliff beim Testen. |
 | Pausierbare Echtzeit, einstellbare Ereignisse | Gemütliches Spielen auf dem Handy, kein Zwang. |
-| Ureinwohner friedlich, Ansehensstrafe bei Angriff | Eigenes Konzept, klare Regeln. |
+| Ureinwohner friedlich, bei Angriff Ende des Handels und Fluch | Eigenes Konzept, klare Regeln. |

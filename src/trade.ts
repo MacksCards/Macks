@@ -14,7 +14,8 @@
 //
 // Handelsrouten: je Schiff 2 bis 4 Halte an eigenen Kontoren; je Halt „laden bis X t an Bord“ und
 // „ausladen bis zu X t“ je Ware (höchstens 100 t). Das Schiff fährt allein, wartet bei vollem Ziel oder leerer
-// Quelle bis zu 30 Sekunden (Meldung „Route blockiert“) und fährt dann weiter. Lenkt der Spieler das Schiff
+// Quelle bis zu 30 Sekunden (Meldung „Route blockiert“) und fährt dann weiter. (S4) Ein Halt darf auch ein entdecktes
+// Dorf der Ureinwohner sein: „ausladen“ heißt dort tauschen, die Gegengabe kommt gleich an Bord. Lenkt der Spieler das Schiff
 // selbst, pausiert die Route.
 //
 // Sofort-Handel am Kontor bleibt als teurer Notbehelf: notFaktor() = 1,4, sobald Händlerschiffe fahren.
@@ -25,6 +26,7 @@ import { atWar } from './combat';
 import { DOCK_RANGE, HUMAN } from './game';
 import type { Building, Check, Game, Player, Ship } from './game';
 import { book } from './stats';
+import { bekannt, dorfVon, tauschen, type NativeVillage } from './natives'; // (S4)
 import type { GameSystem } from './systems';
 
 /** Auftrag am Kontor: kaufen bis zur Schwelle oder verkaufen über der Schwelle, zum Preis in Taler je Tonne */
@@ -40,7 +42,7 @@ export interface TradeOrder {
 
 /** ein Halt einer Handelsroute */
 export interface RouteStop {
-  /** Kontor (Gebäude-id) */
+  /** Kontor (Gebäude-id) – oder (S4) Häuptlingshütte eines Dorfs, das man kennt */
   kontor: number;
   /** hier einladen: Ware → so viele Tonnen sollen danach an Bord sein */
   laden: Partial<Record<GoodId, number>>;
@@ -630,13 +632,23 @@ export function setRoute(g: Game, ship: Ship, r: TradeRoute | null) {
   s.routes[ship.id] = { ...r, stops, next: stops.length ? Math.max(0, Math.min(stops.length - 1, r.next)) : 0 };
 }
 
-/** Kann die Route laufen? (mindestens zwei Halte an verschiedenen eigenen Kontoren) */
+/** (S4) Dorf der Ureinwohner an diesem Halt (null = Kontor oder nichts) */
+export function dorfHalt(g: Game, id: number): NativeVillage | null {
+  const b = g.byId.get(id);
+  return b?.type === 'haeuptling' ? dorfVon(g, b) : null;
+}
+
+/** Kann die Route laufen? (mindestens zwei verschiedene Halte: eigene Kontore, dazu auch Dörfer der Ureinwohner) */
 export function routeCheck(g: Game, ship: Ship): Check {
   const r = route(g, ship);
   if (!r) return { ok: false, reason: 'Noch keine Route' };
-  const ok = r.stops.filter((st) => { const k = g.byId.get(st.kontor); return !!k && k.type === 'kontor' && k.owner === ship.owner; });
+  // (S4) Dörfer: nur bekannte, die noch mit dem Spieler handeln
+  const dorf = r.stops.map((st) => dorfHalt(g, st.kontor));
+  if (dorf.some((v) => v?.hostile && ship.owner === HUMAN)) return { ok: false, reason: 'Die Ureinwohner handeln nicht mehr mit dir' };
+  const ok = r.stops.filter((st, i) => { const k = g.byId.get(st.kontor), v = dorf[i]; return (!!k && k.type === 'kontor' && k.owner === ship.owner) || (!!v && !v.weg && (ship.owner !== HUMAN || bekannt(g, v))); });
   if (ok.length < r.stops.length) return { ok: false, reason: 'Ein Halt hat kein eigenes Kontor mehr' };
   if (new Set(ok.map((st) => st.kontor)).size < 2) return { ok: false, reason: 'Die Route braucht zwei verschiedene Kontore' };
+  if (dorf.every((v) => v)) return { ok: false, reason: 'Ein Halt muss ein eigenes Kontor sein' };
   if (!r.stops.some((st) => Object.keys(st.laden).length || Object.keys(st.entladen).length)) return { ok: false, reason: 'Stelle an einem Halt ein, was geladen werden soll' };
   return { ok: true };
 }
@@ -661,6 +673,18 @@ export function pauseRoute(g: Game, ship: Ship) {
 
 /** Waren am Halt umladen: erst ausladen, dann bis zur gewünschten Menge laden */
 function exchange(g: Game, s: Ship, k: Building, st: RouteStop): { moved: number; problem?: string } {
+  // (S4) Halt an einem Dorf der Ureinwohner: tauschen, was sie gerade nehmen
+  const v = dorfHalt(g, k.id);
+  if (v) {
+    let moved = 0, problem: string | undefined;
+    for (const [gd, n] of Object.entries(st.entladen) as [GoodId, number][]) {
+      if (!n || g.shipCargo(s, gd) < 1) continue;
+      const t = tauschen(g, v, { art: 'schiff', ship: s }, gd, n);
+      moved += t.gegeben;
+      if (!t.ok) problem ??= `Dorf ${v.name}: ${(t.reason ?? 'kein Tausch').replace(/\.$/, '')}`;
+    }
+    return { moved, problem };
+  }
   const l = g.lagerOf(s.owner, k.island);
   if (!l) return { moved: 0, problem: 'kein Lager' };
   const cap = g.capOf(s.owner, k.island), isl = islName(g, k);

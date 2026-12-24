@@ -9,6 +9,7 @@
 import { atWar } from '../combat';
 import { HUMAN, type Game } from '../game';
 import type { UI } from '../ui';
+import { bekanntesDorf, dorfOrt } from '../natives'; // (S4)
 import { T } from '../world';
 import { el } from './util';
 
@@ -236,6 +237,11 @@ export class Minimap {
       ctx.lineWidth = Math.max(1, u);
       ctx.strokeStyle = b.owner === HUMAN ? '#fff' : '#000';
       ctx.strokeRect(cx * s - q, cy * s - q, q * 2, q * 2);
+    }
+    // (S4) bekannte Dörfer der Ureinwohner: kleiner Punkt in ihrer Farbe
+    for (const isl of g.islands) {
+      const v = bekanntesDorf(g, isl.id);
+      if (v) { const o = dorfOrt(g, v); dot(o.x, o.y, 2.8 * u, markColor(g, v.owner), '#fff'); }
     }
     // feindliche Soldaten (im Krieg) und eigene Soldaten
     for (const un of g.units) {

@@ -46,7 +46,7 @@ const rivals = (g: Game) => g.players.filter((p) => p.ai && !p.pirate && !p.trad
 
 export class SettingsWindow implements Part {
   /** Auswahl im Fenster „Neues Spiel“ (bleibt beim Zurückkehren erhalten) */
-  private pick: { schwierigkeit: Schwierigkeit; gegner: number; piraten: boolean; ereignisse: Ereignisse; ziel: string; welt: number; seed: string } | null = null;
+  private pick: { schwierigkeit: Schwierigkeit; gegner: number; piraten: boolean; ureinwohner: boolean; ereignisse: Ereignisse; ziel: string; welt: number; seed: string } | null = null;
   /** gerade beim Laden oder Speichern (doppeltes Tippen verhindern) */
   private busy = false;
 
@@ -60,7 +60,7 @@ export class SettingsWindow implements Part {
   open(back?: () => void) {
     const ui = this.ui, g = ui.g;
     const p = this.pick ??= {
-      schwierigkeit: g.opts.schwierigkeit, gegner: rivals(g), piraten: g.opts.piraten, ereignisse: g.opts.ereignisse,
+      schwierigkeit: g.opts.schwierigkeit, gegner: rivals(g), piraten: g.opts.piraten, ureinwohner: g.opts.ureinwohner !== false, ereignisse: g.opts.ereignisse,
       ziel: g.opts.ziel, welt: WORLD_SIZES.includes(g.opts.weltgroesse) ? g.opts.weltgroesse : WORLD_SIZE, seed: String(newSeed()),
     };
     const desc = (s: Schwierigkeit) => `💰 ${fmt(SCHWIERIGKEIT[s].startgeld)} Taler Startgeld · ${SCHWIERIGKEIT[s].text}`;
@@ -72,6 +72,8 @@ export class SettingsWindow implements Part {
           <small class="ndesc" id="ngDesc">${desc(p.schwierigkeit)}</small></div>
         <div class="ncell"><span class="nlab">Konkurrenten</span>${seg('gegner', [0, 1, 2, 3].map((n) => [String(n), String(n)]), String(p.gegner))}</div>
         <div class="ncell"><span class="nlab">Piraten</span>${seg('piraten', [['an', '🏴‍☠️ Ja'], ['aus', 'Nein']], p.piraten ? 'an' : 'aus')}</div>
+        <div class="ncell"><span class="nlab">Ureinwohner</span>${seg('ureinwohner', [['an', '🪶 Ja'], ['aus', 'Nein']], p.ureinwohner ? 'an' : 'aus')}
+          <small class="ndesc">Dörfer auf fernen Inseln, die Waren tauschen.</small></div>
         <div class="ncell"><span class="nlab">Feuer, Pest, Dürre</span>${seg('ereignisse', [['aus', 'Aus'], ['mild', 'Mild'], ['normal', 'Normal']], p.ereignisse)}
           <small class="ndesc">Kommen erst später ins Spiel – deine Wahl gilt dann.</small></div>
         <div class="ncell"><span class="nlab">Inselwelt-Nummer</span>
@@ -86,6 +88,7 @@ export class SettingsWindow implements Part {
     bindSeg(box, 'stufe', (v) => { p.schwierigkeit = v as Schwierigkeit; $('#ngDesc').textContent = desc(p.schwierigkeit); });
     bindSeg(box, 'gegner', (v) => { p.gegner = Number(v); });
     bindSeg(box, 'piraten', (v) => { p.piraten = v === 'an'; });
+    bindSeg(box, 'ureinwohner', (v) => { p.ureinwohner = v === 'an'; });
     bindSeg(box, 'ereignisse', (v) => { p.ereignisse = v as Ereignisse; });
     bindSeg(box, 'ziel', (v) => { p.ziel = v; });
     bindSeg(box, 'welt', (v) => { p.welt = Number(v); });
@@ -95,7 +98,7 @@ export class SettingsWindow implements Part {
     $('#newX').addEventListener('click', () => { ui.closeModal(); this.pick = null; back?.(); });
     $('#newGo').addEventListener('click', () => {
       const opts: Partial<GameOptions> = {
-        schwierigkeit: p.schwierigkeit, startgeld: stufe(p.schwierigkeit).startgeld, piraten: p.piraten, ereignisse: p.ereignisse,
+        schwierigkeit: p.schwierigkeit, startgeld: stufe(p.schwierigkeit).startgeld, piraten: p.piraten, ureinwohner: p.ureinwohner, ereignisse: p.ereignisse,
       };
       if (GOALS.length > 1) opts.ziel = p.ziel;
       if (WORLD_SIZES.length > 1) opts.weltgroesse = p.welt;

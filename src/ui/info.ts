@@ -11,6 +11,7 @@ import { Building, Game, HUMAN, turnable } from '../game';
 import { inselHtml } from './inselkarte';
 import { infoLines as eventLines } from '../events';
 import { VORRAT_ICON, flows, houseVorrat, ledger, vorrat } from '../stats';
+import { VOLK, dorfVon, warenText } from '../natives'; // (S4)
 import { sound } from '../audio';
 import type { UI } from '../ui';
 import { $, costText, fmt, soft } from './util';
@@ -153,6 +154,17 @@ export class InfoPanel {
   /** Gebäude eines anderen Spielers */
   private foreign(b: Building) {
     const g = this.ui.g, pl = g.players[b.owner], L = new Live();
+    // (S4) Hütte der Ureinwohner
+    const dorf = dorfVon(g, b);
+    if (dorf) {
+      let t = `<h3>${BUILDINGS[b.type].icon} ${BUILDINGS[b.type].name}</h3><p class="sub">Dorf ${dorf.name} der ${VOLK}.</p>`;
+      if (dorf.hostile) {
+        const f = (b.hp ?? g.maxHp(b)) / g.maxHp(b);
+        t += `<div class="row"><span>❤️ Zustand</span><b>${L.v(`${Math.round(f * 10) * 10} %`)}</b></div><p class="sub">Die ${VOLK} handeln nie wieder mit dir.</p>`;
+      } else t += `<p class="sub">🕊️ Die ${VOLK} leben hier in Frieden. Ihr Land gehört ihnen, daneben darfst du siedeln. Sie wünschen ${warenText(dorf.wants)} und geben dafür ${warenText(dorf.gives)}.</p><p class="sub">Zum Tauschen die Häuptlingshütte 🪶 am Wasser antippen.</p>`;
+      this.show(L, t);
+      return;
+    }
     let h = `<h3>${BUILDINGS[b.type].icon} ${BUILDINGS[b.type].name}</h3><p class="sub">Gehört ${esc(pl?.name ?? 'jemand anderem')}.</p>`;
     if (b.type === 'haus') h += `<div class="row"><span>Bewohner</span><b>${L.v(b.residents)}</b></div>`;
     const f = (b.hp ?? g.maxHp(b)) / g.maxHp(b);

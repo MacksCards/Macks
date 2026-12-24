@@ -14,6 +14,7 @@ import type { Brain } from './ai';
 import { kiGrenzen } from './schwierigkeit';
 import { dockAt, route, setRoute, sofort } from './trade';
 import { book } from './stats';
+import { dorfGetroffen, dorfLand, dorfZerstoert } from './natives'; // (S4)
 
 type Target = { kind: 'unit'; u: Unit; owner: number } | { kind: 'ship'; s: Ship; owner: number } | { kind: 'bau'; b: Building; owner: number };
 
@@ -307,6 +308,8 @@ function damage(g: Game, t: Target, dmg: number, from: number, fx: number, fy: n
     if (s.hp <= 0) sinkShip(g, s, from);
   } else {
     const b = t.b;
+    // (S4) Dorf der Ureinwohner: nur der Spieler kann es angreifen, und das hat Folgen (natives.ts)
+    if (g.players[b.owner]?.natives && !dorfGetroffen(g, b, from)) return;
     b.hp = (b.hp ?? g.maxHp(b)) - dmg;
     S.lastHit.set(b.id, g.time);
     // Kanonenkugel in ein Holzgebäude: kann Feuer fangen (wirkt, sobald es die Ereignisse gibt)
@@ -387,6 +390,7 @@ function destroy(g: Game, b: Building, by: number) {
   const where = atB(g, b);
   g.forceRemove(b);
   st(g).lastHit.delete(b.id);
+  if (g.players[owner]?.natives) { dorfZerstoert(g, b); return; } // (S4)
   if (byPirate) restIsland(g, owner, b.island, by);
   if (owner === HUMAN) g.ev.message(byPirate ? `🏴‍☠️ Piraten haben ein Gebäude zerstört: ${BUILDINGS[b.type].name}! ${pirateAdvice(g)}` : `🔥 ${BUILDINGS[b.type].name} zerstört`, 'bad', where);
   checkDefeat(g, owner, by);
@@ -691,7 +695,7 @@ export function orderFell(g: Game, units: Unit[], k: number): number {
   for (let r = 0; r <= 3; r++) for (let y = ky - r; y <= ky + r; y++) for (let x = kx - r; x <= kx + r; x++) {
     if (Math.max(Math.abs(x - kx), Math.abs(y - ky)) !== r || !g.inMap(x, y)) continue;
     const j = g.idx(x, y);
-    if (g.tiles[j] === T.Wald && !g.occ[j]) woods.push(j);
+    if (g.tiles[j] === T.Wald && !g.occ[j] && !dorfLand(g, j)) woods.push(j); // (S4) nie die Bäume der Ureinwohner
   }
   let n = 0;
   for (const u of units) {

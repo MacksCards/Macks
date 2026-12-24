@@ -145,7 +145,10 @@ console.log('--- Regel 1: Felder beim Bau');
   check('Gesperrter Platz: Die Vorschau findet die Felder, die der Boden hergibt', n > 1000 && falsch === 0 && [/belegt/, /Außerhalb deines Gebiets/, /auf dem Wasser/, /auf dem Berg/].every((r) => [...gute.keys()].some((k) => r.test(k))) && ecke > 0,
     `${n} Plätze, ${falsch} falsch; 100 % bei ${[...gute].map(([k, v]) => `„${k}“ ${v} ×`).join(', ')}; Ecke im Wasser ${ecke} ×`);
   const o = [...g.tiles.keys()].find((k) => /Außerhalb deines/.test(g.canPlace('getreidefarm', ...xy(g, k)).reason ?? '') && g.own[k] < 0)!;
-  g.own[o] = 1;
+  // ein eigener Mitspieler als Gegner (Nummer 1 können hier die Ureinwohner sein)
+  const gegner = g.players.length;
+  g.players.push({ id: gegner, name: 'Gegner', color: 0, ai: true, money: 0 });
+  g.own[o] = gegner;
   check('Land eines Gegners: nicht „baue einen Marktplatz“', /jemand anderem/.test(g.canPlace('getreidefarm', ...xy(g, o)).reason ?? ''), g.canPlace('getreidefarm', ...xy(g, o)).reason);
 }
 

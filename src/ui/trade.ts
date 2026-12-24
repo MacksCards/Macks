@@ -18,9 +18,10 @@ import { GOOD, GOODS, GoodId, PRICES } from '../data';
 import { Building, HUMAN, Ship } from '../game';
 import {
   ROUTE_MAX, ROUTE_STOPS, TradeOrder, TradeRoute, active, basePrice, canScrap, defaultOrder, marketPrice, orders, pauseRoute,
-  priceRange, removeOrder, route, routeCheck, scrap, scrapRefund, sells, setOrder, setRoute, slots, sofort, sofortPreis,
+  priceRange, removeOrder, route, dorfHalt, routeCheck, scrap, scrapRefund, sells, setOrder, setRoute, slots, sofort, sofortPreis,
   startRoute, traderStatus,
 } from '../trade';
+import { bekanntesDorf, villages } from '../natives'; // (S4)
 import { sound } from '../audio';
 import type { UI } from '../ui';
 import { Part } from './util';
@@ -453,8 +454,24 @@ export class TradePanel implements Part {
     return this.ui.g.buildings.filter((b) => b.type === 'kontor' && b.owner === HUMAN);
   }
 
+  /** (S4) Häuptlingshütten der Dörfer, die man kennt und die noch mit einem handeln (mögliche Halte) */
+  private doerfer(): Building[] {
+    const g = this.ui.g;
+    return villages(g).filter((v) => !v.hostile && bekanntesDorf(g, v.island) === v).map((v) => g.byId.get(v.chief)).filter((b): b is Building => !!b);
+  }
+
+  /** alle möglichen Halte: eigene Kontore, dann Dörfer */
+  private halte(): Building[] { return [...this.mine(), ...this.doerfer()]; }
+
+  /** Name eines Halts mit Zeichen: ⚓ Insel oder 🪶 Dorf */
+  private hName(id: number): string {
+    const v = dorfHalt(this.ui.g, id);
+    return v ? `🪶 Dorf ${v.name}` : `⚓ ${this.kName(id)}`;
+  }
+
   private kName(id: number): string {
-    const g = this.ui.g, k = g.byId.get(id);
+    const g = this.ui.g, k = g.byId.get(id), v = dorfHalt(g, id);
+    if (v) return `Dorf ${v.name}`;
     return k && k.type === 'kontor' ? g.islands[k.island]?.name ?? '?' : 'Kontor fehlt';
   }
 
@@ -468,27 +485,26 @@ export class TradePanel implements Part {
     return { text: r.blocked ? `⏸️ angehalten (${r.blocked})` : '⏸️ angehalten – bereit zum Start', cls: '' };
   }
 
-  /** Block „Handelsroute“ (ab zwei eigenen Kontoren) im Schiffsfenster */
+  /** Block „Handelsroute“ (ab zwei möglichen Halten, einer davon ein eigenes Kontor) im Schiffsfenster */
   shipHtml(s: Ship): string {
     const g = this.ui.g;
     if (s.owner !== HUMAN) return '';
-    const mine = this.mine();
-    const r = route(g, s);
-    if (mine.length < 2 && !r) return '';
+    const r = route(g, s), kontore = this.mine().length;
+    if ((!kontore || this.halte().length < 2) && !r) return '';
     const open = this.routeOpen ?? !!r;
     const short = !r ? 'keine' : r.on ? (r.blocked ? '⚠️ blockiert' : '▶️ fährt') : '⏸️ Pause';
     let h = `<button class="fold-h" data-rfold aria-expanded="${open}"><span>🧭 Handelsroute</span><b><span class="rshort">${short}</span> <i>${open ? '▾' : '▸'}</i></b></button>`;
     if (!open) return h;
     h += '<div class="fold-b">';
     if (!r) {
-      h += '<p class="sub">Das Schiff fährt allein zwischen deinen Kontoren hin und her und lädt Waren um.</p>'
+      h += `<p class="sub">Das Schiff fährt allein zwischen ${kontore > 1 ? 'deinen Kontoren' : 'deinem Kontor und dem Dorf der Ureinwohner'} hin und her und lädt Waren um.</p>`
         + '<button class="btn wide tw ok" id="rNew">🧭 Route anlegen</button></div>';
       return h;
     }
     h += '<p class="sub rstate" role="status"></p>';
     h += `<ol class="rstops">${r.stops.map((st) => {
       const goods = [...Object.keys(st.laden).map((x) => `⬆️${GOOD[x as GoodId].icon}`), ...Object.keys(st.entladen).map((x) => `⬇️${GOOD[x as GoodId].icon}`)].join(' ');
-      return `<li><span>⚓ ${this.kName(st.kontor)}</span><small>${goods || '–'}</small></li>`;
+      return `<li><span>${this.hName(st.kontor)}</span><small>${goods || '–'}</small></li>`;
     }).join('')}</ol>`;
     const chk = routeCheck(g, s);
     h += '<div class="tpair">' + (r.on ? '<button class="btn" id="rPause">⏸️ Anhalten</button>'
@@ -519,7 +535,7 @@ export class TradePanel implements Part {
       const mine = this.mine();
       const here = g.shipDock(s);
       const first = here && here.owner === HUMAN ? here : mine[0];
-      const second = mine.find((k) => k !== first);
+      const second = this.halte().find((k) => k !== first);
       if (!first || !second) { ui.toast('Dafür brauchst du zwei Kontore', 'bad'); return; }
       setRoute(g, s, { stops: [{ kontor: first.id, laden: {}, entladen: {} }, { kontor: second.id, laden: {}, entladen: {} }], on: false, next: 0 });
       this.routeOpen = true;
@@ -577,34 +593,41 @@ export class TradePanel implements Part {
     if (!s || !r || !g.ships.includes(s)) { this.edShip = null; ui.closeModal(); return; }
     const old = document.querySelector<HTMLElement>('#modal .troute .tr-stops');
     const keep = first || !old ? 0 : old.scrollTop;
-    const mine = this.mine();
+    const mine = this.halte(); // eigene Kontore und (S4) Dörfer
+    const mitDorf = mine.some((k) => k.type !== 'kontor');
     const goods = this.routeGoods(s);
     // linke Spalte: Karte und Kontor-Liste
     const used = (id: number) => r.stops.map((st, i) => (st.kontor === id ? i + 1 : 0)).filter(Boolean);
     let left = '<canvas id="trMap" width="300" height="300" aria-label="Karte mit deinen Kontoren – antippen fügt einen Halt hinzu"></canvas>';
-    left += '<p class="tr-tip">Kontor antippen = nächster Halt</p><div class="tr-chips">';
+    left += `<p class="tr-tip">Kontor${mitDorf ? ' oder Dorf' : ''} antippen = nächster Halt</p><div class="tr-chips">`;
     left += mine.map((k) => {
       const u = used(k.id);
-      return `<button class="btn tr-chip${u.length ? ' in' : ''}" data-rk-add="${k.id}">⚓ ${g.islands[k.island]?.name ?? '?'}${u.length ? `<small>Halt ${u.join(', ')}</small>` : ''}</button>`;
+      return `<button class="btn tr-chip${u.length ? ' in' : ''}" data-rk-add="${k.id}">${this.hName(k.id)}${u.length ? `<small>Halt ${u.join(', ')}</small>` : ''}</button>`;
     }).join('');
     left += '</div>';
     // rechte Spalte: Halte
     let right = '';
     r.stops.forEach((st, i) => {
-      right += `<div class="tr-stop"><div class="tr-sh"><b class="tr-n">${i + 1}</b><span>⚓ ${this.kName(st.kontor)}</span>`
+      const dorf = dorfHalt(g, st.kontor);
+      right += `<div class="tr-stop"><div class="tr-sh"><b class="tr-n">${i + 1}</b><span>${this.hName(st.kontor)}</span>`
         + `<button class="btn tx" data-r-del="${i}" aria-label="Halt ${i + 1} entfernen">✕</button></div>`;
       const rows = [...(Object.entries(st.laden) as [GoodId, number][]).map(([gd, n]) => ['laden', gd, n] as const),
         ...(Object.entries(st.entladen) as [GoodId, number][]).map(([gd, n]) => ['entladen', gd, n] as const)];
-      if (!rows.length) right += '<p class="sub tr-empty">Hier noch nichts laden oder ausladen.</p>';
+      if (dorf) right += `<p class="sub tr-empty">Für 1 t gibt es 1,5 t ${GOOD[dorf.gives[0]].icon} ${GOOD[dorf.gives[0]].name} an Bord – so viel, wie das Dorf gerade braucht und hat.</p>`;
+      else if (!rows.length) right += '<p class="sub tr-empty">Hier noch nichts laden oder ausladen.</p>';
       for (const [kind, gd, n] of rows) {
         const key = `${i}:${kind}:${gd}`;
         right += `<div class="tr-row"><span title="${GOOD[gd].name}">${GOOD[gd].icon} ${GOOD[gd].name}</span>`
-          + `<button class="btn tr-dir ${kind}" data-r-flip="${key}" aria-label="${GOOD[gd].name}: zwischen Laden und Ausladen wechseln">${kind === 'laden' ? '⬆️ laden bis' : '⬇️ ausladen'}</button>`
+          + (dorf ? '<b class="tr-dir">🤝 tauschen bis</b>' : `<button class="btn tr-dir ${kind}" data-r-flip="${key}" aria-label="${GOOD[gd].name}: zwischen Laden und Ausladen wechseln">${kind === 'laden' ? '⬆️ laden bis' : '⬇️ ausladen'}</button>`)
           + `<button class="btn" data-r-n="${key}" data-d="-1" aria-label="${GOOD[gd].name}: ${ROUTE_STEP} t weniger">−</button>`
           + `<b>${n} t</b>`
           + `<button class="btn" data-r-n="${key}" data-d="1" aria-label="${GOOD[gd].name}: ${ROUTE_STEP} t mehr"${n >= ROUTE_MAX ? ' aria-disabled="true"' : ''}>+</button></div>`;
       }
-      if (this.edPick === i) {
+      if (dorf) {
+        // (S4) am Dorf gibt es nur die Waren, die es wünscht: ein Tipp genügt
+        const neu = dorf.wants.filter((w) => !st.entladen[w]);
+        if (neu.length) right += `<div class="tr-goods">${neu.map((gd) => `<button class="btn" data-r-tausch="${i}:${gd}"><span>${GOOD[gd].icon}</span>${GOOD[gd].name} tauschen</button>`).join('')}</div>`;
+      } else if (this.edPick === i) {
         right += '<div class="tr-pick"><div class="tr-kind">'
           + `<button class="btn${this.edKind === 'laden' ? ' active' : ''}" data-r-kind="laden" aria-pressed="${this.edKind === 'laden'}">⬆️ Laden</button>`
           + `<button class="btn${this.edKind === 'entladen' ? ' active' : ''}" data-r-kind="entladen" aria-pressed="${this.edKind === 'entladen'}">⬇️ Ausladen</button></div>`
@@ -613,7 +636,7 @@ export class TradePanel implements Part {
       } else right += `<button class="btn tr-add" data-r-pick="${i}">＋ Ware laden oder ausladen</button>`;
       right += '</div>';
     });
-    if (r.stops.length < ROUTE_STOPS) right += `<p class="sub tr-more">${r.stops.length < 2 ? 'Tippe links ein zweites Kontor an.' : `Bis zu ${ROUTE_STOPS} Halte: links ein weiteres Kontor antippen.`}</p>`;
+    if (r.stops.length < ROUTE_STOPS) right += `<p class="sub tr-more">${r.stops.length < 2 ? 'Tippe links einen zweiten Halt an.' : `Bis zu ${ROUTE_STOPS} Halte: links antippen.`}</p>`;
     right += `<p class="sub">⬆️ Laden bis: so viel soll danach an Bord sein. ⬇️ Ausladen: bis zu so viel kommt ins Kontor (je höchstens ${ROUTE_MAX} t).</p>`;
     right += '<button class="btn danger tr-delall" id="trDel">🗑️ Route löschen</button>';
     const st = this.routeState(s, r);
@@ -651,7 +674,7 @@ export class TradePanel implements Part {
         return { k, d: Math.hypot(px - e.clientX, py - e.clientY) };
       }).sort((a, b) => a.d - b.d)[0];
       if (best && best.d <= 26) addStop(best.k);
-      else ui.toast('Tippe auf ein Kontor (⚓) auf der Karte', 'info');
+      else ui.toast(`Tippe auf ein Kontor (⚓)${mine.some((k) => k.type !== 'kontor') ? ' oder Dorf (🪶)' : ''} auf der Karte`, 'info');
     });
     box.querySelectorAll<HTMLElement>('[data-r-del]').forEach((bt) => bt.addEventListener('click', () => {
       const i = Number(bt.dataset.rDel);
@@ -675,6 +698,38 @@ export class TradePanel implements Part {
       sound.play('klick');
       this.editRoute((r) => { auto = addRouteGood(r, i, kind, gd); });
       if (auto >= 0) ui.toast(`⬇️ ${GOOD[gd].name} wird an Halt ${auto + 1} ausgeladen – ändern geht dort`, 'info');
+    }));
+    // (S4) Ware am Dorf tauschen: Sie wird am eigenen Kontor davor geladen, die Gegengabe am nächsten eigenen Kontor ausgeladen
+    box.querySelectorAll<HTMLElement>('[data-r-tausch]').forEach((bt) => bt.addEventListener('click', () => {
+      const [a, gd] = bt.dataset.rTausch!.split(':') as [string, GoodId];
+      const i = Number(a);
+      let auto = -1, lad = -1, her: GoodId | null = null;
+      sound.play('klick');
+      this.editRoute((r) => {
+        const v = dorfHalt(g, r.stops[i].kontor);
+        if (!v) return;
+        her = v.gives[0];
+        addRouteGood(r, i, 'entladen', gd);
+        r.stops[i].entladen[gd] = 20;
+        // noch nirgends geladen? Dann am eigenen Kontor davor laden (sonst hätte das Schiff nichts zum Tauschen dabei)
+        if (!r.stops.some((x) => x.laden[gd])) {
+          for (let d = r.stops.length - 1; d > 0; d--) {
+            const j = (i + d) % r.stops.length;
+            if (dorfHalt(g, r.stops[j].kontor)) continue;
+            r.stops[j].laden[gd] = 20; lad = j;
+            break;
+          }
+        }
+        if (r.stops.some((x) => x.entladen[her!])) return;
+        for (let d = 1; d < r.stops.length; d++) {
+          const j = (i + d) % r.stops.length;
+          if (dorfHalt(g, r.stops[j].kontor)) continue;
+          r.stops[j].entladen[her] = ROUTE_MAX; auto = j;
+          break;
+        }
+      });
+      const txt = [lad >= 0 ? `⬆️ ${GOOD[gd].name} an Halt ${lad + 1} laden` : '', auto >= 0 && her ? `⬇️ ${GOOD[her as GoodId].name} vom Dorf an Halt ${auto + 1} ausladen` : ''].filter(Boolean);
+      if (txt.length) ui.toast(`${txt.join(', ')} – ändern geht dort`, 'info');
     }));
     box.querySelectorAll<HTMLElement>('[data-r-n]').forEach((bt) => bt.addEventListener('click', () => {
       const [i, kind, gd] = bt.dataset.rN!.split(':') as [string, 'laden' | 'entladen', GoodId];
@@ -750,7 +805,7 @@ export class TradePanel implements Part {
       ctx.beginPath(); ctx.arc(x, y, nums.length ? 17 : 12, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       ctx.fillStyle = '#2b2118';
       ctx.font = `bold ${nums.length > 1 ? 16 : 20}px sans-serif`;
-      ctx.fillText(nums.length ? nums.join('·') : '⚓', x, y + 1);
+      ctx.fillText(nums.length ? nums.join('·') : k.type === 'kontor' ? '⚓' : '🪶', x, y + 1);
     }
     // Schiff (liegt es an einem Kontor, etwas daneben – sonst verdeckt es die Nummer des Halts)
     let [sx, sy] = P(s.x, s.y);

@@ -9,6 +9,7 @@
 const g0 = globalThis as unknown as Record<string, unknown>;
 g0.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
 import { DEFAULT_OPTIONS, Game, HUMAN, type SaveData } from '../src/game';
+import { dorfLand } from '../src/natives';
 import {
   GROESSEN, GROESSE_NAME, KLASSEN, LEGACY_SIZE, PFLANZEN, T, WORLD_SIZE, WORLD_SIZES, generateWorld, generateWorldV1, groesseRang,
   type Groesse, type Island, type Pflanze, type World,
@@ -118,7 +119,7 @@ const avg = (a: number[]) => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length
     const g = Game.fromSave(d);
     for (let i = 0; i < 8; i++) g.tick(0.25);
     ok = g.size === 240 && g.islands.length === w.islands.length && g.islands.every((i, n) => i.name === w.islands[n].name && i.groesse === w.islands[n].groesse)
-      && g.tiles.every((t, i) => t === w.tiles[i]);
+      && g.tiles.every((t, i) => t === w.tiles[i] || dorfLand(g, i)); // nur ein neues Dorf (unentdeckte Insel) lichtet ein paar Bäume
     // ohne Feld „erkunden“: schon entdeckte Inseln gelten als erkundet (keine Flut von Inselkarten nach dem Laden)
     ok &&= erkundet(g, 0) && !erkundet(g, g.islands.length - 1);
     const again = Game.fromSave(JSON.parse(JSON.stringify(g.serialize())));

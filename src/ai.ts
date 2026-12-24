@@ -102,6 +102,7 @@ import { T, rng } from './world';
 import { trockeneFlaeche } from './landhoehe';
 import { sick } from './events';
 import { FELD_PREIS, WEIDE_NACH, feldBedarf, hatFelder } from './felder';
+import { village, villages } from './natives'; // (S4)
 
 /** Sekunden Spielzeit zwischen zwei Entscheidungen eines Gegners (Grundwert, der Charakter ändert ihn) */
 export const THINK = 3;
@@ -841,6 +842,52 @@ function takenIslands(g: Game, p: Player): Set<number> {
  *  (weiter als etwa 110 Felder kostet viele Punkte), nicht von anderen anvisiert, nie die Heimat des Spielers */
 function chooseIsland(g: Game, p: Player, sx: number, sy: number): number {
   const taken = takenIslands(g, p);
+  // (S4) Dörfer der Ureinwohner in Ruhe lassen: ihre Insel nur, wenn es keine andere mehr gibt
+  const dorf = new Set(villages(g).filter((v) => !v.weg && !taken.has(v.island)).map((v) => v.island));
+  for (const id of dorf) taken.add(id);
+  const best = besteInsel(g, p, sx, sy, taken);
+  if (best >= 0 || !dorf.size) return best;
+  for (const id of dorf) taken.delete(id);
+  return besteInsel(g, p, sx, sy, taken);
+}
+
+/**
+ * (S4) Wo sich die Gegner zuerst niederlassen werden, die noch auf ihren Start warten: dieselbe Wahl wie in thinkAI,
+ * in der Reihenfolge ihrer Abfahrt. Dort entsteht kein Dorf der Ureinwohner.
+ */
+export function startInseln(g: Game): number[] {
+  const ks: { p: Player; b: Brain; x: number; y: number; t: number }[] = [];
+  for (const p of g.players) {
+    const b = p.brain as Brain | undefined;
+    if (!p.ai || !b || b.phase !== 'suchen' || b.island >= 0) continue;
+    const s = foundingShip(g, p);
+    if (s) ks.push({ p, b, x: s.x, y: s.y, t: b.startAt ?? START_WAIT * (1 + rng(g.seed * 7 + p.id * 131)()) });
+  }
+  ks.sort((a, b) => a.t - b.t);
+  const out: number[] = [];
+  for (const k of ks) {
+    const id = besteInsel(g, k.p, k.x, k.y, takenIslands(g, k.p));
+    out.push(id);
+    k.b.island = id; // für die Nächsten vorgemerkt …
+  }
+  for (const k of ks) k.b.island = -1; // … und gleich wieder vergessen
+  return out.filter((i) => i >= 0);
+}
+
+/** (S4) Inseln, die Computergegner gerade ansteuern oder für eine Kolonie ausgesucht haben */
+export function zielInseln(g: Game): number[] {
+  const out: number[] = [];
+  for (const p of g.players) {
+    const b = p.brain as Brain | undefined;
+    if (!b) continue;
+    if (b.island >= 0) out.push(b.island);
+    if (b.pick !== undefined) out.push(b.pick);
+    if (b.erw) out.push(b.erw.island);
+  }
+  return out;
+}
+
+function besteInsel(g: Game, p: Player, sx: number, sy: number, taken: Set<number>): number {
   const [hx, hy] = g.starts[p.id] ?? [sx, sy];
   let best = -1, bs = -1e9;
   for (const isl of g.islands) {
@@ -3141,6 +3188,8 @@ function chooseColony(g: Game, p: Player, c: City, goods: GoodId[]): number {
     let v = 0;
     for (const gd of goods) if (canMake(g, p, gd, isl.id, false)) v += 100;
     if (!v) continue;
+    // (S4) auf der Insel lebt schon ein Dorf der Ureinwohner: lieber eine andere, die genauso gut ist
+    if (village(g, isl.id)) v -= 30;
     v += Math.min(isl.land, 1500) * 0.02 - Math.hypot(isl.cx - c.kx, isl.cy - c.ky) * 0.8;
     if (v > bs) { bs = v; best = isl.id; }
   }

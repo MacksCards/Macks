@@ -1,2 +1,19 @@
-/* Häuptlingshütte der Ureinwohner (Gerüst, füllt das Paket S4) */
-.modal .box.natives { width: min(520px, 100%); }
+/* Häuptlingshütte der Ureinwohner: Tausch Ware gegen Ware (Paket S4) */
+.modal .box.natives { width: min(620px, 100%); }
+.box.natives .dbody > .sub { margin: 2px 0 6px; }
+.nagibt {
+  display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 14px; margin: 4px 0 6px; padding: 7px 10px;
+  border: 1px solid var(--rand); border-radius: 8px; background: rgba(0, 0, 0, .22); text-align: left;
+}
+.nagibt small { color: var(--pergament-2); }
+.naq { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 6px; }
+.naq .btn { flex: 1 1 140px; min-height: var(--tap); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.naq .btn.on { background: #3d5a26; border-color: var(--gold); font-weight: 700; }
+.nakarten { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
+.nakarte { padding: 8px 10px; border: 1px solid var(--rand); border-radius: 8px; background: rgba(0, 0, 0, .15); text-align: left; }
+.nakopf b { font-size: 16px; }
+.nakopf small { display: block; color: var(--pergament-2); font-size: 13px; }
+.namenge { display: grid; grid-template-columns: var(--tap) minmax(0, 1fr) var(--tap); gap: 6px; align-items: center; margin: 6px 0; text-align: center; }
+.namenge .btn { min-height: var(--tap); padding: 0; font-size: 22px; line-height: 1; }
+.namenge .btn[aria-disabled="true"] { opacity: .45; }
+.nagrund { margin: 6px 0; color: #ffcf9e; line-height: 1.3; }
