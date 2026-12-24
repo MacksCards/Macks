@@ -1,7 +1,7 @@
 """Baut die Alltagsleute: Karrenzieher, Jäger, Fischer. Gleicher Körper und gleiches Skelett wie der Holzfäller, eigenes Gesicht, eigene Kleidung.
 
 Aufruf:  $BLENDER_PY alltag.py karrenzieher|jaeger|fischer [stufe …] [nur=teil+teil] [probe] [ziel=<ordner>]
-Stufen:  koerper kopf kleider form fern backen backen_fern figur   (ohne Angabe: alle; „kleider:rock+strick“ baut nur diese)
+Stufen:  koerper kopf kleider form posen fern backen backen_fern figur   (ohne Angabe: alle; „kleider:rock+strick“ baut nur diese)
 Vorher müssen die Teile des Holzfällers und des Schwertkämpfers im Zwischenlager liegen (bauen.py bis=fein).
 Es läuft immer nur ein Programm; Dauer etwa 20 Minuten je Figur auf einem Kern.
 """
@@ -15,7 +15,7 @@ import leicht
 from lib import ausgabe, pruefer, bewegung as bw
 
 LEUTE = ('karrenzieher', 'jaeger', 'fischer')
-STUFEN = ['koerper', 'kleider', 'kopf', 'form', 'fern', 'backen', 'backen_fern', 'figur']
+STUFEN = ['koerper', 'kleider', 'kopf', 'form', 'posen', 'fern', 'backen', 'backen_fern', 'figur']
 
 
 def anmelden(wer):
@@ -44,8 +44,24 @@ def backen(wer, m, art, groesse, ueber, nur=None):
             continue
         leicht.holen = lambda x, n=n: holen_(x, n)
         leicht.bild_teil(wer, art, n, groesse, ueber)
+        if art == 'nah' and next(t for t in T.TEILE[wer] if t['name'] == n).get('oeffnen'):
+            import alltag_naht
+            alltag_naht.bild_ruhig(os.path.join(LAGER, f'{m.KZ}-nah-{n}'))
     leicht.holen = echt
     leicht.zusammenlegen(wer, art, groesse)
+
+
+def posen(wer, m):
+    """Über alle Bewegungen prüfen, dass kein unteres Kleidungsstück durch das obere sticht (m.POSEN), und es dort nach innen drücken."""
+    import alltag_naht
+    szene.leeren()
+    L = holen(f'{m.KZ}_leicht_nah')
+    arm = L['skelett']
+    rig = bw.Rig(arm)
+    schuh = next(o for n, o in L.items() if T.kurz(n) in ('schuhe', 'stiefel'))
+    B = m.bewegungen(arm, {s: bw.sohle_messen(schuh, rig, s) for s in 'lr'})
+    alltag_naht.posen_pruefen({n: o for n, o in L.items() if n != 'skelett'}, arm, B, m.POSEN, teile=m.meta().get('teile'))
+    sichern(f'{m.KZ}_leicht_nah', arm, *[o for n, o in L.items() if n != 'skelett'])
 
 
 def figur(wer, m, ziel):
@@ -133,6 +149,8 @@ if __name__ == '__main__':
                 getattr(m, t)()
         elif s == 'form':
             leicht.bauen(wer)
+        elif s == 'posen':
+            posen(wer, m)
         elif s == 'fern':
             leicht.fernform(wer)
         elif s == 'backen':

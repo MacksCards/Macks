@@ -92,11 +92,15 @@ def planke(b, i, seite):
     material.zuweisen(o, TEER() if i < 2 else FARBE_() if i == 5 else HOLZ())
     f = [o]
     if i:                                              # Nieten entlang der Überlappung
-        ku = material.schlicht('#5d4a36', 0.55, 0.6, 'niete')
-        for a in np.arange(0.02, 0.99, 0.021):
-            qq = KANTEN[i] - 0.012
+        ku = material.schlicht('#75603f' if i >= 2 else '#4a3f34', 0.65, 0.35, 'niete' if i >= 2 else 'niete_u')      # angelaufen, fast holzfarben
+        versatz = rng.uniform(0, 0.021)                # jede Planke beginnt woanders – keine senkrechten Reihen
+        for a in np.arange(0.012 + versatz, 0.985, 0.021):
+            if rng.uniform() < 0.22:                   # manche sind überstrichen oder zugekittet
+                continue
+            a = a + rng.uniform(-0.006, 0.006)
+            qq = KANTEN[i] - 0.012 + rng.uniform(-0.0035, 0.0035)
             p, p2 = rumpf(a, qq, 2 * T_, seite), rumpf(a, qq, 2 * T_ + 0.01, seite)
-            k = nagel(p, p2 - p, 0.0030, 0.0014, False, int(a * 1000))
+            k = nagel(p, p2 - p, rng.uniform(0.0017, 0.0023), 0.0008, False, int(a * 1000))
             material.zuweisen(k, ku)
             f.append(k)
     # leicht: Außenfläche und die untere Kante, die über die nächste Planke greift

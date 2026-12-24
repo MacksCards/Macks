@@ -179,7 +179,7 @@ def raender_rund(o, runden=6, staerke=0.35, ecke=0.35):
     szene.setze_punkte(o, P)
 
 
-def saum_glatt(o, vor, weich=0.006, ecke=40):
+def saum_glatt(o, vor, weich=0.006, ecke=40, gleich=1.0):
     """Randpunkte der leichten Fassung in gleichen Abständen auf die geglättete Saumlinie der feinen Fassung setzen.
     Echte Ecken (Knick über „ecke“ Grad) bleiben Ecken, alles dazwischen wird eine ruhige Linie statt einer Zackenkante."""
     from scipy.ndimage import gaussian_filter1d, maximum_filter1d
@@ -234,6 +234,8 @@ def saum_glatt(o, vor, weich=0.006, ecke=40):
                 weg = n
             for k in range(a, b):
                 neu[k % len(w)] = u + weg * (k - a) / (b - a)
+        if gleich < 1:                            # gleich < 1: jeder Punkt bleibt näher bei seinem Ort (sonst verdrehen sich hohe, schmale Bünde)
+            neu = gleich * neu + (1 - gleich) * (neu + (t - neu + n / 2) % n - n / 2)
         q = np.stack([np.interp(neu % n, np.arange(n + 1), np.r_[s[:, x], s[:1, x]]) for x in range(3)], 1)
         P[w] = q
     szene.setze_punkte(o, P)
@@ -309,8 +311,10 @@ def bauen(wer):
                 if t.get('unter') or t.get('weg'):
                     krumen_weg(o, 12)
                 if vor:
-                    saum_glatt(o, vor, t.get('saum', 0.006))
+                    saum_glatt(o, vor, t.get('saum', 0.006), gleich=t.get('saum_gleich', 1.0))
                     szene.loeschen(vor)
+                if t.get('annaehen'):      # Ärmel an den Rumpf nähen (siehe alltag_naht.py): ein einziges Netz
+                    o = t['annaehen'](o, aus)
                 if t.get('kante'):
                     o = umschlagen(o, t['kante'])
             else:
@@ -429,7 +433,7 @@ def bild_teil(wer, art, name, groesse, ueber):
     szene.leeren()
     kz = T.KUERZEL[wer]
     L = holen(f'{kz}_leicht_{art}')
-    L.pop('skelett')
+    arm = L.pop('skelett')
     for o in L.values():
         o.modifiers.clear()
         o.parent = None
@@ -472,6 +476,8 @@ def bild_teil(wer, art, name, groesse, ueber):
         um = [o for n, o in L.items() if T.kurz(n) in t['umgebung']]
     elif wer == 'soldat':                                             # Arme, Hände und Scheide schwingen: ihr Schatten darf nicht eingebrannt sein
         um = [o for o in um if name.startswith(('hand', 'scheide')) or not o.name.startswith(('hand', 'kollerarm', 'scheide'))]
+    if name != 'figur' and art == 'nah' and t.get('oeffnen'):          # mit abgespreizten Armen und Beinen backen
+        t['oeffnen'](ich, fein, arm)
     kw = dict(T.BACKEN)
     if ueber == 1:
         kw['strahlen_ao'] = 6

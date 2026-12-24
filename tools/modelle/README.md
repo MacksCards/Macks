@@ -142,6 +142,16 @@ Karrenzieher, Jäger und Fischer haben Körper und Skelett des Arbeiters, aber e
 - **Ein- und ausschalten:** `teile` in der JSON-Datei sagt, bei welcher Bewegung ein Zusatzteil zu sehen ist (Jäger: `armbrust`, `bolzen`, `reh`;
   Fischer: `buendel`, `wurfnetz`, `leine`, `fang`). Deshalb darf der Jäger etwas mehr Dreiecke haben (`grenze_dreiecke`): nie ist alles zugleich zu sehen.
 - **Treffer:** `zielen_schiessen` (Bolzen löst sich) und `netz_werfen` (Netz berührt das Wasser) tragen `treffer` und `trefferpunkt`.
+- **Ärmel und Rumpf sind ein Stück** (`alltag_naht.py`): Zwei getrennte Netze klaffen oder stechen an der Achsel, sobald der Arm sich hebt.
+  `oberteil_teil` baut deshalb Rumpf und Ärmel einzeln leicht, näht sie mit `annaehen` zusammen, rundet die Schulter (`kappe_rund`) und
+  verteilt die Gewichte weich über die Naht. Strickbünde entstehen als drei saubere Ringe (`_bund_neu`).
+- **Schritt der Hose:** `alltag_kleider.schritt_glatt` macht aus der engen Falte im Schritt einen ruhigen Sattel, `nur_loecher` schließt kleine Lücken.
+- **Backen mit abgespreizten Armen** (`oeffnen`): Sonst trifft der Suchstrahl in Achsel und Armbeuge den falschen Stoff. Wo die feine Form in sich
+  gefaltet ist, liegt eine glatte Lage gleichen Stoffs darüber (`unterlegen`); `bild_ruhig` heilt danach Bildpunkte, die nur die Rückseite des Stoffs
+  getroffen haben (sonst schwarze Flecken).
+- **Stufe `posen`** (nach `form`): spielt alle Bewegungen durch und drückt untere Kleidung dort nach innen, wo sie durch die obere sticht (`POSEN` je Figur).
+- **Neue Haken in `leicht.py`** (nur wirksam, wenn ein Teil sie nennt): `annaehen`, `oeffnen`, `saum_gleich`.
+- **Jäger:** `gehen` ist das ruhige Gehen ohne Beute, `tragen` das mit dem Reh auf den Schultern.
 - **Karren und Boot:** `cd tools/modelle/fahrzeuge; $BLENDER_PY karren.py ziel=<ordner>` und `fischerboot.py ziel=<ordner>`
   (`nurbild bild=<datei>` zeigt nur die feine Vorlage). `holzbau.py` baut Balken und Bretter mit Maserung, Nägeln und abgenutzten Kanten.
 - **Passt zusammen:** `fahrzeuge/masse.py` ist die eine Quelle für alles Gemeinsame – Höhe der Deichselgriffe, Radumfang und Schrittlänge, Ruderbank,

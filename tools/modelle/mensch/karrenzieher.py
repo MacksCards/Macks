@@ -3,10 +3,11 @@ import os
 import sys
 import alltag_kleider as kl
 from alltag_kleider import *
+import alltag_naht as an
 import teile as T
 
 KZ = 'k'
-FARBE = dict(kittel='#a3987c', hose='#4c4136', strumpf='#8b8069', tuch='#7d4030')
+FARBE = dict(kittel='#a07c45', hose='#43382e', strumpf='#8f8468', tuch='#86301f')
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'fahrzeuge'))
 import masse                                   # noqa: E402
 GRIFF = dict(x=masse.HOLM, y=masse.ACHSE + masse.GRIFF_Y, z=masse.GRIFF_Z)      # Mitte der Hände an den Deichselgriffen (halbe Breite, nach hinten, Höhe)
@@ -15,7 +16,8 @@ ACHSE = masse.ACHSE                            # so weit hinter dem Karrenzieher
 
 def kittel():
     """Weiter Leinenkittel, am Hals geschlitzt, vom Strick gehalten."""
-    o = oberteil('k', 'kittel', schlitz=(0.782, 0.018), rumpf=0.0055, arm=0.013, bauch=0.007, faelt=-0.055)
+    o = oberteil('k', 'kittel', schlitz=(0.782, 0.018), rumpf=0.0055, arm=0.013, bauch=0.009, faelt=-0.055, achsel=0.034)
+    an.kappe_rund(o)
     sichern('k_kittel_roh', o)
 
 
@@ -38,13 +40,12 @@ def kittel_fein():
     h += np.where((a > 1.4) & (P[:, 2] < 0.72), saumkante(rd, 0.0130, 0.0013, 0.0016), 0)        # Bündchen
     rueck = (P[:, 1] > 0) & (P[:, 2] > 0.60)
     h += np.where(rueck, -0.0012 * np.exp(-((P[:, 2] - 0.800 + 0.10 * np.abs(P[:, 0])) / 0.0014) ** 2), 0)      # Schulterpasse hinten
-    h += kl.naht_flach(P)
     sk.verschieben(o, h)
     P = szene.punkte(o)
     # Flicken auf dem rechten Ellenbogen
     el = g['r-elbow']
     fl = aufnaeher(o, lambda Q: 0.021 - np.abs(np.linalg.norm(Q - el - [-0.012, 0.030, 0.006], axis=1)) + 0.0016 * sk.rauschen(Q, 60, 1, 4) - 9.0 * ((Q - el) @ np.array([0.5, -0.8, -0.2]) > 0.0), 0.0010, 0.0018, 'flicken', 0.0028)
-    material.zuweisen(fl, material.leinen('#948a6e', 'flickenleinen', muster=1.2, schmutz=0.2))
+    material.zuweisen(fl, material.leinen('#7f6a4a', 'flickenleinen', muster=1.2, schmutz=0.2))
     kn = []
     for z, x in ((0.794, 0.012),):
         c = strahl_punkt(o, (x, -0.4, z), (0, 1, 0))
@@ -59,7 +60,7 @@ def kittel_fein():
 
 
 def rock():
-    o, form = kl.rock('k', ('k_kittel_roh', 'kittel'), 'a_hose_roh', ZU=0.392, weit=0.024)
+    o, form = kl.rock('k', ('k_kittel_roh', 'kittel'), 'a_hose_roh', ZU=0.392, weit=0.032, zu=0.05)
     sichern('k_rock_form', form)
 
 
@@ -80,7 +81,7 @@ def rock_fein():
 
 
 def strick():
-    kl.strick('k', [('k_kittel_roh', 'kittel'), ('k_rock_roh', 'rock')])
+    kl.strick('k', [('k_kittel_roh', 'kittel'), ('k_rock_roh', 'rock')], eng=0.0025)
 
 
 def halstuch():
@@ -99,9 +100,10 @@ BAUEN = ['kittel', 'rock', 'kittel_fein', 'rock_fein', 'strick', 'halstuch', 'mu
 EXTRA = dict(hut=44)
 FERN = 1060
 LOSE = ()
+POSEN = [('rock', 'hose', 0.004, 0.36, 0.9), ('rock', 'kittel', 0.002, 0.54, 0.594, 0.02), ('strick', 'kittel', 0.0015, 0.585, 0.609, 0.014), ('strick', 'rock', 0.0015, 0.585, 0.616, 0.014)]
 
-SCHICHT = [('strick', 'kittel', 0.002), ('strick', 'rock', 0.002), ('kittel', 'kopf', 0.004), ('halstuch', 'kopf', 0.003), ('halstuch', 'kittel', 0.002), ('rock', 'hose', 0.005), ('hose', 'struempfe', 0.004), ('schuhe', 'struempfe', 0.003),
-           ('aermel_l', 'hand_l', 0.003), ('aermel_r', 'hand_r', 0.003)]
+SCHICHT = [('strick', 'kittel', 0.002), ('strick', 'rock', 0.002), ('rock', 'kittel', 0.002), ('kittel', 'kopf', 0.004), ('halstuch', 'kopf', 0.003), ('halstuch', 'kittel', 0.002), ('rock', 'hose', 0.005), ('hose', 'struempfe', 0.004), ('schuhe', 'struempfe', 0.003),
+           ('kittel', 'hand_l', 0.003), ('kittel', 'hand_r', 0.003)]
 
 
 def _kopf(kz, unter, nah=980, dazu=()):
@@ -114,9 +116,47 @@ def _haende(ab=1.74, nah=236):
     return [dict(name=f'hand_{s}', form=T.hand_form(s, ab), fein=[('a_kopf', f'hand_{s}')], nah=nah, stuecke=4, bild=1.1, kaefig=0.006, glatt=0) for s in 'lr']
 
 
-def _aermel(lager, teil, rumpf, dazu=(), **kw):
-    kz = lager[0]
-    return [dict(name=f'aermel_{s}', fertig=True, form=[(f'{kz}_aermel_form', f'aermel_{s}')], fein=[(lager, teil), *dazu], nah=364, nachher=kl.ansatz(s, rumpf), stuecke=2, weit=0.03, kaefig=0.016, gewichte=kl.aermel_gewichte, umgebung=[], **kw) for s in 'lr']
+_SEIL = []
+
+
+def _seilradius(P):
+    """Abstand der Seilmitte von der Leibesmitte in Richtung jedes Punkts; dazu Richtung und eigener Abstand."""
+    if not _SEIL:
+        L = holen('k_strick_form')
+        Q = szene.punkte(L['strick'])[:100].reshape(5, 20, 3).mean(0)          # die ersten 5 Reihen sind der doppelte Ring um den Leib
+        for o in L.values():
+            szene.loeschen(o)
+        w = np.arctan2(Q[:, 0], -(Q[:, 1] + 0.012))
+        i = np.argsort(w)
+        _SEIL.append((w[i], np.hypot(Q[:, 0], Q[:, 1] + 0.012)[i], Q[i, 2]))
+    w, r, z = _SEIL[0]
+    a = np.arctan2(P[:, 0], -(P[:, 1] + 0.012))
+    d = np.hypot(P[:, 0], P[:, 1] + 0.012)
+    return np.interp(a, w, r, period=2 * np.pi), np.interp(a, w, z, period=2 * np.pi), d
+
+
+def ueber_strick(P, rd=None):
+    """Der Kittel bauscht sich rundum über den Strick – kein Spalt zwischen Stoff und Gürtel."""
+    r, z, d = _seilradius(P)
+    h = P[:, 2] - z
+    k = sk.weich(h, 0.052, 0.020) * sk.weich(h, 0.004, 0.012) * (d < 0.19)
+    unten = sk.weich(h, 0.010, 0.002) * (d < 0.19)
+    ziel = np.maximum(d, r + 0.0035)
+    neu = d * (1 - k) + ziel * k
+    neu = neu * (1 - unten) + np.minimum(neu, r - 0.0100) * unten
+    P[:, 0] *= neu / d
+    P[:, 1] = (P[:, 1] + 0.012) * neu / d - 0.012
+    return P
+
+
+def unter_strick(P, rd=None):
+    """Die geraffte Oberkante des Rocks liegt ganz unter dem Strick."""
+    r, z, d = _seilradius(P)
+    k = sk.weich(P[:, 2] - z, -0.022, -0.008)
+    neu = d * (1 - k) + np.minimum(d, r - 0.0070) * k
+    P[:, 0] *= neu / d
+    P[:, 1] = (P[:, 1] + 0.012) * neu / d - 0.012
+    return P
 
 
 def TEILE():
@@ -124,12 +164,11 @@ def TEILE():
         _kopf('k', ['kittel']),
         dict(name='hut', fertig=True, form=[('k_hut_form', 'hut')], fein=[('k_hut', 'hut')], nah=410, stuecke=5, knochen='kopf', kaefig=0.008),
         *_haende(),
-        dict(name='kittel', form=rumpf_form('k_kittel_roh', 'kittel'), fein=[('k_kittel', 'kittel'), ('k_kittel', 'kittelknopf')], nah=560, kante=0.0040, stuecke=3, weit=0.03, anpassen=kl.armloch_guertel, kaefig=0.012, gewichte=T.weste_gewichte, umgebung=['halstuch', 'strick']),
-        *_aermel('k_kittel', 'kittel', 'kittel', [('k_kittel', 'flicken')]),
-        dict(name='rock', fertig=True, form=[('k_rock_form', 'rock')], fein=[('k_rock', 'rock')], nah=420, stuecke=4, weit=0.03, kaefig=0.010, gewichte=kl.rock_gewichte, umgebung=['strick']),
-        dict(name='strick', fertig=True, form=[('k_strick_form', 'strick')], fein=[('k_strick', 'strick')], nah=260, stuecke=6, bild=1.2, gewichte=T.nur_taille, kaefig=0.0045),
+        an.oberteil_teil('kittel', 'k', 'k_kittel_roh', 'kittel', [('k_kittel', 'kittel'), ('k_kittel', 'kittelknopf'), ('k_kittel', 'flicken')], 560, anpassen=ueber_strick, umgebung=['halstuch', 'strick']),
+        dict(name='rock', fertig=True, form=[('k_rock_form', 'rock')], fein=[('k_rock', 'rock')], nah=420, stuecke=4, weit=0.03, kaefig=0.010, gewichte=lambda P, W, n: kl.rock_gewichte(P, W, n, 0.042), anpassen=unter_strick, umgebung=['strick'], oeffnen=an.oeffnen),
+        dict(name='strick', fertig=True, form=[('k_strick_form', 'strick')], fein=[('k_strick', 'strick')], nah=260, stuecke=6, bild=1.2, gewichte=T.nur_taille, kaefig=0.0045, oeffnen=an.strick_unterlegen),
         dict(name='halstuch', fertig=True, form=[('k_halstuch_form', 'halstuch')], fein=[('k_halstuch', 'halstuch')], nah=290, stuecke=4, weit=0.02, gewichte=T.kragen_gewichte, kaefig=0.006),
-        dict(name='hose', form=[('a_hose_roh', 'hose')], fein=[('k_hose', n) for n in ('hose', 'flicken', 'bund_l', 'bund_r', 'bandschleife_l', 'bandschleife_r')], nah=300, saum=0.009, stuecke=5, unter=['rock'], weg=lambda c: c[:, 2] > 0.52, tiefe=0.03, rand=4, weit=0.03, kaefig=0.014, anpassen=kl.schlank_unter_rock, gewichte=kl.hose_unter_rock),
+        dict(name='hose', form=[('a_hose_roh', 'hose')], fein=[('k_hose', n) for n in ('hose', 'flicken', 'bund_l', 'bund_r', 'bandschleife_l', 'bandschleife_r')], nah=300, saum=0.009, stuecke=5, unter=['rock'], weg=lambda c: c[:, 2] > 0.52, tiefe=0.03, rand=4, weit=0.03, kaefig=0.014, anpassen=kl.schlank_unter_rock, gewichte=kl.hose_unter_rock, oeffnen=an.oeffnen),
         dict(name='struempfe', form=[('a_strumpf_roh', 'strumpf')], fein=[('k_strumpf', 'strumpf')], nah=170, stuecke=4, bild=0.7, unter=['schuhe'], tiefe=0.03, rand=5),
         dict(name='schuhe', form=T.gefuellt([('a_schuhe', n) for n in ('schuh_l', 'sohle_l', 'schuh_r', 'sohle_r')]), fein=[('k_schuhe', n) for n in ('schuh_l', 'sohle_l', 'schuh_r', 'sohle_r')], nah=466, wichtig=T.schuh_wichtig, stuecke=8, bild=0.8, kaefig=0.010),
     ]

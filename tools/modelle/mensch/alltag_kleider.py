@@ -21,7 +21,7 @@ def armloch(P, tief=0.0):
 
 
 def oberteil(kz, name, saum=0.565, hals=lambda P: 0.862 + 0.28 * (P[:, 1] + 0.01) - P[:, 2], schlitz=None, bis=1.87, rumpf=0.008, arm=0.026,
-             faelt=-0.13, steif=10, biegen=0.35, masse=0.22, bauch=0.010, gurt=True):
+             faelt=-0.13, steif=10, biegen=0.35, masse=0.22, bauch=0.010, gurt=True, achsel=None):
     """Rumpf und lange Ärmel aus einem Stück Stoff, in echte Falten gefallen: am Saum, am Hals und am Handgelenk gehalten."""
     g = g_()
 
@@ -39,6 +39,9 @@ def oberteil(kz, name, saum=0.565, hals=lambda P: 0.862 + 0.28 * (P[:, 1] + 0.01
     fest = np.maximum.reduce([unten, sk.weich(a, bis - 0.055, bis - 0.030), sk.weich(rand_abstand(o), 0.012, 0.004) * (P[:, 2] > 0.75) * ru])
     sk.stoff_fallen(o, puppe(), bilder=36, fest=fest, schrumpf=faelt, steif=steif, biegen=biegen, masse=masse, abstand=0.003)
     sk.glaetten(o, 1, 0.5)
+    if achsel is not None:                       # Achsel höher, Ärmel ohne Naht am Ellenbogen (Ärmel wird später angenäht, siehe alltag_naht.py)
+        import alltag_naht
+        alltag_naht.in_form(o, hub=achsel)
     return o
 
 
@@ -184,7 +187,7 @@ def ohne_arme(ob, grenze=0.133):
     return schneiden(ob, np.where(P[:, 2] < 0.70, grenze - np.abs(P[:, 0]), -1), 'rumpf')
 
 
-def rock(kz, oben, beine, ZO=0.606, ZU=0.395, weit=0.040, raffen=13, spalten=30, saat=1, name='rock'):
+def rock(kz, oben, beine, ZO=0.606, ZU=0.395, weit=0.040, raffen=13, spalten=30, saat=1, name='rock', zu=0.11):
     """Unterteil des Kittels: am Seil gerafft, fällt als echter Stoff über die Hose. Leichte Form mit umgeschlagenem Saum."""
     ru, ho = ohne_arme(holen(oben[0])[oben[1]]), holen(beine)['hose']
     n, m = 240, 54
@@ -209,7 +212,7 @@ def rock(kz, oben, beine, ZO=0.606, ZU=0.395, weit=0.040, raffen=13, spalten=30,
     X = np.array([P[i][sp] for i in (0, 4, 13, 24, 36, 46, 53)])
     mitte = np.array([0, -0.012, 0])
     ein = X[-1] + (X[-1] - mitte * [1, 1, 0]) * [-0.045, -0.045, 0] + [0, 0, 0.004]
-    oben_ = X[0] + (X[0] - mitte * [1, 1, 0]) * [-0.11, -0.11, 0] - [0, 0, 0.004]      # schließt den Spalt hinter dem Seil
+    oben_ = X[0] + (X[0] - mitte * [1, 1, 0]) * [-zu, -zu, 0] - [0, 0, 0.004]      # schließt den Spalt hinter dem Seil
     form = ringnetz([oben_, *X, ein], (False, False), name)
     sichern(f'{kz}_{name}_roh', o)
     return o, form
@@ -219,10 +222,10 @@ def _rockschwung(P):
     return sk.weich(P[:, 2], 0.600, 0.475)
 
 
-def rock_gewichte(P, W, namen):
+def rock_gewichte(P, W, namen, mitte=0.020):
     from teile import taille
     k = _rockschwung(P)
-    l = sk.weich(P[:, 0], -0.020, 0.020)
+    l = sk.weich(P[:, 0], -mitte, mitte)
     Z = np.zeros_like(W)
     Z[:, namen.index('huefte')] = 1 - k
     Z[:, namen.index('oberschenkel_l')] = k * l
@@ -280,14 +283,14 @@ def seil(linie, radius, steigung=None, name='seil', litzen=3, ecken=9, geschloss
     return zusammen(name, *aus)
 
 
-def strick(kz, lagen, farbe='#a98f62', z=TA - 0.002, r=0.0056, unten=0.105):
+def strick(kz, lagen, farbe='#a98f62', z=TA - 0.002, r=0.0056, unten=0.105, eng=0.0):
     """Strick als Gürtel: zweimal um den Leib, vorn verknotet, die Enden hängen herunter."""
     obs = [ohne_arme(holen(l)[t]) if t != 'hose' else holen(l)[t] for l, t in lagen]
     fein_, form = [], []
     for i, dz in enumerate((r * 0.98, -r * 0.98)):
         M = np.array([0, -0.012, z + dz])
         _, L, Ri = ringband(obs, M, (0, 0, 1), (0, -1, 0), 0.010, 0.002, 0.0008, 200, 7, 0.1, 'q', 0.3, 4.0, lambda w: -0.004 * np.cos(w))
-        L = L + Ri * (r * 0.55) + np.c_[0 * L[:, :2], 0.0010 * np.sin(np.linspace(0, 6.28, 200, endpoint=False) * 3 + i)]
+        L = L + Ri * (r * 0.55 - eng) + np.c_[0 * L[:, :2], 0.0010 * np.sin(np.linspace(0, 6.28, 200, endpoint=False) * 3 + i)]
         fein_.append(seil(np.vstack([L, L[:1]]), r, geschlossen=True))
         if i == 0:
             La, Rn = L, Ri
@@ -341,10 +344,44 @@ def hose_schmaler(quelle, ziel, staerke=0.20, bund=0.0, schaft=0.236):
     sichern(ziel, *aus)
 
 
-def schmale_hose(lager):
+def schritt_glatt(roh, fein_, tief=0.365, hoch=0.500):
+    """Zwischen den Beinen hängt die weite Hose in tiefen Falten (vorn klafft sonst ein dunkles Loch): Schritt zu einem ruhigen Sattel spannen."""
+    A = holen(roh)
+    o = A['hose']
+    o.modifiers.clear()
+    P0 = szene.punkte(o)
+
+    def maske(P):
+        return sk.weich(np.abs(P[:, 0]), 0.078, 0.046) * sk.maske_band(P[:, 2], tief - 0.05, hoch, 0.045)
+    sk.glaetten(o, 700, 0.6, maske=maske(P0), formtreu=False)
+    sk.glaetten(o, 25, 0.6, maske=sk.weich(P0[:, 2], 0.315, 0.275), formtreu=False)                # der Rand unter dem Knie ohne Zacken
+    B = holen(fein_)
+    q = B['hose']
+    q.modifiers.clear()
+    # Die feine Hose ist die zweimal unterteilte grobe plus Naht und Knitter: beides auf die neue Form übertragen
+    a, b = szene.kopie(o, 'vorher'), szene.kopie(o, 'nachher')
+    szene.setze_punkte(a, P0)
+    for x in (a, b):
+        szene.unterteilen(x, 2)
+    if len(a.data.vertices) != len(q.data.vertices):
+        raise RuntimeError('feine und grobe Hose passen nicht zusammen')
+    h = np.einsum('ij,ij->i', szene.punkte(q) - szene.punkte(a), szene.normalen(a))
+    szene.setze_punkte(q, szene.punkte(b) + szene.normalen(b) * np.clip(h, -0.003, 0.003)[:, None])
+    sk.glaetten(q, 25, 0.5, maske=sk.maske_band(szene.punkte(q)[:, 2], tief - 0.05, 0.44, 0.03) * sk.weich(np.abs(szene.punkte(q)[:, 0]), 0.075, 0.050))      # innen an den Schenkeln fransenfrei
+    sichern(roh, o)
+    sichern(fein_, q)
+
+
+def schmale_hose(lager, ruhig=0):
     """Wie teile.hose_mit_futter, aber mit der eigenen (engeren) Hose."""
     from teile import hose_mit_futter
-    return lambda haut, aus: hose_mit_futter(haut, lambda n, t: aus(lager, t))
+    
+    def f(haut, aus):
+        o = hose_mit_futter(haut, lambda n, t: aus(lager, t))
+        if ruhig:
+            sk.glaetten(o, ruhig, 0.5, maske=sk.weich(szene.punkte(o)[:, 2], 0.275, 0.315))      # die feinen Falten kommen aus dem Bild
+        return o
+    return f
 
 
 def armloch_glatt(P, rd=None):
@@ -683,7 +720,7 @@ def hut_j():
     sn = sk.wulst(formen.kurve(np.array([p + q * 0.002 + t_ * a * 0.0085 + [0, 0, b * 0.0075] for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1), (-1, -1))]), 48)[:-1], 0.0014, True, 'schnalle', 1, None, 8)
     material.zuweisen(sn, material.messing('#a98b52', 'hutschnalle'))
     material.zuweisen(ba, material.leder('#3a2415', 'hutleder', schmutz=0.15))
-    material.zuweisen(o, material.filz('#4b4a30', 'jagdfilz', schmutz=0.18))
+    material.zuweisen(o, material.filz('#656340', 'jagdfilz', schmutz=0.16))
     # Fasanenfedern: steckt rechts im Band hinter der hochgeschlagenen Krempe, schwingt nach hinten
     fu = np.array([-KX * 1.06, -0.012, 0.006])
     fo, fe = [], []

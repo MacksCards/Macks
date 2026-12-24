@@ -4,7 +4,8 @@ import os
 import sys
 import alltag_kleider as kl
 from alltag_kleider import *
-from karrenzieher import _kopf, _haende, _aermel
+import alltag_naht
+from karrenzieher import _kopf, _haende
 import teile as T
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'fahrzeuge'))
 import masse                                   # noqa: E402
@@ -15,7 +16,8 @@ SAUM = 0.520
 
 
 def pullover():
-    o = oberteil('f', 'pullover', saum=SAUM, hals=lambda P: 0.860 + 0.24 * (P[:, 1] + 0.01) - P[:, 2], bis=1.84, rumpf=0.0100, arm=0.0110, bauch=0.004, faelt=-0.05, steif=12, biegen=1.1, masse=0.40, gurt=False)
+    o = oberteil('f', 'pullover', saum=SAUM, hals=lambda P: 0.860 + 0.24 * (P[:, 1] + 0.01) - P[:, 2], bis=1.84, rumpf=0.0100, arm=0.0110, bauch=0.004, faelt=-0.05, steif=12, biegen=1.1, masse=0.40, gurt=False, achsel=0.034)
+    alltag_naht.kappe_rund(o)
     # Bund: liegt rundum gleichmäßig an, unten gerade
     P = szene.punkte(o)
     w, _, R0 = umfang([ohne_arme(szene.kopie(o, 'q')), holen('s_hose_roh')['hose']], 0.552, 240, glatt=16)
@@ -71,7 +73,6 @@ def pullover_fein():
     h = ru * ((1 - np.maximum(bund, passe)) * rumpf_ + np.maximum(bund, passe) * rip_r) + (1 - ru) * ((1 - man) * arm_h + man * rip_a) + zopf
     h += -0.0016 * np.exp(-((P[:, 2] - 0.767) / 0.0015) ** 2) * ru
     h += sk.knitter(P, 13, 0.0016, 44) + 0.0008 * sk.rauschen(P, 34, 2, 12)
-    h += kl.naht_flach(P)
     rd = rand_abstand(o)
     h += np.where((P[:, 2] < 0.60) | (a > 1.5), 0.0012 * np.exp(-((rd - 0.003) / 0.0025) ** 2), 0)
     sk.verschieben(o, h)
@@ -114,6 +115,7 @@ def rollkragen():
 def beinkleid():
     kl.hose_schmaler('s_hose_roh', 'f_hose_roh', 0.26, 0.48, 0.268)
     kl.hose_schmaler('s_hose', 'f_hose', 0.26, 0.48, 0.268)
+    kl.schritt_glatt('f_hose_roh', 'f_hose')
     umfaerben('f_hose', 'f_hose', {'hose': material.wolle(FARBE['hose'], 'segeltuch', schmutz=0.5)})
 
 
@@ -154,6 +156,14 @@ def _lang_nach(d):
     return rahmen(d, [0.3, 1.0, 0.1]) @ rahmen(LEINE, [1.0, 0.0, 0.0]).T
 
 
+def _mitdrehen(S, d):
+    """Die Leine auf kürzestem Weg in die neue Richtung drehen (ohne Umklappen um die eigene Achse)."""
+    a = S @ LEINE
+    v, c = np.cross(a, d), float(a @ d)
+    K = np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]])
+    return (np.eye(3) + K + K @ K / max(1 + c, 1e-6)) @ S
+
+
 def _griff():
     if not _G:
         import bewegungen as be
@@ -177,12 +187,13 @@ BAUEN.append('aermel')
 EXTRA = dict(hut=70, buendel=18, wurfnetz=70, fang=30, leine=6)
 FERN = 925
 LOSE = ('buendel', 'wurfnetz', 'fang', 'leine')
-SCHICHT = [('pullover', 'kopf', 0.005), ('rollkragen', 'kopf', 0.003), ('pullover', 'hose', 0.006), ('stulpen', 'hose', 0.004), ('stulpen', 'stiefel', 0.002), ('aermel_l', 'hand_l', 0.003), ('aermel_r', 'hand_r', 0.003)]
+SCHICHT = [('pullover', 'kopf', 0.005), ('rollkragen', 'kopf', 0.003), ('pullover', 'hose', 0.006), ('stulpen', 'hose', 0.004), ('stulpen', 'stiefel', 0.002), ('pullover', 'hand_l', 0.003), ('pullover', 'hand_r', 0.003)]
+POSEN = [('pullover', 'hose', 0.004, 0.50, 0.9)]
 
 
-def saum_gewichte(P, W, namen):
+def saum_gewichte(P, Z, namen):
     """Pullover: oben wie eine Weste; der Bund liegt auf der Hüfte und gibt unten den Schenkeln nach."""
-    Z = T.weste_gewichte(P, W, namen)
+    Z = T.taille(P, Z, namen)
     k = 0.75 * sk.weich(P[:, 2], 0.575, 0.505)
     l = sk.weich(P[:, 0], -0.045, 0.045)
     Z = Z * (1 - k)[:, None]
@@ -191,19 +202,28 @@ def saum_gewichte(P, W, namen):
     return Z
 
 
+def netz_schnitt(o):
+    """Abwicklung des Wurfnetzes: jeder Garnstreifen und jeder Schwimmer ein Stück."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    F = szene.dreiecke(o)
+    n = len(o.data.vertices)
+    k = np.r_[F[:, :2], F[:, 1:]]
+    return connected_components(coo_matrix((np.ones(len(k)), (k[:, 0], k[:, 1])), (n, n)), directed=False)[1][F[:, 0]]
+
+
 def TEILE():
     return [
         _kopf('f', ['pullover', 'rollkragen'], nah=960),
         dict(name='hut', fertig=True, form=[('f_hut_form', 'hut')], fein=[('f_hut', 'hut')], nah=380, stuecke=5, knochen='kopf', kaefig=0.008),
         *_haende(nah=226),
         dict(name='rollkragen', fertig=True, form=[('f_rollkragen_form', 'rollkragen')], fein=[('f_rollkragen', 'rollkragen')], nah=144, stuecke=2, weit=0.02, gewichte=T.kragen_gewichte, kaefig=0.007),
-        dict(name='pullover', form=rumpf_form('f_pullover_roh', 'pullover'), fein=[('f_pullover', 'pullover')], nah=520, kante=0.0050, stuecke=3, weit=0.03, kaefig=0.012, anpassen=kl.armloch_glatt, gewichte=saum_gewichte, umgebung=['rollkragen']),
-        *_aermel('f_pullover', 'pullover', 'pullover', [('f_pullover', 'flicken')]),
-        dict(name='hose', form=kl.schmale_hose('f_hose_roh'), fein=[('f_hose', 'hose')], nah=330, stuecke=5, unter=['pullover'], weg=lambda c: c[:, 2] > 0.560, umgebung=['pullover', 'stulpen'], tiefe=0.03, rand=6, weit=0.03, kaefig=0.012, gewichte=T.hose_gewichte),
+        alltag_naht.oberteil_teil('pullover', 'f', 'f_pullover_roh', 'pullover', [('f_pullover', 'pullover'), ('f_pullover', 'flicken')], 560, runden=18, kante=0.0050, saum_gleich=0.0, bund=SAUM + 0.006, wichtig=lambda P: 0.8 * sk.weich(P[:, 2], 0.600, 0.570), rumpf=saum_gewichte, umgebung=['rollkragen']),
+        dict(name='hose', form=kl.schmale_hose('f_hose_roh', 14), fein=[('f_hose', 'hose')], nah=430, stuecke=5, unter=['pullover'], weg=lambda c: c[:, 2] > 0.560, umgebung=['pullover', 'stulpen'], tiefe=0.03, rand=6, weit=0.03, kaefig=0.012, gewichte=T.hose_gewichte, annaehen=alltag_naht.nur_loecher(14), oeffnen=alltag_naht.oeffnen),
         dict(name='stiefel', form=T.gefuellt([('f_stiefel', n) for n in ('stiefel_l', 'sohle_l', 'stiefel_r', 'sohle_r')]), fein=[('f_stiefel', n) for n in ('stiefel_l', 'sohle_l', 'stiefel_r', 'sohle_r')], nah=400, wichtig=T.schuh_wichtig, stuecke=8, bild=0.8, kaefig=0.010, weit=0.02),
         dict(name='stulpen', fertig=True, form=[('f_stiefel_form', 'stulpen')], fein=[('f_stiefel', 'stulpe_l'), ('f_stiefel', 'stulpe_r')], nah=208, stuecke=4, bild=0.9, gewichte=T.nur_schienbein, kaefig=0.006),
         dict(name='buendel', fertig=True, form=[('f_buendel_form', 'buendel_nah')], fein=[('f_buendel', 'buendel')], nah=130, stuecke=3, knochen='werkzeug_r', kaefig=0.008, bild=0.7, umgebung=[]),
-        dict(name='wurfnetz', fertig=True, form=[('f_wurfnetz_form', 'wurfnetz_nah')], fein=[('f_wurfnetz', 'wurfnetz')], nah=512, stuecke=60, knochen='last', kaefig=0.006, bild=0.35, umgebung=[], schnittmuster=lambda o: np.arange(len(szene.dreiecke(o))) // 2),
+        dict(name='wurfnetz', fertig=True, form=[('f_wurfnetz_form', 'wurfnetz_nah')], fein=[('f_wurfnetz', 'wurfnetz')], nah=700, stuecke=60, knochen='last', kaefig=0.008, bild=0.35, umgebung=[], schnittmuster=netz_schnitt),
         dict(name='fang', fertig=True, form=[('f_fang_form', 'fang_nah')], fein=[('f_fang', 'fang')], nah=170, stuecke=4, knochen='schild_l', kaefig=0.012, bild=0.8, umgebung=[]),
         dict(name='leine', fertig=True, form=[('f_leine_form', 'leine_nah')], fein=[('f_leine', 'seil')], nah=12, stuecke=2, knochen='gehaenge', kaefig=0.004, bild=0.15, umgebung=[]),
     ]
@@ -266,7 +286,7 @@ def bewegungen(arm, so):
                      0.48: ((-0.020, -0.430, 0.800), (0.40, -0.85, 0.30), (0.10, -0.40, -0.90)), 0.60: ((-0.090, -0.330, 0.640), (0.25, -0.95, 0.10), (0.10, -0.20, -1)),
                      0.70: ((-0.120, -0.270, 0.600), (0.25, -0.95, 0.05), runter), 0.82: ((-0.225, -0.250, 0.330), (0.20, -0.95, -0.15), runter), 0.86: ((-0.225, -0.250, 0.325), (0.20, -0.95, -0.15), runter),
                      0.94: ((-0.190, -0.190, 0.480), (0.25, -0.96, 0.0), runter)}, pol=(0.75, 0.9, -0.5), ruhe=G['r'])
-    b.faust('r', {0.0: 4, 0.39: 4, LOS: 40, 0.48: 46, 0.56: 6, 0.72: 8, 0.79: 34, 0.84: 34, 0.87: 4})
+    b.faust('r', {0.0: 4, 0.39: 4, LOS: 40, 0.48: 46, 0.56: 6, 0.67: 6, 0.70: 32, 0.79: 34, 0.84: 34, 0.87: 4})
     b.werkzeug('l', {0.00: ((0.060, -0.235, 0.590), (-0.45, -0.75, 0.45), (-0.55, -0.45, -0.70)), 0.14: ((0.000, -0.235, 0.575), (-0.45, -0.75, 0.45), (-0.60, -0.45, -0.65)),
                      0.28: ((-0.155, -0.165, 0.600), (-0.75, -0.35, 0.50), (-0.60, 0.30, -0.70)), 0.33: ((-0.150, -0.170, 0.605), (-0.75, -0.35, 0.50), (-0.60, 0.30, -0.70)),
                      LOS: ((0.145, -0.400, 0.850), (-0.35, -0.55, 0.75), (-0.10, -0.85, -0.50)), 0.48: ((0.240, -0.370, 0.850), (-0.40, -0.65, 0.65), (0.05, -0.80, -0.55)),
@@ -280,23 +300,30 @@ def bewegungen(arm, so):
         a, e_ = np.array([0.02, -0.46, 0.800]), np.array([0.05, -1.18, 0.052])
         X = a * (1 - q) + e_ * q + [0, 0, 0.62 * q * (1 - q)]
         if ph > 0.64:
-            X = e_ - [0, 0, 0.16 * min((ph - 0.64) / 0.10, 1)]
+            X = e_ - [0, 0, 0.34 * min((ph - 0.64) / 0.12, 1) ** 1.25]            # die Bleischnur zieht es unter die Oberfläche
         return dreh(55 * (1 - q) ** 1.5 * (ph < 0.64), 110 * q + 20, 0), X
-    b.frei('last', ab.unsichtbar(flug, 0.76, 0.97))
+    b.frei('last', ab.unsichtbar(flug, 0.785, 0.97))
 
     def leine(ph, D, H, r, b=b):
         a = r.punkt(D, H, 'werkzeug_r', G['r'][0])
+        if ph <= 0.68:
+            b._hand = a
+        else:                                  # losgelassen: das Ende gleitet dem Netz hinterher ins Wasser
+            q = min((ph - 0.68) / 0.08, 1.0)
+            a = b._hand * (1 - q) + np.array([0.03, -0.86, -0.200]) * q + [0, 0, 0.16 * q * (1 - q)]
         n = flug(ph, D, H, r)[1] + [0, 0, 0.10]
         d = n - a
         b._l = float(np.linalg.norm(d))
         d /= b._l
         b._laenge[round(ph * b.bilder)] = b._l
-        return _lang_nach(d), a
+        b._seil = _lang_nach(d) if ph <= 0 or b._seil is None else _mitdrehen(b._seil, d)
+        return b._seil, a
+    b._seil = None
     b._laenge = {}
-    b.frei('gehaenge', ab.unsichtbar(leine, 0.76, 0.97))
-    sicht = ab.stufe((0, 0.001), (LOS + 0.01, 0.001), (LOS + 0.02, 1), (0.735, 1), (0.75, 0.001), (1, 0.001))
+    b.frei('gehaenge', ab.unsichtbar(leine, 0.785, 0.97))
+    sicht = ab.stufe((0, 0.001), (LOS + 0.01, 0.001), (LOS + 0.02, 1), (0.765, 1), (0.78, 0.001), (1, 0.001))
     b.groesse = {'werkzeug_r': ab.stufe((0, 1), (LOS - 0.004, 1), (LOS + 0.012, 0.001), (0.825, 0.001), (0.85, 1), (1, 1)),
-                 'last': ab.stufe((0, 0.001), (LOS - 0.004, 0.001), (LOS + 0.006, 0.12), (0.47, 0.45), (0.54, 0.88), (0.60, 1.0), (0.735, 1.0), (0.75, 0.001), (1, 0.001)),
+                 'last': ab.stufe((0, 0.001), (LOS - 0.004, 0.001), (LOS + 0.006, 0.12), (0.47, 0.45), (0.54, 0.88), (0.60, 1.0), (0.765, 1.0), (0.78, 0.001), (1, 0.001)),
                  'gehaenge': lambda ph, b=b: np.array([sicht(ph), sicht(ph), sicht(ph) * b._laenge.get(round(ph * b.bilder) % b.bilder, 1.0)])}
     B.append(b)
     # --- netz_einholen: Hand über Hand die Leine herein, dann den vollen Beutel über die Bordwand heben und abstellen ---
@@ -312,9 +339,10 @@ def bewegungen(arm, so):
     b.pose(0.41, {'huefte': (0.000, 0.012, -0.105)}, huefte=(38, 0, 0), bauch=(14, 0, 0), brust=(13, 0, 0), hals=(-4, 0, 0), kopf=(-8, 0, 0), schulter_l=(0, -8, 0), schulter_r=(0, 8, 0))
     b.pose(0.46, {'huefte': (0.000, 0.014, -0.108)}, huefte=(37, 0, 0), bauch=(14, 0, 0), brust=(12, 0, 0), hals=(-4, 0, 0), kopf=(-7, 0, 0), schulter_l=(0, -8, 0), schulter_r=(0, 8, 0))
     b.pose(0.60, {'huefte': (0.000, 0.040, -0.030)}, huefte=(-1, 0, 0), bauch=(-1, 0, 0), brust=(0, 0, 0), hals=(5, 0, 0), kopf=(8, 0, 0), schulter_l=(0, -4, 3), schulter_r=(0, 4, -3))
-    b.pose(0.70, {'huefte': (-0.020, 0.044, -0.034)}, huefte=(4, -26, 2), bauch=(3, -10, 0), brust=(3, -12, 0), hals=(4, 0, 0), kopf=(12, 0, 0), schulter_l=(0, -8, 0), schulter_r=(0, 2, 0))
-    b.pose(0.81, {'huefte': (-0.030, 0.046, -0.150)}, huefte=(38, -28, 3), bauch=(13, -10, 0), brust=(14, -12, 0), hals=(2, 0, 0), kopf=(4, 0, 0), schulter_l=(0, -8, 0), schulter_r=(0, 8, 0))
-    b.pose(0.86, {'huefte': (-0.024, 0.044, -0.140)}, huefte=(35, -24, 3), bauch=(12, -9, 0), brust=(13, -10, 0), hals=(2, 0, 0), kopf=(2, 0, 0), schulter_l=(0, -6, 0), schulter_r=(0, 6, 0))
+    b.pose(0.70, {'huefte': (0.000, 0.046, -0.034)}, huefte=(4, -5, 0), bauch=(3, -2, 0), brust=(3, -2, 0), hals=(4, 0, 0), kopf=(12, 0, 0), schulter_l=(0, -8, 0), schulter_r=(0, 2, 0))
+    b.pose(0.81, {'huefte': (-0.006, 0.066, -0.140)}, huefte=(38, -6, 0), bauch=(13, -2, 0), brust=(14, -2, 0), hals=(2, 0, 0), kopf=(4, 0, 0), schulter_l=(0, -8, 0), schulter_r=(0, 8, 0))
+    b.pose(0.86, {'huefte': (-0.004, 0.064, -0.130)}, huefte=(35, -5, 0), bauch=(12, -2, 0), brust=(13, -2, 0), hals=(2, 0, 0), kopf=(2, 0, 0), schulter_l=(0, -6, 0), schulter_r=(0, 6, 0))
+    FANG_Y = -0.115                                # hier steht der Beutel: zwischen den Füßen, ganz innerhalb der Bordwand (die unten schmaler wird)
     WEIT, NAH = np.array([0.030, -0.420, 0.490]), np.array([0.075, -0.225, 0.640])
     seite = lambda x: ((x * -0.20, 0.62, 0.76), (x * -0.50, -0.80, -0.30))  # noqa: E731
     HEB, OBEN = np.array([0.052, -0.405, 0.365]), np.array([0.052, -0.275, 0.690])
@@ -332,14 +360,16 @@ def bewegungen(arm, so):
         P[0.41] = P[0.46] = (tuple(HEB * [x, 1, 1]), *grx(x))
         P[0.60] = (tuple(OBEN * [x, 1, 1]), *grx(x))
         tr = lambda g, R_=x: (tuple(dreh(0, g, 0) @ np.array(grx(R_)[0])), tuple(dreh(0, g, 0) @ np.array(grx(R_)[1])))  # noqa: E731
-        P[0.70] = (dreh_ab(x, (0.052, -0.280, 0.650), -48), *tr(-48))
-        P[0.81] = P[0.84] = (dreh_ab(x, (0.052, -0.345, 0.300), -48), *tr(-48))
-        P[0.90] = (dreh_ab(x, (0.110, -0.300, 0.420), -24), *tr(-24))
+        P[0.70] = (dreh_ab(x, (0.052, -0.252, 0.660), -6), *tr(-6))
+        P[0.81] = P[0.84] = (dreh_ab(x, (0.052, FANG_Y, 0.245), -6), *tr(-6))
+        P[0.90] = (dreh_ab(x, (0.120, -0.270, 0.420), -4), *tr(-4))
         b.werkzeug(s, P, pol=(0.9, 0.5, -0.5), ruhe=G[s])
         f = {0.0: -4, 0.10: -4, 0.135: 30, 0.165: 24, 0.185: -4} if s == 'r' else {0.0: 26, 0.17: 26, 0.19: -4, 0.29: -4, 0.32: 30}
         b.faust(s, {**f, 0.38: 34, 0.42: -4, 0.83: -4, 0.87: 36, 0.96: 26 if s == 'l' else 6})
     be.beine(b, rig, bw.standbahn(rig, 'l', dx=0.012, dy=-0.095, aussen=10), bw.standbahn(rig, 'r', dx=0.022, dy=0.045, aussen=30))
     AUS = np.array([0.0, -0.660, 0.0])
+
+    hoch = ab.stufe((0, 1), (0.865, 1), (0.885, 0.90), (0.945, 0.12), (1, 0.12))       # Höhe des Beutels, wenn er sich leert
 
     def fang(ph, D, H, r, b=b):
         l_, r_ = r.punkt(D, H, 'werkzeug_l', G['l'][0]), r.punkt(D, H, 'werkzeug_r', G['r'][0])
@@ -349,14 +379,14 @@ def bewegungen(arm, so):
         w = ab.stufe((0, 0), (0.41, 0), (0.47, 1), (1, 1))(ph)
         w = w * w * (3 - 2 * w)
         X = im * (1 - w) + m * w
-        if ph > 0.835:                         # losgelassen: der schwere Beutel sackt auf die Bodenbretter
+        if ph > 0.835:                         # losgelassen: der schwere Beutel sackt auf die Bodenbretter und fällt flach zusammen
             q = min((ph - 0.835) / 0.022, 1.0)
-            X = b._ab * [1, 1, 1 - q * q] + [0, 0, 0.108 * q * q]
+            X = b._ab * [1, 1, 1 - q * q] + [0, 0, 0.108 * hoch(ph) * q * q - 0.05 * np.clip((ph - 0.945) / 0.015, 0, 1)]
         elif ph > 0.79:
             X[2] = max(X[2], 0.108)
             b._ab = X
         pend = 7 * np.sin((ph - 0.50) * 2 * np.pi / 0.13) * np.exp(-max(ph - 0.50, 0) / 0.10) if 0.50 < ph < 0.80 else 0.0
-        return dreh(pend, -48 * np.clip((ph - 0.60) / 0.10, 0, 1), pend * 0.4), X
+        return dreh(pend, -6 * np.clip((ph - 0.60) / 0.10, 0, 1), pend * 0.4), X
     b.frei('schild_l', fang)
 
     def leine2(ph, D, H, r, b=b):
@@ -367,17 +397,23 @@ def bewegungen(arm, so):
         l = float(max(np.linalg.norm(d), 0.004))
         d = d / l if l > 0.02 else np.array([0, 0, -1.0])
         b._laenge[round(ph * b.bilder)] = l
-        return _lang_nach(d), a
+        if ph <= 0 or b._seil is None:
+            b._seil = _lang_nach(d)
+        elif ph <= 0.455:                      # danach ist der Beutel an der Hand und die Leine nicht mehr zu sehen
+            b._seil = _mitdrehen(b._seil, d)
+        return b._seil, a
+    b._seil = None
     b._laenge = {}
     b.frei('gehaenge', ab.unsichtbar(leine2, 0.48, 0.98))
     s2 = ab.stufe((0, 1), (0.46, 1), (0.475, 0.001), (0.985, 0.001), (1, 1))
-    b.groesse = {'schild_l': ab.stufe((0, 1), (0.975, 1), (0.980, 0.001), (0.990, 0.001), (0.992, 1), (1, 1)),
+    da = ab.stufe((0, 0.001), (0.01, 0.02), (0.07, 1), (0.950, 1), (0.962, 0.001), (1, 0.001))      # taucht tief unter Wasser auf und verschwindet unter den Bodenbrettern
+    b.groesse = {'schild_l': lambda ph: np.array([da(ph) * (0.55 + 0.45 * float(np.interp(ph, [0.935, 0.955], [1, 0])))] * 2 + [da(ph) * hoch(ph)]),
                  'gehaenge': lambda ph, b=b: np.array([s2(ph), s2(ph), s2(ph) * b._laenge.get(round(ph * b.bilder) % b.bilder, 1.0)])}
     fang_ = fang
 
     def unten(ph, D, H, r):                    # leer und unsichtbar zurück ins Wasser
         S, X = fang_(ph, D, H, r)
-        return (S, X) if ph < 0.98 else (np.eye(3), AUS + [0, 0, -0.34])
+        return (S, X) if ph < 0.972 else (np.eye(3), AUS + [0, 0, -0.34])
     b._frei[0] = ('schild_l', unten)
     B.append(b)
     # --- gehen: breiter, wiegender Seemannsgang, Arme pendeln schwer ---

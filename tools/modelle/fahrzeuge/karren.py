@@ -411,7 +411,7 @@ def fass(b):
     le = ringnetz([kr(rad_(0) + 0.0008, 0.0), *[kr(rad_(z) + 0.0010, z) for z in (0.032, 0.068, 0.098, 0.128, 0.164)], kr(rad_(H) + 0.0008, H), kr(rad_(H) - 0.0080, H), kr(rad_(H) - 0.0090, H - 0.0115, k[::2])], (True, True), 'fass')
     le.data.shade_smooth()
     fe = ringnetz([kr(r0, 0.0, k[::2]), kr(r1, H / 2, k[::2]), kr(r0, H, k[::2])], (True, True), 'fass_f')
-    b.dazu(le, f, 'wagen', 'fass', kaefig=0.006, stuecke=4, fern=fe)
+    b.dazu(le, f, 'wagen', 'fass', kaefig=0.006, stuecke=4, bild=2.6, fern=fe)
 
 
 # --- Bewegung ---

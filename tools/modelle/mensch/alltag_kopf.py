@@ -16,7 +16,11 @@ ART = dict(
 
 def form_k(z):
     """Junger Knecht: schmaler Kiefer, stumpfe Nase, volle Unterlippe, abstehende Ohren."""
-    z((0.034, -0.045, 0.876), (0.026, 0.036, 0.024), (-0.0050, 0.0, 0.0010))
+    z((0.036, -0.040, 0.874), (0.026, 0.036, 0.024), (-0.0034, 0.0, 0.0030))          # Kieferwinkel weicher und höher
+    z((0.0235, -0.074, 0.8610), (0.017, 0.024, 0.016), (-0.0040, 0.0036, 0.0030))     # Kinnecken weg: rundes Kinn
+    z((0.0, -0.094, 0.8700), (0.013, 0.014, 0.0100), (0, -0.0022, 0.0))              # kleine Kinnkuppe
+    z((0.0, -0.084, 0.8540), (0.020, 0.020, 0.0100), (0, 0.0030, 0.0022))            # darunter läuft es rund zum Hals
+    z((0.0, -0.0965, 0.8780), (0.014, 0.010, 0.0050), (0, 0.0018, 0))                # Mulde unter der Lippe
     z((0.0, -0.100, 0.9245), (0.0085, 0.014, 0.012), (0, 0.0042, 0))                # kein Höcker
     z((0.0, -0.110, 0.9080), (0.013, 0.020, 0.012), (0, 0.0022, 0.0030))             # Spitze kürzer, leicht aufwärts
     z((0.0090, -0.095, 0.9065), (0.0085, 0.013, 0.0085), (0.0012, 0.0, 0.0004))
@@ -59,6 +63,18 @@ def form_f(z):
 
 
 FORMEN = dict(k=form_k, j=form_j, f=form_f)
+
+
+def flaum(X, Q):
+    """Bartschatten eines jungen Mannes: am Kinn und über der Lippe am dichtesten, auf Wange, Kiefer und Hals läuft er ganz weich aus."""
+    x, y, z = X.T
+    un = 0.5 + 0.5 * sk.rauschen(Q, 60, 3, 4)
+    kinn = 1.10 * sk.maske_kugel(X, (0, -0.090, 0.866), (0.036, 0.046, 0.026))
+    ober = 0.70 * sk.maske_kugel(X, (0.0105, -0.099, 0.8965), (0.017, 0.022, 0.0100))
+    kiefer = 0.62 * sk.maske_kugel(X, (0.036, -0.050, 0.872), (0.026, 0.050, 0.030))
+    a = np.maximum.reduce([kinn, ober, kiefer]) * (0.70 + 0.50 * un)
+    mund = sk.maske_kugel(X, (0, -0.094, 0.8875), (0.0205, 0.03, 0.0075), 0.6)
+    return np.clip(a, 0, 1) * (1 - mund) * sk.weich(z, 0.838, 0.858)
 
 
 def _ton(ob):
@@ -124,8 +140,10 @@ def bauen(kz, unterm_hut):
     if kz == 'k':       # Sommersprossen über Nase und Wangen
         sp = sk.weich(sk.rauschen(Q, 560, 1, 5), 0.32, 0.50) * np.clip(ku((0.024, -0.086, 0.913), (0.024, 0.03, 0.013)) + ku((0, -0.105, 0.914), (0.012, 0.02, 0.012)), 0, 1)
         ton *= 1 - 0.22 * sp[:, None] * [0.7, 1.0, 1.15]
-    stoppel = np.clip(_bartmaske(X, 'x'), 0, 1)
-    ton *= 1 - (0.42 if kz == 'f' else 0.34 if kz == 'j' else 0.26) * stoppel[:, None] * [0.9, 1, 1]
+    stoppel = flaum(X, Q) if kz == 'k' else np.clip(_bartmaske(X, 'x'), 0, 1)
+    if kz == 'j':                                         # Oberkante auf der Wange weich auslaufen lassen
+        stoppel = np.clip(sk.werte_glaetten(n, stoppel, 60), 0, 1)
+    ton *= 1 - (0.42 if kz == 'f' else 0.34 if kz == 'j' else 0.20) * stoppel[:, None] * [0.9, 1, 1]
     from scipy.spatial import cKDTree
     for t in 'lr':
         pa = her(szene.punkte(L[f'auge_{t}']))

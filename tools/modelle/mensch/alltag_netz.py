@@ -80,14 +80,13 @@ def _glocke(u, v):
     return np.stack([r * np.sin(w), r * np.cos(w), z], -1)
 
 
-def wurfnetz():
-    """Leicht: schmale Streifen je Garn (Maschen bleiben offen, der Boden scheint durch)."""
-    R, S = 7, 16
+def _streifen(R, S, innen, aussen, rand, anteil=1):
+    """Schmale Streifen je Garn: die Maschen bleiben offen, der Boden scheint durch."""
     Q, F = [], []
 
-    def streifen(p, q, b, n):
+    def einer(p, q, b):
         d = q - p
-        s = np.cross(d, n)
+        s = np.cross(d, [0, 0, 1.0])
         s *= b / 2 / np.linalg.norm(s)
         k = len(Q)
         Q.extend([p - s, p + s, q + s, q - s])
@@ -95,28 +94,50 @@ def wurfnetz():
     for i in range(R):
         for j in range(S):
             for d in (0.5, -0.5):
-                p, q = _glocke((j + 0.5 * (i % 2)) / S, (i + 0.02) / R), _glocke((j + 0.5 * (i % 2) + d) / S, (i + 1) / R)
-                streifen(p, q, 0.0050 if i > 1 else 0.0035, np.array([0, 0, 1.0]))
-    for j in range(S * 2):
-        p, q = _glocke(j / S / 2, 1.0), _glocke((j + 1) / S / 2, 1.0)
-        streifen(p, q, 0.012, np.array([0, 0, 1.0]))
-    form = szene.netz('wurfnetz', np.array(Q), F)
-    fe = [f for i, f in enumerate(F) if i >= R * S * 2 or (i // (2 * S)) % 2 == 1]
-    fern = szene.netz('wurfnetz_fern', np.array(Q), fe[::2])
-    # fein: volle Garne, Knoten, Bleikugeln
-    g = rauten(_glocke, R, S, 0.0026, True, 6)
-    # die feinen Garne müssen genau in den Streifen liegen: gleiche Reihen und Spalten
-    garn(g)
+                einer(_glocke((j + 0.5 * (i % 2)) / S, (i + 0.02) / R), _glocke((j + 0.5 * (i % 2) + d) / S, (i + 1) / R), aussen if i > 1 else innen)
+    for j in range(S * 2 // anteil):
+        einer(_glocke(j * anteil / S / 2, 1.0), _glocke((j + 1) * anteil / S / 2, 1.0), rand)
+    return np.array(Q), F
+
+
+KORK = 16
+
+
+def _kork(j, k, m):
+    """Schwimmer aus Kork auf der Randleine."""
+    a = (j + 0.5) / KORK
+    p, t = _glocke(a, 1.0), _glocke(a + 0.004, 1.0) - _glocke(a - 0.004, 1.0)
+    t = t / np.linalg.norm(t)
+    n = np.cross(t, [0, 0, 1.0])
+    n /= np.linalg.norm(n)
+    h = np.cross(n, t)
+    w = np.linspace(0, 2 * np.pi, m, endpoint=False)
+    return [p + t * x + np.outer(np.cos(w) * r, n) + np.outer(np.sin(w) * r, h) for x, r in k]
+
+
+def wurfnetz():
+    """Helles, kräftiges Garn, am Rand eine dicke Leine mit Korkschwimmern."""
+    R, S = 7, 16
+    Q, F = _streifen(R, S, 0.0052, 0.0078, 0.0140)
+    kork = [ringnetz(_kork(j, ((-0.019, 0.0095), (0.019, 0.0095)), 4), (True, True), 'kork') for j in range(KORK)]
+    form = zusammen('wurfnetz', szene.netz('wurfnetz', Q, F), *kork)
+    Q, F = _streifen(3, 8, 0.0105, 0.0120, 0.0155, 2)
+    fern = szene.netz('wurfnetz_fern', Q, F)
+    fern.data.shade_smooth()
+    # fein: volle Garne genau in den Streifen (gleiche Reihen und Spalten), Randleine, Schwimmer
+    hell = '#d6c69c'
+    g = garn(rauten(_glocke, R, S, 0.0042, True, 7), hell)
+    g2 = garn(rauten(lambda u, v: _glocke(u, v) - [0, 0, 0.003], 3, 8, 0.0060, True, 6), hell)      # Vorlage für die Streifen der Fern-Fassung
     w = np.linspace(0, 1, 200)
-    l = seil(_glocke(w, np.ones(200)), 0.0042)
-    garn(l, '#8a744c')
-    bl = []
-    for j in range(S * 2):
-        p = _glocke((j + 0.5) / S / 2, 1.0)
-        bl.append(formen.aussen_richten(formen.ringe('blei', np.array([p + np.array([[np.cos(a) * r, np.sin(a) * r, z] for a in np.linspace(0, 2 * np.pi, 10, endpoint=False)]) for r, z in ((0.0005, -0.0068), (0.0056, -0.003), (0.0062, 0.0), (0.0056, 0.003), (0.0005, 0.0068))]))))
-    k = zusammen('blei', *bl)
-    material.zuweisen(k, material.schlicht('#55575a', 0.6, 0.5, 'blei'))
-    return zusammen('wurfnetz', g, l, k), form, fern
+    l = garn(seil(_glocke(w, np.ones(200)), 0.0078), '#b79c66')
+    ko = []
+    for j in range(KORK):
+        o = formen.aussen_richten(formen.ringe('kork', np.array(_kork(j, ((-0.0185, 0.0030), (-0.0185, 0.0085), (-0.0165, 0.0102), (0.0, 0.0106), (0.0165, 0.0102), (0.0185, 0.0085), (0.0185, 0.0030)), 18)), True, True))
+        szene.merkmal(o, 'tonung', np.tile(np.array([[1.0, 1.0, 1.0]]) * (0.85 + 0.3 * ((j * 7) % 5) / 4), (len(o.data.vertices), 1)))
+        ko.append(o)
+    k = zusammen('kork', *ko)
+    material.zuweisen(k, material.schlicht('#b98a55', 0.85, 0.0, 'kork'))
+    return zusammen('wurfnetz', g, g2, l, k), form, fern
 
 
 # --- Beutel mit Fang, gefaltetes Netz, Haufen ---

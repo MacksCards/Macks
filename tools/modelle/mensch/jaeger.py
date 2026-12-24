@@ -1,18 +1,19 @@
 """Jäger: hagerer Mann mit Filzhut und Fasanenfeder, Lederwams über grünem Wollrock, Umhang, Armbrust und Köcher. Trägt erlegtes Reh über den Schultern."""
 import alltag_kleider as kl
 from alltag_kleider import *
-from karrenzieher import _kopf, _haende, _aermel
+import alltag_naht as an
+from karrenzieher import _kopf, _haende
 import teile as T
 
 KZ = 'j'
-FARBE = dict(rock='#4a4f37', wams='#6b4a2c', hose='#4d4335', umhang='#4c4a3b', stiefel='#3f2a1b')
+FARBE = dict(rock='#59613d', wams='#7a5430', hose='#564a39', umhang='#6d6a4c', stiefel='#472f1d')
 ZG = TA
 
 
 # --- Kleidung ---
 def rock():
     """Grüner Wollrock: man sieht davon Ärmel, Kragen und die Vorderkante im Ausschnitt."""
-    sichern('j_rock_roh', oberteil('j', 'rock', hals=lambda P: 0.864 + 0.26 * (P[:, 1] + 0.01) - P[:, 2], rumpf=0.0040, arm=0.0085, bauch=0.002, faelt=-0.04, steif=14, biegen=0.9, masse=0.32))
+    sichern('j_rock_roh', oberteil('j', 'rock', hals=lambda P: 0.864 + 0.26 * (P[:, 1] + 0.01) - P[:, 2], rumpf=0.0040, arm=0.0085, bauch=0.002, faelt=-0.04, steif=14, biegen=0.9, masse=0.32, achsel=0.034))
 
 
 def rock_fein():
@@ -31,7 +32,11 @@ def rock_fein():
     szene.merkmal(o, 'fleck', np.clip(0.30 * sk.weich(a, 1.5, 1.85) + 0.30 * sk.maske_kugel(np.abs(P), (0.22, 0.02, 0.69), 0.04), 0, 1))
     sk.dicke(o, 0.0018, nach_aussen=-1)
     material.zuweisen(o, material.wolle(FARBE['rock'], 'jagdwolle', schmutz=0.22))
-    sichern('j_rock', o)
+    # was man davon sieht: Ärmel und Halsausschnitt. Der Rest liegt unter dem Wams und kann so nirgends durchstechen
+    P = szene.punkte(o)
+    sicht = schneiden(o, np.maximum(0.010 - armloch(P), P[:, 2] - 0.772), 'rock_sicht')
+    material.zuweisen(sicht, o.data.materials[0])
+    sichern('j_rock', o, sicht)
 
 
 def wams():
@@ -133,6 +138,15 @@ def guertel():
     obs = [holen('j_wams_roh')['wams'], holen('j_schoss_roh')['schoss']]
     N = 260
     bd, L, Ri = ringband(obs, np.array([0, -0.012, TA]), (0, 0, 1), (0, -1, 0), 0.0290, 0.0040, 0.0012, N, 15, 0.18, 'guertel', 0.3, 4.0, lambda w: -0.004 * np.cos(w))
+    # Leder steht aufrecht: hinten über dem Schoß darf der Gürtel nicht wie ein Trichter abstehen
+    P = szene.punkte(bd)
+    G = P.reshape(-1, N, 3)
+    M = np.array([0, -0.012])
+    r = np.linalg.norm(G[..., :2] - M, axis=2)
+    m = r[:15].mean(0) * 0.5 + np.minimum(r[:15].mean(0), r[:15].min(0) + 0.008) * 0.5
+    neu = m + 0.30 * (r - m)
+    G[..., :2] = M + (G[..., :2] - M) * (neu / r)[..., None]
+    szene.setze_punkte(bd, G.reshape(-1, 3))
     form = [raster(bd, N, (0, 2, 7, 12, 14) if len(szene.punkte(bd)) >= 15 * N else (0,), np.linspace(0, N, 22, endpoint=False).astype(int), name='guertel')]
     fein(bd, 1)
     P = szene.punkte(bd)
@@ -205,6 +219,7 @@ def koecher(L, Ri):
 def beinkleid():
     kl.hose_schmaler('s_hose_roh', 'j_hose_roh', 0.24, 0.52)
     kl.hose_schmaler('s_hose', 'j_hose', 0.24, 0.52)
+    kl.schritt_glatt('j_hose_roh', 'j_hose')
     umfaerben('j_hose', 'j_hose', {'hose': material.wolle(FARBE['hose'], 'jagdhose', schmutz=0.45)})
 
 
@@ -233,7 +248,8 @@ def umhang():
     if szene.normalen(o)[n * 45 + n // 2][1] < 0:
         o.data.flip_normals()
     # Kleiderpuppe: geschlossener glatter Leib aus Umfangslinien – an offenen Armlöchern würde sich der Stoff verfangen
-    leib = [ohne_arme(holen('j_rock_roh')['rock'], 0.160), holen('j_wams_roh')['wams'], holen('j_schoss_roh')['schoss'], holen('s_hose_roh')['hose']]
+    r_ = holen('j_rock_roh')['rock']                                                     # mit Schulterkugel und oberem Arm: der Stoff fällt rund ab
+    leib = [schneiden(r_, 0.42 - arm_(szene.punkte(r_)), 'schultern'), holen('j_wams_roh')['wams'], holen('j_schoss_roh')['schoss'], holen('s_hose_roh')['hose']]
     ks = []
     for z in np.linspace(0.30, 0.853, 60):
         _, ri_, R0 = umfang(leib, z, 96, glatt=2)
@@ -245,8 +261,10 @@ def umhang():
     V, U_ = np.repeat(v, n), np.tile(u, m)
     fest = np.maximum(sk.weich(V, 0.045, 0.015), 0.75 * sk.weich(V, 0.16, 0.06) * sk.weich(np.abs(U_), 0.80, 0.97))
     sk.stoff_fallen(o, [puppe_], bilder=40, fest=fest, schrumpf=-0.03, steif=11, biegen=0.6, masse=0.40, abstand=0.0055, qualitaet=9)
-    szene.loeschen(puppe_, *leib)
+    szene.loeschen(puppe_, r_, *leib)
     sk.glaetten(o, 2, 0.5)
+    P = szene.punkte(o)
+    sk.glaetten(o, 60, 0.6, maske=sk.weich(P[:, 2], 0.70, 0.77), formtreu=False)          # Schulterlinie rund, keine Ecken
     P = szene.punkte(o)
     form = raster(o, n, (0, 4, 10, 17, 25, 34, 44, 55, 66), np.linspace(0, n - 1, 19).astype(int), name='umhang', offen=True)
     if szene.normalen(form).mean(0)[1] < 0:
@@ -264,20 +282,38 @@ def umhang():
     rand_ = N0[1]
     aussen = N0[7] - N0[1]
     aussen /= np.linalg.norm(aussen, axis=1)[:, None]
-    mitte = rand_ + aussen * 0.010 + szene.normalen(form)[:19].mean(0) * 0 + [0, 0, 0.006]
-    wu = sk.wulst(mitte, 0.0115 * (0.75 + 0.25 * np.sin(np.linspace(0, np.pi, n)) ** 0.4), False, 'pelz', 0.8, None, 28)
-    fo = sk.wulst(mitte[np.linspace(0, n - 1, 15).astype(int)], 0.0150 * (0.75 + 0.25 * np.sin(np.linspace(0, np.pi, 15)) ** 0.4), False, 'pelz', 0.8, None, 6)
-    p, nn, _ = auf_flaeche(wu, np.ones(len(szene.punkte(wu))), 9000, 3)
+    mitte = rand_ + aussen * 0.010 + [0, 0, 0.006]
+    # Schließe: liegt vorn auf der Brust; beide Kragenenden laufen im Bogen bis zu ihr
+    unten_ = [holen('j_rock_roh')['rock'], holen('j_wams_roh')['wams']]
+    vorn = [t for t in (strahl_punkt(x_, (0, -0.4, 0.818), (0, 1, 0)) for x_ in unten_) if t is not None]
+    c = np.array([0, min([t[0][1] for t in vorn] + [N0[2][0][1]]) - 0.011, 0.818])
+    szene.loeschen(*unten_)
+
+    def ende(E, x):
+        Z = c + [x * 0.0125, 0.0015, 0.0015]
+        m_ = (E + Z) / 2 + np.array([x * 0.010, -0.010, 0.002])
+        return formen.kurve(np.array([E, m_, Z]), 14)[1:]
+    ea, eb = (1 if mitte[0][0] > 0 else -1), (1 if mitte[-1][0] > 0 else -1)
+    mitte = np.concatenate([ende(mitte[0], ea)[::-1], mitte, ende(mitte[-1], eb)])
+    for _ in range(6):
+        mitte[1:-1] = (mitte[:-2] + 2 * mitte[1:-1] + mitte[2:]) / 4
+    nk = len(mitte)
+    dick = 0.55 + 0.45 * np.sin(np.linspace(0, np.pi, nk)) ** 0.5
+    wu = sk.wulst(mitte, 0.0115 * dick, False, 'pelz', 0.8, None, 28)
+    fs_ = np.linspace(0, nk - 1, 19).astype(int)
+    fo = sk.wulst(mitte[fs_], 0.0150 * dick[fs_], False, 'pelz', 0.8, None, 6)
+    p, nn, _ = auf_flaeche(wu, np.ones(len(szene.punkte(wu))), 10500, 3)
     rng = np.random.default_rng(4)
-    ab = aussen[np.clip(((np.arctan2(p[:, 0], p[:, 1] + 0.004) / (2 * phi[0]) + 0.5) * n).astype(int), 0, n - 1)]
+    from scipy.spatial import cKDTree
+    ab = aussen[cKDTree(rand_).query(p)[1]] * sk.weich(p[:, 1], -0.085, -0.055)[:, None] + np.array([0, -0.2, -0.9]) * sk.weich(p[:, 1], -0.055, -0.085)[:, None]
     ha, _ = straehnen(p - nn * 0.001, nn * 0.55 + ab * 0.9 + rng.normal(size=p.shape) * 0.18, 0.0125 * rng.uniform(0.7, 1.2, len(p)), 0.00055, (0, 0, -1), 0.5, 5, 3, 0.2, 5, 0.5, name='pelzhaar')
     to = rng.uniform(0.6, 1.4, len(p))[:, None] * np.where(rng.uniform(size=(len(p), 1)) < 0.18, 1.8, 1.0)
     szene.merkmal(ha, 'tonung', np.repeat(np.tile(to, (1, 3)), len(ha.data.vertices) // len(p), 0))
-    material.zuweisen(ha, material.haar('#5a422c', 'pelz'))
-    material.zuweisen(wu, material.haar('#3a2a1c', 'pelzgrund'))
+    material.zuweisen(ha, material.haar('#7a5b3b', 'pelz'))
+    material.zuweisen(wu, material.haar('#50392a', 'pelzgrund'))
     # Spange vorn
-    sp = N0[2][[0, -1]]
-    c = sp.mean(0) + [0, -0.006, 0.0]
+    c = c + [0, -0.0075, 0]
+    sp = [c + [-0.020, 0.006, 0.001], c + [0.020, 0.006, 0.001]]
     br = []
     for r, z in ((0.0098, 0.0), (0.0062, 0.0022)):
         w = np.linspace(0, 2 * np.pi, 40, endpoint=False)
@@ -462,17 +498,17 @@ def reh():
     """Erlegtes Reh: liegt quer über Nacken und Schultern, Kopf hängt rechts vorn herab, die Läufe hält der Jäger vor der Brust."""
     k = formen.schlauch
     wirbel = formen.kurve(np.array([(0.236, 0.045, 0.785), (0.190, 0.072, 0.838), (0.110, 0.088, 0.868), (0.020, 0.094, 0.876), (-0.070, 0.090, 0.872), (-0.150, 0.075, 0.850), (-0.200, 0.045, 0.812)]), 7)
-    F = k(wirbel, [0.046, 0.053, 0.050, 0.052, 0.055, 0.052, 0.040], 0.02)
-    hals = k([(-0.190, 0.045, 0.826), (-0.214, 0.000, 0.790), (-0.216, -0.046, 0.752), (-0.208, -0.078, 0.722)], [0.036, 0.0270, 0.0215, 0.0195], 0.014)
-    ko = k([(-0.206, -0.082, 0.722), (-0.198, -0.102, 0.696), (-0.186, -0.124, 0.658), (-0.181, -0.133, 0.640)], [0.0225, 0.0205, 0.0125, 0.0098], 0.008)
-    F = F.plus(hals, 0.02).plus(ko, 0.010)
+    F = k(wirbel, [0.046, 0.060, 0.047, 0.035, 0.047, 0.055, 0.034], 0.018)          # Keule, schmale Flanke, Brustkorb
+    hals = k([(-0.198, 0.042, 0.824), (-0.228, 0.004, 0.794), (-0.238, -0.036, 0.756), (-0.236, -0.064, 0.722)], [0.029, 0.0180, 0.0150, 0.0150], 0.010)
+    ko = k([(-0.236, -0.070, 0.716), (-0.232, -0.090, 0.688), (-0.223, -0.114, 0.642), (-0.218, -0.123, 0.612)], [0.0245, 0.0240, 0.0145, 0.0115], 0.006)
+    F = F.plus(hals, 0.012).plus(ko, 0.005)
     beine = []
     # Hinterläufe über die linke Schulter, Vorderläufe über die rechte – beide kommen vorn zur Faust zusammen
     hl, hr = HALT['l'], HALT['r']
-    beine.append((np.array([(0.226, 0.040, 0.795), (0.196, -0.030, 0.812), (0.176, -0.082, 0.770), (0.142, -0.112, 0.735), hl, hl + [-0.010, -0.010, -0.054], hl + [-0.013, -0.015, -0.084]]), [0.040, 0.0250, 0.0125, 0.0085, 0.0066, 0.0062, 0.0056]))
-    beine.append((np.array([(0.214, 0.030, 0.815), (0.176, -0.022, 0.838), (0.150, -0.082, 0.800), (0.128, -0.114, 0.748), hl + [-0.010, 0.006, 0.004], hl + [-0.024, -0.006, -0.048], hl + [-0.030, -0.011, -0.076]]), [0.036, 0.0240, 0.0125, 0.0085, 0.0066, 0.0062, 0.0056]))
-    beine.append((np.array([(-0.180, 0.052, 0.826), (-0.156, -0.016, 0.838), (-0.140, -0.078, 0.800), (-0.128, -0.110, 0.750), hr, hr + [0.009, -0.010, -0.052], hr + [0.011, -0.015, -0.080]]), [0.030, 0.0200, 0.0115, 0.0082, 0.0062, 0.0060, 0.0054]))
-    beine.append((np.array([(-0.164, 0.060, 0.842), (-0.130, -0.010, 0.850), (-0.118, -0.072, 0.812), (-0.112, -0.108, 0.758), hr + [0.010, 0.006, 0.004], hr + [0.022, -0.006, -0.046], hr + [0.027, -0.011, -0.072]]), [0.028, 0.0190, 0.0115, 0.0082, 0.0062, 0.0060, 0.0054]))
+    beine.append((np.array([(0.226, 0.040, 0.795), (0.196, -0.030, 0.812), (0.176, -0.082, 0.770), (0.142, -0.112, 0.735), hl, hl + [-0.012, -0.016, -0.070], hl + [-0.012, -0.030, -0.122]]), [0.040, 0.0250, 0.0125, 0.0085, 0.0068, 0.0060, 0.0062]))
+    beine.append((np.array([(0.214, 0.030, 0.815), (0.176, -0.022, 0.838), (0.150, -0.082, 0.800), (0.128, -0.114, 0.748), hl + [-0.010, 0.006, 0.004], hl + [-0.030, -0.010, -0.060], hl + [-0.038, -0.022, -0.106]]), [0.036, 0.0240, 0.0125, 0.0085, 0.0066, 0.0062, 0.0056]))
+    beine.append((np.array([(-0.180, 0.052, 0.826), (-0.156, -0.016, 0.838), (-0.140, -0.078, 0.800), (-0.128, -0.110, 0.750), hr, hr + [0.012, -0.014, -0.066], hr + [0.012, -0.030, -0.114]]), [0.030, 0.0200, 0.0115, 0.0082, 0.0062, 0.0060, 0.0054]))
+    beine.append((np.array([(-0.164, 0.060, 0.842), (-0.130, -0.010, 0.850), (-0.118, -0.072, 0.812), (-0.112, -0.108, 0.758), hr + [0.010, 0.006, 0.004], hr + [0.030, -0.010, -0.056], hr + [0.038, -0.022, -0.098]]), [0.028, 0.0190, 0.0115, 0.0082, 0.0062, 0.0060, 0.0054]))
     for L, r in beine:
         F = F.plus(k(formen.kurve(L, 13), np.interp(np.linspace(0, 1, 13), np.linspace(0, 1, 7), r), 0.006), 0.009)
     # Wedel, Augenbrauen, Maul
@@ -481,15 +517,15 @@ def reh():
     sk.glaetten(o, 2, 0.4)
     ohren = []
     for s in (1, -1):
-        a = np.array([-0.206 + s * 0.013, -0.080, 0.740])
-        ri = np.array([s * 0.62, 0.50, 0.42])
+        a = np.array([-0.236 + s * 0.0165, -0.064, 0.728])
+        ri = np.array([s * 0.80, 0.10, 0.42])
         ri /= np.linalg.norm(ri)
         q = np.cross(ri, [0.2, -1.0, 0.2])
         q /= np.linalg.norm(q)
         nn = np.cross(q, ri)
         t = np.linspace(0, 1, 26)
-        b = 0.0125 * np.sin(np.pi * np.clip(t * 0.93 + 0.05, 0, 1)) ** 0.6
-        G = np.array([a + ri * (0.050 * t)[:, None] + q * (x * b)[:, None] + nn * ((x * x - 1) * b * 0.55)[:, None] for x in np.linspace(-1, 1, 15)])
+        b = 0.0165 * np.sin(np.pi * np.clip(t * 0.93 + 0.05, 0, 1)) ** 0.6
+        G = np.array([a + ri * (0.066 * t)[:, None] + q * (x * b)[:, None] + nn * ((x * x - 1) * b * 0.55)[:, None] for x in np.linspace(-1, 1, 15)])
         z = formen.ringe('ohr', G, um=False)
         sk.dicke(z, 0.0018)
         ohren.append(z)
@@ -499,7 +535,7 @@ def reh():
     netz.voxel(form, 0.0032)
     fern = szene.kopie(form, 'f')
     P = szene.punkte(form)
-    netz.verkleinern(form, 700, wichtig=0.9 * sk.maske_kugel(P, (-0.195, -0.10, 0.70), 0.09) + 0.35 * (P[:, 1] < -0.05))
+    netz.verkleinern(form, 730, wichtig=0.9 * sk.maske_kugel(P, (-0.228, -0.09, 0.69), 0.09))       # Läufe nicht aufblasen: sie lägen sonst ineinander
     netz.verkleinern(fern, 130)
     form.name, fern.name = 'reh_nah', 'reh_fern'
     # Farben: Rücken rotbraun, Bauch, Kehle und Spiegel weißlich, Läufe hell, Fang dunkel
@@ -508,22 +544,22 @@ def reh():
     unten = (N @ np.array([0.0, -0.75, -0.66]) > 0.35) & (d < 0.075)
     ton = np.ones((len(P), 3))
     ton = ton * (1 - 0.0) + (np.where(unten, 1, 0) * sk.weich(P[:, 1], 0.085, 0.045))[:, None] * np.array([0.35, 0.65, 0.95])
-    spiegel = sk.maske_kugel(P, (0.256, 0.052, 0.780), (0.026, 0.040, 0.040), 0.4)
-    ton = ton * (1 - spiegel[:, None]) + spiegel[:, None] * np.array([1.9, 2.3, 3.0])
-    kinn = sk.maske_kugel(P, (-0.186, -0.112, 0.655), (0.016, 0.014, 0.024), 0.2)
+    spiegel = sk.maske_kugel(P, (0.266, 0.050, 0.785), (0.042, 0.052, 0.052), 0.45)
+    ton = ton * (1 - spiegel[:, None]) + spiegel[:, None] * np.array([3.0, 4.2, 6.2])
+    kinn = sk.maske_kugel(P, (-0.222, -0.100, 0.632), (0.018, 0.016, 0.026), 0.2)
     ton = ton * (1 - kinn[:, None]) + kinn[:, None] * np.array([1.6, 2.0, 2.6])
-    nase = sk.maske_kugel(P, (-0.180, -0.138, 0.638), 0.0125, 0.5)
+    nase = sk.maske_kugel(P, (-0.2170, -0.131, 0.609), 0.0130, 0.5)
     ton = ton * (1 - 0.90 * nase[:, None])
     enden = [L[-1] for L, _ in beine]
     huf = np.max([sk.maske_kugel(P, e_, 0.0155, 0.6) for e_ in enden], 0)
     ton = ton * (1 - 0.82 * huf[:, None])
-    aug = np.max([sk.maske_kugel(P, a, 0.0062, 0.5) for a in ((-0.2215, -0.104, 0.706), (-0.1795, -0.0985, 0.706))], 0)
+    aug = np.max([sk.maske_kugel(P, a, 0.0062, 0.5) for a in ((-0.2545, -0.099, 0.690), (-0.2090, -0.0975, 0.690))], 0)
     ton *= 1 - 0.93 * aug[:, None]
     szene.merkmal(o, 'tonung', ton)
     m = material.haar('#8a5a35', 'rehfell', relief=0.5)
     # Haarkleid: kurze Haare längs des Körpers
-    ziel = np.concatenate([wirbel[::-1], [(-0.214, 0.000, 0.790), (-0.208, -0.078, 0.722), (-0.184, -0.128, 0.65)]])
-    bahnen = [formen.kurve(wirbel, 60), formen.kurve(np.array([(-0.200, 0.045, 0.812), (-0.216, -0.046, 0.752), (-0.206, -0.082, 0.722), (-0.181, -0.133, 0.640)]), 60)[::-1], *[formen.kurve(L, 60) for L, _ in beine]]
+    ziel = np.concatenate([wirbel[::-1], [(-0.226, 0.004, 0.796), (-0.232, -0.074, 0.712), (-0.214, -0.120, 0.63)]])
+    bahnen = [formen.kurve(wirbel, 60), formen.kurve(np.array([(-0.200, 0.045, 0.812), (-0.236, -0.040, 0.752), (-0.236, -0.070, 0.716), (-0.218, -0.123, 0.612)]), 60)[::-1], *[formen.kurve(L, 60) for L, _ in beine]]
     kahl = np.clip(1 - nase - huf - aug * 1.5, 0, 1)
     p, nn, _ = auf_flaeche(o, kahl, 30000, 7)
     from scipy.spatial import cKDTree
@@ -539,6 +575,11 @@ def reh():
     ha, _ = straehnen(p - nn * 0.0004, TT[i] + nn * 0.28 + rng.normal(size=p.shape) * 0.10, la, 0.00055, (0, 0, -1), 0.15, 4, 3, 0.12, 6, 0.5, name='fell')
     j = cKDTree(P).query(p)[1]
     szene.merkmal(ha, 'tonung', np.repeat(ton[j] * rng.uniform(0.72, 1.28, len(p))[:, None], len(ha.data.vertices) // len(p), 0))
+    for z in ohren:                                      # Ohren: innen hell, Rand dunkel
+        Q = szene.punkte(z)
+        d = rand_abstand(z) if len(sk.randschleifen(z)) else np.full(len(Q), 0.01)
+        innen = (szene.normalen(z)[:, 1] < 0)[:, None]
+        szene.merkmal(z, 'tonung', np.where(innen, np.array([[1.25, 1.35, 1.45]]), np.array([[0.85, 0.80, 0.75]])) * (0.55 + 0.45 * sk.weich(d, 0.001, 0.004))[:, None])
     for q in (o, ha, *ohren):
         material.zuweisen(q, m)
     ganz = zusammen('reh', o, ha, *ohren)
@@ -567,14 +608,24 @@ BAUEN.append('aermel')
 EXTRA = dict(hut=60, armbrust=40, reh=130)
 FERN = 850
 LOSE = ('armbrust', 'bolzen', 'reh')
-SCHICHT = [('guertel', 'wams', 0.0025), ('guertel', 'schoss', 0.0025), ('wams', 'kopf', 0.006), ('schoss', 'hose', 0.005), ('kragen', 'kopf', 0.003), ('stulpen', 'hose', 0.004), ('stulpen', 'stiefel', 0.002), ('aermel_l', 'hand_l', 0.003), ('aermel_r', 'hand_r', 0.003)]
+SCHICHT = [('guertel', 'wams', 0.0025), ('guertel', 'schoss', 0.0025), ('wams', 'kopf', 0.006), ('schoss', 'hose', 0.005), ('kragen', 'kopf', 0.003), ('stulpen', 'hose', 0.004), ('stulpen', 'stiefel', 0.002), ('wams', 'hand_l', 0.003), ('wams', 'hand_r', 0.003)]
+
+
+def nur_rumpf(P):
+    return armloch(P) > 0.004
+
+
+POSEN = [('schoss', 'hose', 0.004, 0.44, 0.9), ('schoss', 'wams', 0.002, 0.54, 0.592, 0.02), ('guertel', 'wams', 0.002, 0.560, 0.628, 0.024), ('guertel', 'schoss', 0.002, 0.560, 0.628, 0.024),
+         ('umhang', 'wams', 0.004, 0.630, 0.90, 0.030, nur_rumpf), ('umhang', 'schoss', 0.003, 0.46, 0.60, 0.024)]
 
 
 def umhang_luftig(P, rd=None):
     """Auf Schultern und Rücken etwas mehr Abstand zum Wams – beim Vorbeugen sticht sonst die Schulter durch."""
     k = sk.weich(P[:, 2], 0.70, 0.77)
     P[:, 1] += 0.0045 * k
-    P[:, 1] += 0.0075 * sk.maske_band(P[:, 2], 0.56, 0.68, 0.06) * sk.weich(P[:, 1], 0.03, 0.07)      # über dem Gürtel
+    P[:, 1] += 0.0170 * sk.maske_band(P[:, 2], 0.55, 0.67, 0.08) * sk.weich(P[:, 1], 0.03, 0.07)      # über dem Gürtel
+    kd = sk.maske_kugel(P, (-0.135, 0.05, 0.560), (0.085, 0.12, 0.170), 0.35)[:, None]                   # und über dem Köcher
+    P += kd * np.array([-0.020, 0.016, 0])
     P[:, 2] += 0.0050 * k * sk.weich(np.abs(P[:, 0]), 0.050, 0.085)
     P[:, 0] += np.sign(P[:, 0]) * 0.0040 * k * sk.weich(np.abs(P[:, 0]), 0.08, 0.12)
     return P
@@ -619,19 +670,18 @@ def TEILE():
         dict(name='hut', fertig=True, form=[('j_hut_form', 'hut'), ('j_hut_form', 'hutfeder')], fein=[('j_hut', 'hut'), ('j_hut', 'hutfeder')], nah=500, stuecke=7, knochen='kopf', kaefig=0.008),
         *_haende(nah=220),
         dict(name='kragen', fertig=True, form=[('j_kragen_form', 'kragen')], fein=[('j_kragen', 'kragen')], nah=96, stuecke=2, weit=0.02, gewichte=T.kragen_gewichte, kaefig=0.006),
-        dict(name='wams', form=rumpf_form('j_wams_roh', 'wams', 6), fein=[('j_wams', 'wams'), ('j_wams', 'hornknopf'), ('j_rock', 'rock')], nah=400, kante=0.0045, stuecke=3, weit=0.03, anpassen=kl.armloch_guertel, kaefig=0.012, gewichte=T.weste_gewichte, umgebung=['guertel']),
-        *_aermel('j_rock', 'rock', 'wams'),
-        dict(name='schoss', fertig=True, form=[('j_schoss_form', 'schoss')], fein=[('j_wams', 'schoss')], nah=390, stuecke=4, weit=0.03, kaefig=0.010, gewichte=kl.rock_gewichte, umgebung=['guertel', 'koecher']),
+        an.oberteil_teil('wams', 'j', 'j_rock_roh', 'rock', [('j_wams', 'wams'), ('j_wams', 'hornknopf'), ('j_rock', 'rock_sicht')], 420, rumpf_lager='j_wams_roh', rumpf_teil='wams', runden=6, kante=0.0045, anpassen=T.am_guertel, umgebung=['guertel', 'kragen']),
+        dict(name='schoss', fertig=True, form=[('j_schoss_form', 'schoss')], fein=[('j_wams', 'schoss')], nah=390, stuecke=4, weit=0.03, kaefig=0.010, gewichte=lambda P, W, n: kl.rock_gewichte(P, W, n, 0.035), umgebung=['guertel', 'koecher'], oeffnen=an.oeffnen),
         dict(name='guertel', fertig=True, form=[('j_guertel_form', 'guertel')], fein=[('j_guertel', 'guertel')], nah=210, stuecke=4, weit=0.03, kaefig=0.005, gewichte=T.nur_taille),
         dict(name='koecher', fertig=True, form=[('j_koecher_form', 'koecher')], fein=[('j_koecher', 'koecher')], nah=170, stuecke=6, knochen='huefte', kaefig=0.006, umgebung=[]),
-        dict(name='hose', form=kl.schmale_hose('j_hose_roh'), fein=[('j_hose', 'hose')], nah=300, anpassen=lambda P, rd=None: kl.schlank_unter_rock(P, rd, 0.488, 0.515), stuecke=5, unter=['schoss'], weg=lambda c: c[:, 2] > 0.555, umgebung=['schoss', 'stulpen'], tiefe=0.03, rand=6, weit=0.03, kaefig=0.012, gewichte=lambda P, W, namen: kl.hose_unter_rock(P, T.hose_gewichte(P, W, namen), namen)),
+        dict(name='hose', form=kl.schmale_hose('j_hose_roh', 14), fein=[('j_hose', 'hose')], nah=300, anpassen=lambda P, rd=None: kl.schlank_unter_rock(P, rd, 0.488, 0.515), stuecke=5, unter=['schoss'], weg=lambda c: c[:, 2] > 0.555, umgebung=['schoss', 'stulpen'], tiefe=0.03, rand=6, weit=0.03, kaefig=0.012, gewichte=lambda P, W, namen: kl.hose_unter_rock(P, T.hose_gewichte(P, W, namen), namen), annaehen=an.nur_loecher(14), oeffnen=an.oeffnen),
         dict(name='stiefel', form=T.gefuellt([('j_stiefel', n) for n in ('stiefel_l', 'sohle_l', 'stiefel_r', 'sohle_r')]), fein=[('j_stiefel', n) for n in ('stiefel_l', 'sohle_l', 'stiefel_r', 'sohle_r')], nah=392, wichtig=T.schuh_wichtig, stuecke=8, bild=0.8, kaefig=0.010, weit=0.02),
         dict(name='stulpen', fertig=True, form=[('j_stiefel_form', 'stulpen')], fein=[('j_stiefel', 'stulpe_l'), ('j_stiefel', 'stulpe_r')], nah=208, stuecke=4, bild=0.9, gewichte=T.nur_schienbein, kaefig=0.006),
         dict(name='umhang', fertig=True, form=[('j_umhang_form', 'umhang')], fein=[('j_umhang', 'umhang')], nah=290, stuecke=3, kaefig=0.016, anpassen=umhang_luftig, gewichte=umhang_gewichte, umgebung=['pelz']),
         dict(name='pelz', fertig=True, form=[('j_umhang_form', 'pelz')], fein=[('j_umhang', 'pelz')], nah=150, stuecke=3, kaefig=0.010, knochen='brust', umgebung=[]),
         dict(name='armbrust', fertig=True, form=[('j_armbrust_form', 'armbrust')], fein=[('j_armbrust', 'armbrust')], nah=260, stuecke=8, knochen='werkzeug_r', kaefig=0.005, bild=0.9, umgebung=[]),
         dict(name='bolzen', fertig=True, form=[('j_armbrust_form', 'bolzen_nah')], fein=[('j_bolzen', 'bolzen')], nah=26, stuecke=4, knochen='werkzeug_l', kaefig=0.004, bild=0.8, umgebung=[]),
-        dict(name='reh', fertig=True, form=[('j_reh_form', 'reh_nah')], fein=[('j_reh', 'reh'), ('j_reh', 'laufstrick')], nah=700, stuecke=14, knochen='last', kaefig=0.010, bild=0.55, umgebung=[]),
+        dict(name='reh', fertig=True, form=[('j_reh_form', 'reh_nah')], fein=[('j_reh', 'reh'), ('j_reh', 'laufstrick')], nah=740, stuecke=14, knochen='last', kaefig=0.010, bild=0.55, umgebung=[]),
     ]
 
 
@@ -678,6 +728,21 @@ def bewegungen(arm, so):
     b.faust('l', {0.0: 14})
     be.beine(b, rig, bw.standbahn(rig, 'l', dx=-0.030, dy=-0.050, aussen=18), bw.standbahn(rig, 'r', dx=-0.064, dy=0.018, aussen=10))
     mantel(b, lambda ph: 5.0 + 1.2 * np.sin(2 * np.pi * ph * 2))
+    b.frei('werkzeug_l', bolzen_auf)
+    B.append(b)
+    # --- gehen: ruhiger, weiter Schritt über Land; die Armbrust hängt in der rechten Hand, der linke Arm schwingt ---
+    W = 0.78
+    b = Neu(rig, 'gehen', 1.10, W)
+    b.halbschritt(0.0, {'huefte': (0, 0, -0.018)}, huefte=(5, -5, 1.0), bauch=(1, 3, 0), brust=(4, 6, -0.6), hals=(-3, -2, 0), kopf=(-5, -2, 0))
+    b.halbschritt(0.14, {'huefte': (0.010, 0, -0.014)}, huefte=(6, -3, -3.0), bauch=(1, 2, 2.0), brust=(5, 4, 1.6), hals=(-4, -1.5, 0), kopf=(-5, -1, 0))
+    b.halbschritt(0.30, {'huefte': (0.013, 0, 0.002)}, huefte=(4, 2, -2.4), bauch=(1, -1, 2.0), brust=(3, -2, 1.6), hals=(-2, 1, 0), kopf=(-5, 0.5, 0))
+    z = zeigen((0.10, -0.97, -0.20), (0.72, 0.0, 0.70))
+    zv, zh_ = zeigen((0.10, -0.98, -0.08), (0.72, 0.0, 0.70)), zeigen((0.12, -0.94, -0.30), (0.72, 0.0, 0.70))
+    b.werkzeug('r', {0.0: ((-0.226, -0.100, 0.520), *zv), 0.25: ((-0.228, -0.045, 0.502), *z), 0.5: ((-0.228, 0.010, 0.510), *zh_), 0.75: ((-0.228, -0.045, 0.502), *z)}, **rechts)
+    for ph, a, u, h in ((0.0, -20, -14, -4), (0.25, 4, -4, 0), (0.5, 24, 14, 6), (0.75, 4, 2, 2)):
+        b.pose(ph, oberarm_l=(a, 0, 29), unterarm_l=(u, 0, 0), hand_l=(h, 0, 0), schulter_l=(0, 4 if ph == 0 else -4 if ph == 0.5 else 0, 0))
+    be.gang(b, rig, so, W, spur=0.046, stand=0.62, hub=0.042)
+    mantel(b, lambda ph: 13.0 + 2.5 * np.sin(2 * np.pi * ph * 2 + 1.0))
     b.frei('werkzeug_l', bolzen_auf)
     B.append(b)
     # --- pirschen: geduckt, Knie gebeugt, jeder Fuß setzt erst mit dem Ballen tastend auf; Armbrust schussbereit ---
@@ -772,11 +837,11 @@ def bewegungen(arm, so):
         b.werkzeug(s, {0.0: (HALT[s], (x * -0.18, 0.12, 0.97), (x * -0.62, 0.74, -0.10))}, pol=(0.55, 0.0, -1.0), ruhe=G[s], an='brust', verteilt=0.7)
         b.faust(s, {0.0: -4})
     be.gang(b, rig, so, W, spur=0.054, stand=0.65, hub=0.036)
-    mantel(b, lambda ph: 16.0 + 2.5 * np.sin(2 * np.pi * ph * 2 + 1.0))
+    mantel(b, lambda ph: 19.0 + 2.5 * np.sin(2 * np.pi * ph * 2 + 1.0))
     B.append(b)
     return B
 
 
 def meta():
-    s = ['stehen', 'pirschen', 'zielen_schiessen']
+    s = ['stehen', 'gehen', 'pirschen', 'zielen_schiessen']
     return dict(grenze_dreiecke=6500, teile=dict(armbrust=s, bolzen=s, reh=['tragen']))      # nie alles zugleich zu sehen: Reh oder Armbrust
