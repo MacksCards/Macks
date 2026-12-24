@@ -33,6 +33,13 @@ export function feldBedarf(type: BuildingId): number {
   return Math.ceil((d.harvest.per / d.prod.time) * FELD_UMLAUF - 1e-6);
 }
 
+/** Ergiebigkeit (0..1, ohne Fruchtbarkeit) mit n Feldern. Gemessen am genauen Bedarf, nicht am aufgerundeten: Vier Reben von
+ *  gebrauchten 4,5 schaffen 89 %, nicht 80 % */
+export function feldErtrag(type: BuildingId, n: number): number {
+  const d = BUILDINGS[type];
+  return d.prod && d.harvest?.res === 'feld' ? Math.min(1, n / ((d.harvest.per / d.prod.time) * FELD_UMLAUF)) : 0;
+}
+
 /** Freies Gras der Insel, nicht auf fremdem Land, nicht im Unentdeckten (auch für Setzlinge). sand = Sand zählt mit */
 function grasFrei(g: Game, k: number, owner: number, insel: number, sand = false): boolean {
   return (g.tiles[k] === T.Gras || (sand && g.tiles[k] === T.Sand)) && !g.occ[k] && !g.roads[k] && !g.feldVon[k] && g.islandOf[k] === insel
@@ -51,7 +58,7 @@ export function feldWieder(g: Game, k: number, owner: number, insel: number): bo
 
 /** Wie viele Felder fände ein Betrieb hier (höchstens so viele, wie er braucht, und extra)? Schnell, für die Platzsuche */
 export function feldPlatz(g: Game, type: BuildingId, x: number, y: number, owner: number, extra = 0): number {
-  const need = feldBedarf(type) + extra, isl = g.islandOf[g.idx(x, y)];
+  const need = feldBedarf(type) + extra, isl = g.inselBei(type, x, y);
   let n = 0;
   for (const k of g.workTiles(type, x, y)) if (feldFrei(g, k, owner, isl) && ++n >= need) break;
   return n;
@@ -65,7 +72,7 @@ export function feldPlatz(g: Game, type: BuildingId, x: number, y: number, owner
 export function feldWahl(g: Game, type: BuildingId, x: number, y: number, owner: number, max: number, have: readonly number[] = []): number[] {
   if (max <= 0) return [];
   const N = g.size, d = BUILDINGS[type], cx = x + d.size / 2, cy = y + d.size / 2;
-  const isl = g.islandOf[g.idx(x, y)];
+  const isl = g.inselBei(type, x, y);
   let ux = 0, uy = 0, bd = Infinity;
   for (const o of g.buildings) {
     if (o.owner !== owner || o.island !== isl || (o.type !== 'kontor' && o.type !== 'markt')) continue;
@@ -169,8 +176,11 @@ export function felderUmstellen(g: Game, farms: readonly Building[]) {
   });
   const bei = new Map<number, number>(); // Kachel → Nummer in farms
   const zahl = farms.map(() => 0);
-  // aufgerundet: Angefangene Felder zählen als ganze, damit möglichst keine Farm etwas verliert
-  const bisher = farms.map((b, i) => Math.min(feldBedarf(b.type), Math.ceil(tiles[i].reduce((s, k) => s + 1 / teil.get(k)!, 0) - 0.02)));
+  // bisheriger Anteil: zuerst bekommt jede ihre ganzen Felder (das geht immer auf), dann das angefangene als ganzes dazu,
+  // damit möglichst keine Farm etwas verliert
+  const anteil = tiles.map((l) => l.reduce((s, k) => s + 1 / teil.get(k)!, 0));
+  const ganz = farms.map((b, i) => Math.min(feldBedarf(b.type), Math.floor(anteil[i] + 0.02)));
+  const bisher = farms.map((b, i) => Math.min(feldBedarf(b.type), Math.ceil(anteil[i] - 0.02)));
   const nimm = (i: number, seen: Set<number>, weide: boolean): boolean => {
     for (const k of tiles[i]) if (!bei.has(k) && (weide || !g.weideGenutzt(k))) { bei.set(k, i); return true; }
     for (const k of tiles[i]) {
@@ -183,7 +193,7 @@ export function felderUmstellen(g: Game, farms: readonly Building[]) {
   };
   // Die Weiden der Schafe und Schweine nur anrühren, wenn eine Farm sonst weniger hätte als bisher
   const voll = farms.map((b) => feldBedarf(b.type));
-  for (const [ziel, weide] of [[bisher, false], [bisher, true], [voll, false]] as const) {
+  for (const [ziel, weide] of [[ganz, false], [ganz, true], [bisher, false], [bisher, true], [voll, false]] as const) {
     for (let more = true; more;) {
       more = false;
       farms.forEach((_, i) => { if (zahl[i] < ziel[i] && nimm(i, new Set(), weide)) { zahl[i]++; more = true; } });

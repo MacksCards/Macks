@@ -87,6 +87,26 @@ h = await mitGeld(122); console.log(h);
 check(/Ackerland: 100 %/.test(h) && /nur für 4 von 10 Feldern \(grau = fehlt\): erst einmal 40 % Ertrag/.test(h) && /\+ 4 Felder · 20 Taler/.test(h), '122 Taler: vier Felder, der Rest grau');
 await shot('1b-wenig-geld');
 await mitGeld(5000);
+// gesperrter Platz auf gutem Boden: Der Balken zeigt den Boden, als Grund steht nur der echte (belegt, Wasser, fremdes Gebiet …)
+const gesperrt = await page.evaluate(() => {
+  const g = window.__game(), o = {};
+  for (let y = 2; y < g.size - 5; y++) for (let x = 2; x < g.size - 5; x++) {
+    const r = g.canPlace('getreidefarm', x, y).reason;
+    if (r && !o[r] && g.siteEfficiency('getreidefarm', x, y) > 0.99) o[r] = [x, y];
+  }
+  return o;
+});
+check(['Platz ist belegt', 'Nicht auf dem Wasser', 'Außerhalb deines Gebiets – baue einen Marktplatz'].every((r) => gesperrt[r]), `gesperrte Plätze auf gutem Boden: ${Object.keys(gesperrt).join(', ')}`);
+const blick = (x, y) => page.evaluate(([x, y]) => { const r = window.__view.rig; r.tx = x + 1.5; r.tz = y + 1.5; r.dist = 20; window.__view.updateCamera(); }, [x, y]);
+for (const [grund, [x, y]] of Object.entries(gesperrt)) {
+  await blick(x, y);
+  await tap(x + 1, y + 1);
+  h = await hint();
+  check(/Ackerland: 100 %/.test(h) && h.endsWith(`⚠️ ${grund}`) && !/besseren Platz/.test(h), `„${grund}“ auf gutem Boden: ${h}`);
+  if (/Gebiet/.test(grund)) await shot('1c-ausserhalb');
+}
+await blick(fx, fy);
+await tap(fx + 1, fy + 1);
 const g0 = (await state()).geld;
 await page.click('#hintOk');
 let s = await state();

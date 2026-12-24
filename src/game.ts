@@ -11,7 +11,7 @@ import { SYSTEMS } from './systems';
 import { Island, LEGACY_SIZE, PFLANZEN, T, WORLD_SIZE, WORLD_SIZES, generateWorld, generateWorldV1, landAbstand, rng } from './world';
 import { SCHWIERIGKEIT, stufe } from './schwierigkeit';
 import { book } from './stats';
-import { FELD_PREIS, FELD_REIFE, WEIDE_NACH, feldBedarf, feldFrei, feldPlatz, feldWahl, feldWieder, felderUmstellen, hatFelder, pflegeWald } from './felder'; // (L4)
+import { FELD_PREIS, FELD_REIFE, WEIDE_NACH, feldBedarf, feldErtrag, feldFrei, feldPlatz, feldWahl, feldWieder, felderUmstellen, hatFelder, pflegeWald } from './felder'; // (L4)
 import type { Pflanze } from './world';
 import { KEIN_FESTES_LAND, landVorbereiten, trockeneFlaeche } from './landhoehe'; // (KL)
 
@@ -1494,8 +1494,14 @@ export class Game {
   fertility(type: BuildingId, x: number, y: number): number {
     const p = BUILDINGS[type].pflanze;
     if (!p) return 1;
-    const isl = this.islands[this.islandOf[this.idx(x, y)]];
-    return (isl?.frucht[p] ?? 0) / 100;
+    return (this.islands[this.inselBei(type, x, y)]?.frucht[p] ?? 0) / 100;
+  }
+
+  /** Insel unter dieser Grundfläche (-1 = keine). Ragt sie ins Wasser oder über den Kartenrand, zählt ihr Teil an Land */
+  inselBei(type: BuildingId, x: number, y: number): number {
+    const s = BUILDINGS[type].size;
+    for (let j = 0; j < s; j++) for (let i = 0; i < s; i++) if (this.inMap(x + i, y + j)) { const isl = this.islandOf[this.idx(x + i, y + j)]; if (isl >= 0) return isl; }
+    return -1;
   }
 
   siteEfficiency(type: BuildingId, x: number, y: number, self = -1, b?: Building): number {
@@ -1520,7 +1526,7 @@ export class Game {
     if (res === 'feld') {
       // eigene Felder (bzw. am Bauplatz: die, die dort Platz haben) im Verhältnis zum Bedarf
       const n = b ? b.felder?.length ?? 0 : feldPlatz(this, type, x, y, this.own[this.idx(x, y)]);
-      return Math.min(1, n / feldBedarf(type)) * fert;
+      return feldErtrag(type, n) * fert;
     }
     let supply = 0;
     for (const k of b ? this.felderVon(b) : this.workTiles(type, x, y)) {
@@ -1865,7 +1871,7 @@ export class Game {
       if (isl === -2) isl = this.islandOf[k];
       if (type === 'kontor') {
         if (this.own[k] >= 0 && this.own[k] !== owner) return { ok: false, reason: 'Das Land gehört schon jemand anderem' };
-      } else if (this.own[k] !== owner) return { ok: false, reason: 'Außerhalb deines Gebiets – baue einen Marktplatz' };
+      } else if (this.own[k] !== owner) return { ok: false, reason: this.own[k] >= 0 ? 'Das Land gehört schon jemand anderem' : 'Außerhalb deines Gebiets – baue einen Marktplatz' };
     }
     if (type === 'kontor') {
       if (this.kontor(owner, isl)) return { ok: false, reason: 'Auf dieser Insel hast du schon ein Kontor' };

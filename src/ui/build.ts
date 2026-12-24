@@ -8,7 +8,7 @@ import './build.css';
 import { BUILDINGS, BuildingId, CATEGORIES, Category, Cost, TIERS } from '../data';
 import { Building, HUMAN, UNDO_SECONDS, turnOf, turnable } from '../game';
 import { T } from '../world';
-import { FELD_PREIS, abrissFelder, feldBedarf, hatFelder, weideVerlust } from '../felder';
+import { FELD_PREIS, abrissFelder, feldBedarf, feldErtrag, hatFelder, weideVerlust } from '../felder';
 import { clampSpan, everBuilt, fieldPlan, markBuilt } from '../bedienung';
 import { sound } from '../audio';
 import { placeClear } from '../render/trees';
@@ -123,15 +123,13 @@ export class BuildTool {
 
   // ---------- Felder der Farmen und Plantagen (L4) ----------
 
-  /** Die Felder, die der Betrieb an der Vorschau-Stelle anlegen würde (alle, auch die gerade nicht bezahlbaren) */
+  /** Die Felder, die der Betrieb an der Vorschau-Stelle anlegen würde – alle, auch die gerade nicht bezahlbaren und auch dort,
+   *  wo gerade nicht gebaut werden darf: Der Boden ist deshalb nicht schlechter (fremdes Land: was sein Besitzer dort fände) */
   private plan(type: BuildingId, x: number, y: number): number[] {
     const g = this.ui.g, key = `${type}|${x}|${y}|${g.buildVersion}|${g.seed}`;
-    if (key !== this.planKey) { this.planKey = key; this.planCells = g.canPlace(type, x, y).ok || this.onlyMoney(type, x, y) ? g.feldPlan(type, x, y) : []; }
+    if (key !== this.planKey) { this.planKey = key; this.planCells = g.fertility(type, x, y) > 0 ? g.feldPlan(type, x, y, Math.max(HUMAN, g.own[g.idx(x, y)])).filter((k) => g.seen[k]) : []; }
     return this.planCells;
   }
-
-  /** passt der Platz, und es fehlt nur Geld oder Material? */
-  private onlyMoney(type: BuildingId, x: number, y: number) { return /^Zu wenig/.test(this.ui.g.canPlace(type, x, y).reason ?? ''); }
 
   /** so viele der platz möglichen Felder sind nach dem Gebäudepreis bezahlbar. Reicht das Geld nicht einmal für das Gebäude,
    *  wird nichts gebaut: Dann zählen alle (die Vorschau zeigt, was der Platz hergibt und was es kosten würde) */
@@ -315,18 +313,21 @@ export class BuildTool {
       let scale = '', felder = '';
       const weg = m.has && chk.ok ? g.felderUnter(m.gx, m.gy, d.size) : 0;
       if (weg) msg = `⚠️ ${weg} ${weg === 1 ? 'Ackerfeld geht' : 'Ackerfelder gehen'} verloren (orange). ` + msg;
-      if (m.has && d.harvest) {
+      // Steht hier etwas im Weg (belegt, Wasser, Berg …), zählt nur dieser Grund; Ratschläge zum Boden gibt es, wo Geld, Material oder
+      // ein Marktplatz weiterhelfen. Unentdecktes Land verrät nichts über seinen Boden.
+      const rat = chk.ok || /^(Zu wenig|Außerhalb deines Gebiets)/.test(chk.reason ?? '');
+      if (m.has && d.harvest && chk.reason !== 'Noch unentdeckt') {
         // Ergiebigkeit: wie viel wächst hier nach, geteilt mit gleichartigen Betrieben in der Nähe
         let eff = g.siteEfficiency(m.type, m.gx, m.gy);
         if (hatFelder(m.type)) {
           // (L4) „Ackerland“ ist, was der Platz hergibt; fehlt nur Geld für Felder, sagt das ein eigener Satz
           const need = feldBedarf(m.type), platz = this.plan(m.type, m.gx, m.gy).length, n = this.feldGeld(m.type, platz), frucht = g.fertility(m.type, m.gx, m.gy);
-          eff = (platz / need) * frucht;
+          eff = feldErtrag(m.type, platz) * frucht;
           felder = n ? ` <span class="cost">+ ${n} ${n === 1 ? 'Feld' : 'Felder'} · ${n * FELD_PREIS} Taler</span>` : '';
-          if (n < platz) msg = `⚠️ Das Geld reicht ${n ? `nur für ${n} von ${platz} Feldern (grau = fehlt): erst einmal ${Math.round((n / need) * frucht * 100)} % Ertrag` : 'für kein Feld (grau = fehlt): erst einmal kein Ertrag'}. ` + (chk.ok ? '✓ baut trotzdem.' : msg);
-          else if (platz < need && eff >= 0.2) msg = `Hier ist nur Platz für ${platz} von ${need} Feldern. ` + msg;
+          if (rat && n < platz) msg = `⚠️ Das Geld reicht ${n ? `nur für ${n} von ${platz} Feldern (grau = fehlt): erst einmal ${Math.round(feldErtrag(m.type, n) * frucht * 100)} % Ertrag` : 'für kein Feld (grau = fehlt): erst einmal kein Ertrag'}. ` + (chk.ok ? '✓ baut trotzdem.' : msg);
+          else if (rat && platz < need && eff >= 0.2) msg = `Hier ist nur Platz für ${platz} von ${need} Feldern. ` + msg;
           const w = weideVerlust(g, this.plan(m.type, m.gx, m.gy).slice(0, n));
-          if (w) msg = `⚠️ Die Felder nehmen Weide weg: ${BUILDINGS[w.b.type].name} nur noch ${Math.round(w.nach * 100)} % statt ${Math.round(w.vor * 100)} %. ` + msg;
+          if (rat && w) msg = `⚠️ Die Felder nehmen Weide weg: ${BUILDINGS[w.b.type].name} nur noch ${Math.round(w.nach * 100)} % statt ${Math.round(w.vor * 100)} %. ` + msg;
         }
         const pct = Math.round(eff * 100);
         const col = eff < 0.4 ? '#e2553f' : eff < 0.75 ? '#e8b93a' : '#7cc95a';
@@ -334,7 +335,7 @@ export class BuildTool {
         const fert = g.fertility(m.type, m.gx, m.gy);
         if (d.pflanze && fert > 0 && fert < 1) msg = `🌱 Insel nur zu ${Math.round(fert * 100)} % fruchtbar dafür. ` + msg;
         const shared = !hatFelder(m.type) && g.buildings.some((o) => o.type === m.type && Math.hypot(g.center(o)[0] - m.gx, g.center(o)[1] - m.gy) < (d.work ?? 4) * 2);
-        if (eff < 0.2 && !(d.pflanze && fert <= 0)) msg = m.type === 'holzfaeller' ? '⚠️ Hier steht kaum Wald. Er pflanzt Bäume, aber das dauert. ' + msg : `⚠️ Hier gibt es kaum ${what} – such dir einen besseren Platz. ` + msg;
+        if (rat && eff < 0.2 && !(d.pflanze && fert <= 0)) msg = m.type === 'holzfaeller' ? '⚠️ Hier steht kaum Wald. Er pflanzt Bäume, aber das dauert. ' + msg : `⚠️ Hier gibt es kaum ${what} – such dir einen besseren Platz. ` + msg;
         scale = `<div class="effbar"><i style="width:${pct}%;background:${col}"></i><span>${what}: ${pct} %${shared ? ' · geteilt mit Nachbarn' : ''}</span></div>`;
       }
       if (!m.has && d.prod) msg += ' Danach mit einem Weg verbinden!';

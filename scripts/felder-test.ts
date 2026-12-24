@@ -10,7 +10,7 @@ g0.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
 import { gunzipSync } from 'zlib';
 import ALT from './daten/stand-vor-feldern.json';
 import { BUILDINGS, BuildingId, GOODS } from '../src/data';
-import { FELD_PREIS, abrissFelder, feldBedarf, hatFelder, weideVerlust } from '../src/felder';
+import { FELD_PREIS, abrissFelder, feldBedarf, feldErtrag, hatFelder, weideVerlust } from '../src/felder';
 import { Building, Game, HUMAN, SaveData } from '../src/game';
 import { PFLANZEN, T } from '../src/world';
 
@@ -128,6 +128,27 @@ console.log('--- Regel 1: Felder beim Bau');
   check('Keine Felder auf steilem Fels am Bergfuß', plaetze > 50 && hang > 50 && felder > 200 && steil === 0, `${plaetze} Plätze am Berg, ${felder} Felder, ${steil} steil`);
 }
 
+{
+  // gesperrter Platz: der Boden bleibt, wie er ist (belegt, außerhalb des Gebiets, Ecke im Wasser oder am Berg)
+  const { g } = setup();
+  g.unlocked.add('getreidefarm');
+  const N = g.size, gute = new Map<string, number>();
+  let n = 0, falsch = 0, ecke = 0;
+  for (let y = 2; y < N - 5; y++) for (let x = 2; x < N - 5; x++) {
+    const c = g.canPlace('getreidefarm', x, y);
+    if (c.ok || g.own[g.idx(x, y)] > 0) continue;
+    const e = feldErtrag('getreidefarm', g.feldPlan('getreidefarm', x, y).length);
+    n++;
+    if (g.own[g.idx(x, y)] === HUMAN && Math.abs(e - g.siteEfficiency('getreidefarm', x, y)) > 1e-6) falsch++;
+    if (e > 0.99) { gute.set(c.reason!, (gute.get(c.reason!) ?? 0) + 1); if (g.tile(x, y) === T.Wasser) ecke++; }
+  }
+  check('Gesperrter Platz: Die Vorschau findet die Felder, die der Boden hergibt', n > 1000 && falsch === 0 && [/belegt/, /Außerhalb deines Gebiets/, /auf dem Wasser/, /auf dem Berg/].every((r) => [...gute.keys()].some((k) => r.test(k))) && ecke > 0,
+    `${n} Plätze, ${falsch} falsch; 100 % bei ${[...gute].map(([k, v]) => `„${k}“ ${v} ×`).join(', ')}; Ecke im Wasser ${ecke} ×`);
+  const o = [...g.tiles.keys()].find((k) => /Außerhalb deines/.test(g.canPlace('getreidefarm', ...xy(g, k)).reason ?? '') && g.own[k] < 0)!;
+  g.own[o] = 1;
+  check('Land eines Gegners: nicht „baue einen Marktplatz“', /jemand anderem/.test(g.canPlace('getreidefarm', ...xy(g, o)).reason ?? ''), g.canPlace('getreidefarm', ...xy(g, o)).reason);
+}
+
 console.log('--- Regel 2: Reifen, Ernten und gleiche Dauerleistung');
 {
   const { g, k } = setup();
@@ -165,6 +186,20 @@ for (const t of [...FARMEN, 'schaffarm', 'schweinezucht'] as BuildingId[]) {
     mess(400);
     const r = mess(1200) / 20;
     check(`${name}: halbe Leistung`, Math.abs(b.eff - 0.5) < 1e-6 && r / 15 >= 0.49 && r / 15 <= 0.6, `Anzeige ${Math.round(b.eff * 100)} %, gemessen ${Math.round((r / 15) * 100)} %`);
+  }
+}
+
+{
+  // krummer Bedarf (Wein 4,5 Felder, Tabak 7,2): Die Anzeige rechnet genau, nicht mit dem aufgerundeten Bedarf
+  for (const [t, felder] of [['weingut', 4], ['tabakplantage', 7]] as [BuildingId, number][]) {
+    const { g, k } = setup();
+    const b = put(g, t, k);
+    while (b.felder!.length > felder) g.feldTippen(b, ...xy(g, b.felder![b.felder!.length - 1]));
+    let n = 0;
+    const mess = (s: number) => { n = 0; run(g, s, () => { n += b.stock; b.stock = 0; b.connected = true; }); return n; };
+    mess(400);
+    const r = mess(1800) / 1800 * BUILDINGS[t].prod!.time / (BUILDINGS[t].prod!.amount ?? 1);
+    check(`${t} mit ${felder} von ${feldBedarf(t)} Feldern liefert, was die Anzeige sagt`, b.eff > felder / feldBedarf(t) + 0.05 && r >= b.eff - 0.02, `Anzeige ${Math.round(b.eff * 100)} %, gemessen ${Math.round(r * 100)} %`);
   }
 }
 
@@ -321,6 +356,29 @@ function kahl(g: Game, b: Building, n: number) {
 }
 
 console.log('--- Regel 7: Spielstände');
+{
+  // sehr dicht gebaute Farmen aus einem alten Stand: jede behält mindestens die ganzen Felder ihres bisherigen Anteils
+  let farmen = 0, knapp = 0, schlecht = 0;
+  for (const seed of [4242, 71, 923, 230]) {
+    const { g, k } = setup(seed);
+    try { for (let i = 0; i < 24; i++) put(g, FARMEN[(i * 3) % FARMEN.length], k, 9, 0); } catch { /* voll */ }
+    const s = save(g), h = Game.fromSave(s), farms = h.buildings.filter((b) => hatFelder(b.type));
+    for (const b of s.buildings) delete b.felder;
+    delete s.felder;
+    const teil = new Map<number, number>();
+    const kreis = (b: Building) => h.workTiles(b.type, b.x, b.y).filter((o) => (h.tiles[o] === T.Gras || h.tiles[o] === T.Sand) && !h.occ[o] && !h.roads[o]);
+    for (const b of farms) for (const o of kreis(b)) teil.set(o, (teil.get(o) ?? 0) + 1);
+    const n = Game.fromSave(s);
+    for (const b of farms) {
+      const anteil = kreis(b).reduce((a, o) => a + 1 / teil.get(o)!, 0);
+      farmen++;
+      if (anteil < feldBedarf(b.type)) knapp++;
+      if (n.byId.get(b.id)!.felder!.length < Math.min(feldBedarf(b.type), Math.floor(anteil + 1e-6))) schlecht++;
+    }
+    if (sauber(n)) schlecht++;
+  }
+  check('Dicht gebaute alte Farmen: keine verliert ein ganzes Feld', farmen > 40 && knapp > 10 && schlecht === 0, `${farmen} Farmen, ${knapp} mit knappem Land, ${schlecht} mit Verlust`);
+}
 {
   const roh = new TextDecoder().decode(gunzipSync(Buffer.from(ALT.gz, 'base64')));
   const g = Game.fromSave(JSON.parse(roh) as SaveData);
