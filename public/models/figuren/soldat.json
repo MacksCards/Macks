@@ -1,0 +1,41 @@
+{
+ "id": "soldat",
+ "datei": "soldat.glb",
+ "fern": "soldat-fern.glb",
+ "hoehe": 1.0,
+ "besitzerfarbe": true,
+ "bewegungen": [
+  {
+   "name": "stehen",
+   "dauer": 5.0,
+   "weg": 0.0,
+   "schleife": true
+  },
+  {
+   "name": "gehen",
+   "dauer": 1.0,
+   "weg": 0.78,
+   "schleife": true
+  },
+  {
+   "name": "angreifen",
+   "dauer": 1.4,
+   "weg": 0.0,
+   "schleife": true,
+   "treffer": 0.6,
+   "trefferpunkt": [
+    -0.04,
+    0.846,
+    0.758
+   ]
+  },
+  {
+   "name": "fallen",
+   "dauer": 1.7,
+   "weg": 0.0,
+   "schleife": false,
+   "luft": true
+  }
+ ],
+ "massstab": 0.5
+}
