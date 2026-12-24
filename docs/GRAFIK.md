@@ -5,9 +5,10 @@ Ziel (Regel 2 + 6 in CLAUDE.md): realistischer, detailreicher Look wie die moder
 ## Arbeitsteilung
 | Was | Wer / womit |
 |---|---|
-| Gebäude, Menschen, Soldaten, Tiere, Schiffe, Bäume | **Meshy** (KI-Dienst, Stil „realistic“, echte Oberflächen) – Aufträge: `assets/meshy-batch.json` (je Modell Name, Gebäude, Stufe, Grundfläche und Beschreibung) |
+| Neue Modelle: Menschen, Soldaten, Tiere, die 16 fehlenden Gebäude | **Claude selbst** in Blender (Werkbank `tools/modelle/`, Ablauf in `tools/modelle/README.md`): fein modellieren, leichte Fassung fürs Handy, Oberflächen übertragen, Skelett, Bewegungen, Prüfer, Bilder im Spiel-Licht |
+| Vorhandene Gebäude- und Schiffsmodelle | vom KI-Dienst **Meshy** (gekündigt am 23.12.2026, Regel 20) – sie bleiben im Spiel, es kommen keine neuen dazu |
 | Insel, Berge, Strand, Gras, Wege, Wasser, Wellen, Himmel, Licht, Schatten, Wind, Rauch | Claude per Programm (`src/render/terrain.ts`, `water.ts`, `border.ts`, `vegetation.ts`, `scene.ts`) |
-| Platzhalter, solange ein Meshy-Modell fehlt | einfache Modelle aus Code (`src/render/models/`) |
+| Platzhalter, solange ein Modell fehlt | einfache Modelle aus Code (`src/render/models/`) |
 
 ## Oberflächen (Boden, Wege, Wasser, Gebietsgrenze) – Stand 02.11.2026
 Alles selbst im Programm erzeugt, keine fremden Bilder.
@@ -18,7 +19,7 @@ Alles selbst im Programm erzeugt, keine fremden Bilder.
 - **Wasser** (`water.ts`): Farbe nach echter Tiefe des Meeresbodens (an der Küste hell türkis und durchsichtig, draußen tief dunkelblau), feine bewegte Wellen in mehreren Größen (ein kleines, nahtloses Wellenmuster, auf dem Handy billig). Dazu: **Himmelsspiegelung** je nach Blickwinkel (flach betrachtet spiegelt das Wasser mehr Himmel, von oben sieht man tiefer hinein), **Sonnenfunken** (viele kleine Glitzerpunkte auf den Wellen statt einer grellen Fläche), im flachen Wasser ein **Lichtnetz** am Grund (das helle, wabenartige Muster, das die Sonne durch die Wellen auf den Sand wirft) und ein weicher, ausgefranster **Schaumsaum** am Strand, der vor- und zurückläuft.
 - **Gebietsgrenze** (`border.ts`): feine gestrichelte Linie wie auf einer Landkarte – Striche mit runden Enden in der Besitzerfarbe, mit feinem dunklem Rand und außen einem zarten hellen Schein (so ist auch die grüne Farbe auf Gras klar zu sehen). Sie ist am Bildschirm aus jeder Höhe gleich fein (etwa 2 Punkte breit plus Rand; beim Heranzoomen wird sie nicht dicker, die Striche werden nur länger), damit sie auf Gras, Wald, Sand und Fels gut zu sehen ist und nicht mit Wasser verwechselt wird (vorher ein weiches hellblaues Band, das wie ein Bach aussah, danach kurz dicke Kapseln). Der Verlauf ist rund statt Zickzack auf den Feldkanten und liegt knapp im eigenen Gebiet, damit die Grenzen zweier Nachbarn nebeneinander statt übereinander liegen. Alle Spieler haben ihre eigene Farbe (blau, rot, gelb, grün). Entlang der Küste gibt es keine Linie (die Küste ist die Grenze); läuft eine Grenze zum Meer, endet sie auf dem trockenen Strand. Jeder Strich ist ganz oder gar nicht da – Striche, die ins Wasser, auf nassen Sand oder in den Nebel reichen würden, fallen ganz weg (keine Bruchstücke). Die Linie ist leicht zur Kamera gezogen, damit kleine Buckel im Boden keine Stücke herausschneiden. Aus großer Höhe wachsen die Striche zu einer durchgehenden Linie zusammen (sonst würden sie flimmern).
 
-## Meshy einrichten (einmalig, macht der Nutzer)
+## Meshy einrichten (nur noch zum Nachlesen – gekündigt, Regel 20)
 1. Konto auf meshy.ai, Plan mit **kommerzieller Nutzung** und **API-Zugang** (Preis auf meshy.ai/pricing prüfen).
 2. API-Schlüssel erzeugen – **nie in den Chat kopieren**.
 3. Cloud-Umgebung → Edit:
@@ -26,8 +27,8 @@ Alles selbst im Programm erzeugt, keine fremden Bilder.
    - Network access → Allowed domains: `api.meshy.ai`, `assets.meshy.ai` (ggf. weitere Download-Domain, die das Skript meldet).
 4. Neue Sitzung starten.
 
-## Modelle erzeugen (macht Claude)
-Heute läuft es über das Meshy-Kommandozeilenwerkzeug (`meshy-cli`), je Modell ein Aufruf:
+## So sind die Meshy-Modelle entstanden (nur noch zum Nachlesen)
+Es lief über das Meshy-Kommandozeilenwerkzeug (`meshy-cli`), je Modell ein Aufruf:
 ```
 scripts/meshy-modell.sh <id> "<Beschreibung>" <Dreiecke>   # Form → Oberflächen → Download → verkleinern
 scripts/meshy-remesh.sh <id> <ziel-id> <Dreiecke>          # sauberer Neuaufbau mit weniger Dreiecken
@@ -77,6 +78,7 @@ Beim Platzieren eines Gebäudes werden Bäume und Gras auf der Grundfläche nich
 **Ring des Arbeitsbereichs** (beim Bauen und beim angewählten Betrieb, samt der zarten Ergiebigkeits-Scheibe): folgt dem Gelände – jeder Punkt liegt auf der Bodenhöhe an seiner Stelle, am Berg also auf dem Hang, über dem Meer auf dem Wasser (vorher lag er flach auf Meereshöhe und schwebte am Berg über dem Hang bzw. verschwand im Hügel). Wo Bäume, Häuser oder ein Hügel davor stehen, scheint er **schwächer durch**: im Wald bleibt er sichtbar, und in der Stadt sieht man, dass er hinter den Häusern liegt (vorher wurde er über alles gemalt, auch über die Dächer). Die Form wird nur neu berechnet, wenn sich Mitte oder Größe ändern.
 
 ## Nächste Grafik-Schritte
-- Die 16 noch fehlenden Modelle neu erzeugen (Liste in `docs/OFFEN.md`), wenn wieder Meshy-Guthaben da ist.
-- Figuren mit Animationen (Träger auf Wegen, Arbeiter, Soldaten), Tiere auf Weiden.
+- Figuren und Tiere: Probe (Arbeiter, Soldat, Schaf) liegt in `public/models/figuren/`, noch nicht im Spiel – wartet auf die Freigabe des Nutzers. Danach die übrigen Menschen und Tiere, alle mit Skelett und Bewegungen.
+- Die 16 noch fehlenden Gebäude selbst modellieren (Liste in `docs/OFFEN.md`, G5c).
+- Schatten näher an die Füße (heute etwa 0,1 Felder daneben, `bias` in `src/render/scene.ts`).
 - Test auf dem iPhone des Nutzers (Grafikspeicher, Bildrate, Akku).

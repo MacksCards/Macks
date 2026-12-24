@@ -1339,16 +1339,30 @@ const mitKolonie = (waren: Parameters<Game['loadGood']>[1][], land = 400) => {
   check('… die letzte bleibt stehen', !nutzlos(g, p, c()) && c().prod.length === 1);
   // … und kommt nicht gleich wieder, wenn das Schiff das Lager geleert hat (vorher nach drei Minuten am selben Platz)
   const jagd = () => c().prod.filter((o) => o.type === 'jagdhuette').length;
-  const planen = (min: number) => {
+  const heim = g.lagerOf(p.id, b.island!)!, heimCap = g.capOf(p.id, b.island!);
+  const planen = (min: number, daheim = heimCap) => {
     for (let i = 0; i < min * 10; i++) {
       p.money = 5000; b.mangel = { nahrung: 20 };
-      fuellen(g, p, kol, { holz: 60, werkzeug: 30, stein: 30 }); lager.nahrung = 0;
+      fuellen(g, p, kol, { holz: 60, werkzeug: 30, stein: 30 }); lager.nahrung = 0; heim.nahrung = daheim;
       b.tat = {}; b.turn = 2; b.t = 99; thinkAI(g, p, 0); g.time += 6;
     }
   };
-  const vorher = jagd(); planen(20);
-  const nach20 = jagd(); planen(35);
-  check('… und in den nächsten 45 Minuten nicht neu gebaut, danach bei Bedarf schon', nach20 <= vorher && jagd() > vorher, `${vorher} → ${nach20} → ${jagd()} Jagdhütten`);
+  const vorher = jagd(), auf = () => { for (const o of c().prod.filter((x) => x.type === 'jagdhuette').slice(vorher)) g.removeBuilding(o); };
+  planen(20);
+  const nach20 = jagd(); planen(10, 0);
+  const hunger = jagd(); auf(); planen(20);
+  const nach50 = jagd();
+  check('… und in den nächsten 45 Minuten nicht neu gebaut, danach bei Bedarf schon', nach20 <= vorher && nach50 > vorher, `${vorher} → ${nach20} → ${nach50} Jagdhütten`);
+  check('… hungert die Heimat, gilt die Sperre nicht', hunger > nach20, `${nach20} → ${hunger} Jagdhütten`);
+  // Steht daneben nur eine auf erschöpftem Boden, bleibt die mit dem vollen Lager stehen (sonst lieferte die Kolonie nichts mehr)
+  const alle = c().prod.filter((o) => o.type === 'jagdhuette');
+  for (const o of alle.slice(2)) g.removeBuilding(o);
+  for (const o of c().prod) if (o.type !== 'jagdhuette') g.removeBuilding(o);
+  lager.nahrung = cap; still(alle[0], alle[1]); alle[1].status = 'erschoepft';
+  b.tat = {}; nutzlos(g, p, c()); g.time += 800;
+  const eins = nutzlos(g, p, c()); g.time += 100;
+  const zwei = nutzlos(g, p, c());
+  check('… neben einer erschöpften bleibt die Jagdhütte mit vollem Lager stehen', eins && !zwei && jagd() === 1 && g.byId.has(alle[0].id));
   void b;
 }
 
