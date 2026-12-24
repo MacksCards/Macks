@@ -254,7 +254,7 @@ export interface Brain extends AIState {
   /** Denkzeit schon versetzt (damit nicht alle Gegner im selben Rechenschritt denken) */
   off?: boolean;
   /** Gebäudeart (oder 'raster' / 'abriss') → Spielzeit, ab der nach einem vergeblichen Versuch (oder einem Abriss) wieder gesucht wird */
-  wait?: Partial<Record<BuildingId | 'raster' | 'abriss' | 'handel' | 'route' | 'lager' | 'essen' | 'steuer' | 'gruende' | 'stau' | 'ruhe' | 'platz' | 'frei_markt' | 'frei_werft' | 'schulden' | `gruende${number}`, number>>;
+  wait?: Partial<Record<BuildingId | 'raster' | 'abriss' | 'handel' | 'route' | 'lager' | 'essen' | 'steuer' | 'gruende' | 'stau' | 'ruhe' | 'platz' | 'frei_markt' | 'frei_werft' | 'schulden' | `gruende${number}` | `voll:${number}:${GoodId}`, number>>;
   /** Überfahrt zur gewählten Insel in Etappen: nächste Etappenziele, zuletzt der Ankerplatz am Kontor */
   route?: [number, number][];
   /** Insel gewählt, Fahrt wird im nächsten Denkschritt geplant (verteilt die Rechenarbeit) */
@@ -738,6 +738,9 @@ function seaCells(g: Game): Sea {
   m.sea = { w, open, ocean };
   return m.sea;
 }
+
+/** Grobe Seekarte schon beim Erzeugen bzw. Laden berechnen (statt mitten im Spiel bei der ersten Abfahrt) */
+export function seeVorbereiten(g: Game): void { seaCells(g); }
 
 /** Liegt der Ankerplatz am offenen Meer? (über kurzen Seeweg mit einer Meereszelle verbunden) */
 function reachesOcean(g: Game, near: (x: number, y: number) => boolean, tx: number, ty: number): boolean {
@@ -1391,6 +1394,10 @@ export function schuldenAbbau(g: Game, p: Player, c: Pick<City, 'mine' | 'houses
   return true;
 }
 
+/** So lange (s) baut die KI in einer Kolonie keinen weiteren Betrieb für eine Ware, nachdem sie dort einen wegen vollem Lager abgerissen hat */
+const VOLL_PAUSE = 45 * 60;
+const vollKey = (island: number, good: GoodId): `voll:${number}:${GoodId}` => `voll:${island}:${good}`;
+
 /** (KI4) Dauerhaft nutzlose Betriebe abreißen (höchstens einen je Minute), damit ihr Platz und ihr Unterhalt frei werden: Er hat
  *  12 Minuten nicht gearbeitet, und das ändert sich nicht von selbst – seine Ware liegt randvoll im Lager und ein anderer
  *  Betrieb liefert sie auch, sein Boden ist erschöpft, oder eine gleiche Werkstatt steht daneben und der Rohstoff reicht
@@ -1412,6 +1419,9 @@ export function nutzlos(g: Game, p: Player, c: { island: number; prod: Building[
     if (!weg) continue;
     (b.wait ??= {}).abriss = g.time + 60;
     b.wait[o.type] = g.time + 180;
+    // In einer Kolonie reicht der andere Betrieb: Vorher leerte das Schiff das Lager, und kurz darauf stand derselbe
+    // Betrieb wieder am selben Platz (Jagdhütten dreimal in einer Stunde abgerissen und neu gebaut)
+    if (o.status === 'lagerVoll' && c.island !== b.island) b.wait[vollKey(c.island, out)] = g.time + VOLL_PAUSE;
     g.removeBuilding(o);
     return true;
   }
@@ -1718,8 +1728,8 @@ export function werkstattUnnoetig(g: Game, p: Player, island: number, type: Buil
   if (!d.prod) return false;
   if (d.harvest) {
     if (d.harvest.res !== 'feld') return false;
-    let n = 0, alle = 0;
-    for (const o of g.buildings) if (o.owner === p.id && o.island === island && o.type === type) { alle++; if (o.status === 'erschoepft') n++; }
+    let n = 0;
+    for (const o of g.buildings) if (o.owner === p.id && o.island === island && o.type === type && o.status === 'erschoepft') n++;
     return n >= 2;
   }
   return g.buildings.some((o) => o.owner === p.id && o.island === island && o.type === type && (o.status === 'rohstoff' || o.status === 'lagerVoll'));
@@ -1734,6 +1744,7 @@ function ready(g: Game, p: Player, c: City, type: BuildingId): [GoodId, number][
   const d = BUILDINGS[type];
   const wait = (p.brain as Brain).wait?.[type];
   if (wait !== undefined && g.time < wait) return null;
+  if (d.prod && g.time < ((p.brain as Brain).wait?.[vollKey(c.island, d.prod.output)] ?? 0)) return null;
   if (!allowed(g, p, type)) return null;
   const grow = c.mode === 'wachsen';
   if (grow && (c.plus < 0 || p.money - (d.cost.taler ?? 0) < reserve(p) * 0.5)) return null;

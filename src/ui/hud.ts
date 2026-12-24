@@ -12,6 +12,7 @@ import type { UI } from '../ui';
 import { clock } from './log';
 import { Minimap } from './minimap';
 import { LAND_Y } from '../render/terrain';
+import { MITTE_PX, MITTE_Y } from '../render/scene';
 import { $, el, fmt } from './util';
 import * as THREE from 'three';
 
@@ -47,6 +48,13 @@ export class Hud {
   private arrowTo: [number, number] | null = null;
   private ringShip: Ship | null = null;
   private loopOn = false;
+  /**
+   * Ausweichen des Pfeils: seite = wo er normalerweise steht (Bildrand bzw. über der Insel), d = gewählter Versatz
+   * (0 = Normalplatz), frei = seit wann der Normalplatz wieder frei ist, bx/by = Normalplatz und ox/oy = gezeigter
+   * Abstand davon im letzten Bild (gleitet). null = Pfeil war nicht zu sehen.
+   */
+  private dodge: { ziel: string; seite: string; d: number; frei: number; bx: number; by: number; ox: number; oy: number } | null = null;
+  private helpT = 0;
   private exploreT = 0;
   private tipTimer = 0;
   private pv = new THREE.Vector3();
@@ -520,7 +528,8 @@ export class Hud {
 
   /**
    * (L5) Bildschirmbereiche, die der Pfeil „Unerkundet“ frei lassen muss: gewählte Schiffe (mit Ring und goldenem
-   * Auswahl-Dreieck darüber), gewählte Soldaten, das gewählte Gebäude und das Schiff mit dem Hilfsring.
+   * Auswahl-Dreieck darüber), gewählte Soldaten, das gewählte Gebäude und das Schiff mit dem Hilfsring – dazu die Symbole
+   * in der Mitte der Insel, auf die er zeigt (Erz, Gold, Pflanzen).
    */
   selRects(rc: DOMRect): { l: number; t: number; r: number; b: number }[] {
     const v = this.ui.view, cam = v.camera, out: { l: number; t: number; r: number; b: number }[] = [];
@@ -528,25 +537,41 @@ export class Hud {
       const p = this.pv.set(x, y, z).project(cam);
       return { x: rc.left + ((p.x + 1) / 2) * rc.width, y: rc.top + ((1 - p.y) / 2) * rc.height, ok: p.z <= 1 };
     };
-    const add = (x: number, foot: number, top: number, z: number) => {
+    // r = Halbmesser in Feldern: nah herangezoomt wächst der Bereich mit dem Ding (ein Schiff ist dann über 200 px breit)
+    const add = (x: number, foot: number, top: number, z: number, r: number) => {
       const a = sc(x, foot, z), b = sc(x, top, z);
       if (!a.ok || !b.ok) return;
-      // Ring um den Fuß (etwa 64 px) und das Dreieck über der Oberkante (etwa 40 px hoch)
-      out.push({ l: Math.min(a.x, b.x) - 40, r: Math.max(a.x, b.x) + 40, t: Math.min(a.y, b.y) - 50, b: Math.max(a.y, b.y) + 32 });
+      // mindestens der Ring um den Fuß (etwa 64 px) und das Dreieck über der Oberkante (etwa 40 px hoch)
+      const o = { l: Math.min(a.x, b.x) - 40, r: Math.max(a.x, b.x) + 40, t: Math.min(a.y, b.y) - 50, b: Math.max(a.y, b.y) + 32 };
+      for (const [dx, dz] of [[r, 0], [-r, 0], [0, r], [0, -r]]) for (const y of [foot, (foot + top) / 2]) {
+        const p = sc(x + dx, y, z + dz);
+        if (!p.ok) continue;
+        o.l = Math.min(o.l, p.x - 6); o.r = Math.max(o.r, p.x + 6); o.t = Math.min(o.t, p.y - 6); o.b = Math.max(o.b, p.y + 6);
+      }
+      out.push(o);
     };
     const ships = v.ships, sel = ships.selected, multi = ships.multi;
-    for (const s of ships.shown) if (s.s.id === sel || multi.has(s.s.id) || s.s === this.ringShip) add(s.x, LAND_Y, s.top, s.z);
+    for (const s of ships.shown) if (s.s.id === sel || multi.has(s.s.id) || s.s === this.ringShip) add(s.x, 0.05, s.top, s.z, s.r);
     const us = v.units.selected;
-    if (us.size) for (const s of v.units.shown) if (us.has(s.u.id)) add(s.x, s.y, s.top + 0.1, s.z);
+    if (us.size) for (const s of v.units.shown) if (us.has(s.u.id)) add(s.x, s.y, s.top + 0.1, s.z, 0.4);
     const b = this.ui.selected;
-    if (b) { const [bx, by] = this.ui.g.center(b); add(bx, LAND_Y, LAND_Y + 2.5, by); }
+    // Gebäude: Oberkante wie beim Auswahl-Dreieck, Halbmesser bis zu den Ecken der Grundfläche
+    if (b) { const [bx, by] = this.ui.g.center(b), an = v.selAnchor; add(bx, LAND_Y, an.on ? an.p.y : LAND_Y + 2.5, by, BUILDINGS[b.type].size * 0.71); }
+    if (this.arrowTo) for (const [id, w] of v.mitteSyms) {
+      const il = this.ui.g.islands[id];
+      if (!il || il.cx !== this.arrowTo[0] || il.cy !== this.arrowTo[1]) continue;
+      const p = sc(il.cx + 0.5, MITTE_Y, il.cy + 0.5);
+      if (p.ok) out.push({ l: p.x + w.l, r: p.x + w.r, t: p.y - MITTE_PX, b: p.y + MITTE_PX });
+    }
     return out;
   }
 
   /** je Bild: Pfeil am Bildrand bzw. über der Insel, Ring über dem Schiff (nur solange nötig) */
   private helpFrame() {
     const arrow = $('#exploreArrow'), ring = $('#shipRing');
-    if (!this.arrowTo && !this.ringShip) { this.loopOn = false; arrow.classList.add('hidden'); ring.classList.add('hidden'); return; }
+    const now = performance.now(), dt = Math.min(0.1, (now - this.helpT) / 1000);
+    this.helpT = now;
+    if (!this.arrowTo && !this.ringShip) { this.loopOn = false; this.dodge = null; arrow.classList.add('hidden'); ring.classList.add('hidden'); return; }
     requestAnimationFrame(() => this.helpFrame());
     const v = this.ui.view, cam = v.camera;
     const rc = v.renderer.domElement.getBoundingClientRect();
@@ -571,45 +596,82 @@ export class Hud {
       const lr = document.querySelector<HTMLElement>('#hud .left')?.getBoundingClientRect();
       // freier Bereich: nicht unter dem Infofenster, den Kartenknöpfen oder der Aufgabe
       const ir = box('#info'), nr = box('#nav'), qr = box('#quest');
-      const left = (lr && lr.width ? lr.right : rc.left) + 30;
-      const right = Math.min(rc.right, ir ? ir.left : rc.right, nr ? nr.left : rc.right) - 30;
+      const left = (lr && lr.width ? lr.right : rc.left) + 37; // 37 = halbe Breite der Beschriftung „Unerkundet“ und etwas Luft
+      const right = Math.min(rc.right, ir ? ir.left : rc.right, nr ? nr.left : rc.right) - 37;
       const bottom = Math.min(rc.bottom - 30, qr ? qr.top - 34 : rc.bottom);
       const cx = (left + right) / 2, cy = (top + bottom) / 2;
-      let x = p.x, y = p.y, ang = Math.PI / 2;
+      let x = p.x, y = p.y, seite = 'innen', ang = Math.PI / 2;
       const inside = !p.behind && x > left && x < right && y > top && y < bottom;
       if (inside) { y -= 30; }
       else {
         let dx = x - cx, dy = y - cy;
         if (p.behind) { dx = -dx; dy = -dy; }
         ang = Math.atan2(dy, dx);
-        const kx = dx ? (dx > 0 ? right - cx : left - cx) / dx : Infinity;
-        const ky = dy ? (dy > 0 ? bottom - cy : top - cy) / dy : Infinity;
-        const k = Math.min(Math.abs(kx), Math.abs(ky));
+        const kx = dx ? Math.abs((dx > 0 ? right - cx : left - cx) / dx) : Infinity;
+        const ky = dy ? Math.abs((dy > 0 ? bottom - cy : top - cy) / dy) : Infinity;
+        const k = Math.min(kx, ky);
         x = cx + dx * k; y = cy + dy * k;
+        seite = ky < kx ? (dy > 0 ? 'unten' : 'oben') : dx > 0 ? 'rechts' : 'links';
       }
       // (L5) dem gewählten Schiff, den gewählten Soldaten bzw. dem gewählten Gebäude (Ring und Auswahl-Dreieck) ausweichen –
       // sonst sähe „Unerkundet“ aus wie eine Beschriftung des Schiffs. Bleibt kein freier Platz: Pfeil ausblenden.
       const taken = this.selRects(rc);
-      const hits = (ax: number, ay: number) => taken.some((t) => ax - 44 < t.r && ax + 44 > t.l && ay - 24 < t.b && ay + 40 > t.t);
-      let pos: [number, number] | null = hits(x, y) ? null : [x, y];
-      if (!pos) {
-        const edgeH = !inside && (Math.abs(y - top) < 1 || Math.abs(y - bottom) < 1);
-        for (const d of [60, -60, 110, -110, 160, -160, 220, -220]) {
-          const c: [number, number] = inside ? (Math.abs(d) <= 110 ? [x, y - Math.abs(d) * Math.sign(d) * 1.2] : [x + d, y])
-            : edgeH ? [Math.min(right, Math.max(left, x + d)), y] : [x, Math.min(bottom, Math.max(top, y + d))];
-          if (c[1] < top || c[1] > bottom + 30 || c[0] < left - 30 || c[0] > right + 30) continue;
-          if (!hits(c[0], c[1])) { pos = c; break; }
-        }
-        // die Spitze zeigt weiter zur Insel
-        if (pos && !inside) ang = p.behind ? ang : Math.atan2(p.y - pos[1], p.x - pos[0]);
+      const hits = (ax: number, ay: number, pad = 0) => taken.some((t) => ax - 44 - pad < t.r && ax + 44 + pad > t.l && ay - 24 - pad < t.b && ay + 40 + pad > t.t);
+      /** Platz mit Versatz d zum Normalplatz (null = nicht im freien Bereich); ab ECKE: die vier Ecken des freien Bereichs */
+      const ECKE = 1000;
+      const platz = (d: number): [number, number] | null => {
+        if (!d) return [x, y];
+        if (d >= ECKE) return [d & 1 ? right : left, d & 2 ? bottom : top];
+        const c: [number, number] = inside ? (Math.abs(d) <= 110 ? [x, y - d * 1.2] : [x + d, y])
+          : seite === 'oben' || seite === 'unten' ? [Math.min(right, Math.max(left, x + d)), y] : [x, Math.min(bottom, Math.max(top, y + d))];
+        return c[1] < top || c[1] > bottom + 30 || c[0] < left - 30 || c[0] > right + 30 ? null : c;
+      };
+      const ziel = this.arrowTo.join();
+      let o = this.dodge;
+      if (o && o.ziel !== ziel) o = null; // neue Insel: ohne Gleiten neu setzen
+      // Der Normalplatz springt (Insel kommt ins Bild, Pfeil geht um die Bildecke): von der gezeigten Stelle aus gleiten
+      if (o && o.seite !== seite) { o.ox += o.bx - x; o.oy += o.by - y; o.seite = seite; o.d = 0; o.frei = 0; }
+      const neu = !o;
+      o ??= { ziel, seite, d: 0, frei: 0, bx: x, by: y, ox: 0, oy: 0 };
+      o.bx = x; o.by = y;
+      let pos = platz(o.d);
+      if (o.d) {
+        // zurück zum Normalplatz erst, wenn er eine Sekunde lang mit etwas Abstand frei ist (sonst springt der Pfeil)
+        if (hits(x, y, 15)) o.frei = 0;
+        else if (!o.frei) o.frei = now;
+        else if (now - o.frei > 1000) { o.d = 0; pos = [x, y]; }
       }
-      if (!pos) arrow.classList.add('hidden');
+      if (!pos || hits(pos[0], pos[1])) {
+        // freien Platz suchen: den, der der gezeigten Stelle am nächsten liegt
+        const sx = x + o.ox, sy = y + o.oy;
+        pos = null;
+        let best = Infinity;
+        for (const d of [0, 60, -60, 110, -110, 160, -160, 220, -220, 290, -290, ECKE, ECKE + 1, ECKE + 2, ECKE + 3]) {
+          const c = platz(d);
+          if (!c || hits(c[0], c[1])) continue;
+          // eine Ecke nur, wenn sonst nichts frei ist
+          const w = Math.hypot(c[0] - sx, c[1] - sy) + (d >= ECKE ? 5000 : 0);
+          if (w < best - 0.5) { best = w; pos = c; o.d = d; }
+        }
+        o.frei = 0;
+      }
+      if (!pos) { arrow.classList.add('hidden'); this.dodge = null; }
       else {
+        // nur der Abstand zum Normalplatz gleitet: beim Verschieben der Karte bleibt der Pfeil ohne Nachziehen an der Insel
+        const zx = pos[0] - x, zy = pos[1] - y, f = neu ? 1 : 1 - Math.exp(-dt * 12);
+        o.ox += (zx - o.ox) * f; o.oy += (zy - o.oy) * f;
+        if (Math.hypot(zx - o.ox, zy - o.oy) < 0.5) { o.ox = zx; o.oy = zy; }
+        // geht ein Fenster auf, rücken die Kartenknöpfe sofort: der Pfeil gleitet dann nicht erst über sie hinweg
+        if (pos[0] <= right) o.ox = Math.min(o.ox, right - x);
+        this.dodge = o;
+        const ax = x + o.ox, ay = y + o.oy;
+        // die Spitze zeigt immer zur Insel, auch nach dem Ausweichen
+        if (!p.behind && Math.hypot(p.x - ax, p.y - ay) > 6) ang = Math.atan2(p.y - ay, p.x - ax);
         arrow.classList.remove('hidden');
-        arrow.style.transform = `translate(${pos[0] - 22}px, ${pos[1] - 22}px)`;
+        arrow.style.transform = `translate(${ax - 22}px, ${ay - 22}px)`;
         arrow.querySelector<HTMLElement>('.ar')!.style.transform = `rotate(${ang}rad)`;
       }
-    } else arrow.classList.add('hidden');
+    } else { arrow.classList.add('hidden'); this.dodge = null; }
   }
 
   updateSpeedBtn() {

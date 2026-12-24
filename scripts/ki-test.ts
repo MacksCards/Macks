@@ -1337,6 +1337,18 @@ const mitKolonie = (waren: Parameters<Game['loadGood']>[1][], land = 400) => {
   check('KI4: Jagdhütte 13 Minuten ohne Arbeit bei vollem Lager – abgerissen (nicht nach 10 Minuten, nicht bei leerem Lager)', !sofortWeg && !nach10 && !leer && weg && c().prod.length === 1);
   still(...c().prod); g.time += 200;
   check('… die letzte bleibt stehen', !nutzlos(g, p, c()) && c().prod.length === 1);
+  // … und kommt nicht gleich wieder, wenn das Schiff das Lager geleert hat (vorher nach drei Minuten am selben Platz)
+  const jagd = () => c().prod.filter((o) => o.type === 'jagdhuette').length;
+  const planen = (min: number) => {
+    for (let i = 0; i < min * 10; i++) {
+      p.money = 5000; b.mangel = { nahrung: 20 };
+      fuellen(g, p, kol, { holz: 60, werkzeug: 30, stein: 30 }); lager.nahrung = 0;
+      b.tat = {}; b.turn = 2; b.t = 99; thinkAI(g, p, 0); g.time += 6;
+    }
+  };
+  const vorher = jagd(); planen(20);
+  const nach20 = jagd(); planen(35);
+  check('… und in den nächsten 45 Minuten nicht neu gebaut, danach bei Bedarf schon', nach20 <= vorher && jagd() > vorher, `${vorher} → ${nach20} → ${jagd()} Jagdhütten`);
   void b;
 }
 

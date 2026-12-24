@@ -1,0 +1,55 @@
+# Fahrplan – das große Bild (Stand 23.12.2026)
+
+Vom Nutzer am 23.12.2026 festgelegt: Erst das **Grundspiel** vollständig und gut, von Anfang bis Endgame in der Struktur wie 1602. Danach neue Völker.
+
+- **Akt 1 – Grundspiel:** Menschen, voller Umfang wie 1602.
+- **Akt 2 – Orks:** zweites spielbares Volk.
+- **Akt 3 – Untote (oder ähnlich):** drittes Volk mit eigenen Besonderheiten.
+
+Akt 2 und 3 werden **erst nach Akt 1** gebaut. Vorher gibt es dafür ein eigenes Gespräch mit dem Nutzer.
+
+## Akt 1: Was drin ist und was noch fehlt
+| Teil des Spiels | Stand |
+|---|---|
+| Start mit Schiff, zufällige Inselwelt, Nebel, Erkunden | ✅ drin |
+| Fünf Inselgrößen, Inselkarte beim Anfahren, Schilder für Erz und Gold | ✅ drin (Version 11) |
+| Kontor, Einflussgebiet, Marktplätze, Wege, Marktkarren | ✅ drin |
+| Bis zu vier Mitspieler (du und bis zu drei Computergegner) | ✅ drin, 🔧 Wachstum der Gegner bis zu den Kaufleuten in Arbeit |
+| Alle Waren und Ketten (Nahrung, Stoffe, Alkohol, Tabak, Gewürze, Kakao, Kleidung, Schmuck, Holz, Stein, Erz, Eisen, Gold, Waffen) | ✅ drin |
+| Fünf Stufen mit Bedürfnissen und Freischaltungen, Steuern, Bilanz | ✅ drin |
+| Feuer, Pest, Diebe, Dürre, Schatzfund (Feuerwehr, Arzt, Galgen) | ✅ drin |
+| Mauern, Türme, Burgen, vier Soldatenarten, Schiffe mit Kanonen, Belagerung, Eroberung, Piraten, Diplomatie | ✅ drin, Feinheiten offen (Piratennest, Bestechen, Tribut: M2) |
+| Händlerschiff, Aufträge, Handelsrouten | ✅ drin |
+| Sichtbare Felder und Weiden, Förster (L4) | ❌ fehlt |
+| Ureinwohner mit Dörfern und Tauschhandel (S4) | ❌ fehlt |
+| Punkte, Spielziele, Rangliste, richtiges Ende (S5) | ❌ fehlt |
+| Szenarien (F2) | ❌ fehlt |
+| Prestigebauten Palast, Kathedrale, Denkmal; Plätze; Anlegesteg; Flüsse und Brücken (L3, L5-Rest) | ❌ fehlt |
+| Figuren, Soldaten, Tiere als richtige Modelle mit Bewegung (G5d) | 🔧 Probe in Arbeit (Arbeiter, Soldat, Schaf) |
+| 16 Gebäude ohne richtiges Modell, z. B. Marktplatz, Badehaus, Jagdhütte, Weberei (G5c) | ❌ fehlt, werden selbst modelliert |
+| Bewohner und Arbeiter in der Stadt (G3b) | ❌ fehlt |
+| Landschaft: Berge, Nord- und Südinseln, Bäume, Schiffe mit bewegten Segeln (G4) | teilweise |
+| Klänge und Musik (A1) | teilweise |
+| Test auf dem iPhone des Nutzers | offen |
+
+### Reihenfolge
+1. Gegner fertigstellen (große Inseln sind ausgeliefert).
+2. Figuren-Probe zeigen; nach Freigabe alle Figuren, Soldaten und Tiere, dann die 16 fehlenden Gebäude.
+3. Felder und Weiden (L4), Leben in der Stadt (G3b).
+4. Ureinwohner (S4), Kampf-Feinheiten (M2).
+5. Prestigebauten, Plätze, Flüsse und Brücken (L3/L5).
+6. Punkte, Ziele und Ende (S5), Szenarien (F2), Klänge (A1), Landschaft (G4), Feinschliff.
+
+## Akt 2 und 3: Notizen für später
+Ideen des Nutzers, noch keine festen Werte:
+| | Menschen | Orks | Untote |
+|---|---|---|---|
+| Stärke | Wissen, Technik, stabiles Bauen, gute Strukturen, komplexe Entwicklung | kräftig und massig, sehr gut im Abbau (Stein und Ähnliches) | offen („spezielle Sachen“) |
+| Schwäche | im Nahkampf schwächer | einfachere Entwicklung, weniger Technik | offen |
+| Kampf | Fernkampf: Musketen, Kanonen | Frontkampf stark; fern nur Bogen, Speere, vielleicht einfache Katapulte | offen |
+| Aussehen | wie heute | eigene Gebäude und Figuren, gleiche Grundfunktion | eigene |
+
+Grundsätze:
+- Jedes Volk spielt sich im Kern gleich (Kontor, Gebiet, Waren, Stufen), unterscheidet sich aber spürbar in Stärken, Gebäuden und Truppen – und bleibt gegen die anderen fair.
+- Orks und Untote bekommen **eigene** Gestaltung, Namen und Geschichte; nichts wird aus einem vorhandenen Spiel übernommen.
+- Heute schon beachten: keine unnötigen Festlegungen „es gibt nur Menschen“ in neuem Code; Werte bleiben in Tabellen. Mehr Vorarbeit gibt es nicht.

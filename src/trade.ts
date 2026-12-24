@@ -155,7 +155,9 @@ interface State {
 const fresh = (): State => ({ v: 1, active: false, orders: {}, routes: {}, known: [], drift: {}, press: {}, due: {}, ships: [], said: {} });
 const states = new WeakMap<Game, State>();
 /** nur zur Laufzeit: Anlegestellen je Kontor, Zeitgeber */
-interface Runtime { dock: Map<number, { v: number; at: [number, number] | null; alt: [number, number] | null }>; slow: number; drift: number; dispatch: number }
+interface Runtime { dock: Map<number, { v: number; at: [number, number] | null; alt: [number, number] | null }>; slow: number; drift: number; dispatch: number;
+  /** Stand von g.seaRuns zu Beginn dieses Spielschritts (siehe warten) */
+  runs: number }
 const runtimes = new WeakMap<Game, Runtime>();
 
 function S(g: Game): State {
@@ -165,7 +167,7 @@ function S(g: Game): State {
 }
 function R(g: Game): Runtime {
   let r = runtimes.get(g);
-  if (!r) { r = { dock: new Map(), slow: 0, drift: 0, dispatch: 0 }; runtimes.set(g, r); }
+  if (!r) { r = { dock: new Map(), slow: 0, drift: 0, dispatch: 0, runs: g.seaRuns }; runtimes.set(g, r); }
   return r;
 }
 
@@ -428,6 +430,15 @@ function moored(g: Game, s: Ship, k: Building): boolean {
   return !s.path.length && Math.hypot(s.x - cx, s.y - cy) <= DOCK_RANGE + 1.5;
 }
 
+/**
+ * Mit der Abfahrt noch einen Spielschritt warten? In großen Welten dauert eine Seewege-Suche bis zu 15 ms; für
+ * Routen- und Händlerschiffe läuft deshalb höchstens eine je Spielschritt (sonst ruckelt das Bild). Schiffe mit schon
+ * gemerktem Weg fahren immer gleich los.
+ */
+function warten(g: Game, s: { x: number; y: number; owner: number }, at: [number, number]): boolean {
+  return g.seaRuns > R(g).runs && !g.seaWayKnown(s, at[0], at[1]);
+}
+
 /** offenes Wasser am Kartenrand, dem Punkt (x, y) möglichst nah */
 function edgePoint(g: Game, x: number, y: number): [number, number] | null {
   const N = g.size, m = 2;
@@ -500,12 +511,13 @@ function tickTraders(g: Game, dt: number) {
     const sh = g.ships.find((x) => x.id === t.id);
     if (!sh) { s.ships = s.ships.filter((x) => x !== t); continue; }
     const k = t.k >= 0 ? g.byId.get(t.k) : undefined;
-    if (t.phase !== 'weg' && (!k || k.type !== 'kontor')) { leave(g, t, sh); continue; }
+    if (t.phase !== 'weg' && (!k || k.type !== 'kontor')) { if (!leaveWartet(g, t, sh)) leave(g, t, sh); continue; }
     if (t.phase === 'hin') {
       if (!sh.path.length) {
         if (moored(g, sh, k!)) {
           const by = blockade(g, k!);
           if (by) {
+            if (leaveWartet(g, t, sh)) continue;
             if (k!.owner === HUMAN) say(g, `block:${k!.id}`, 300, `⛔ Der Händler musste ${islName(g, k!)} verlassen: blockiert von ${byName(by)}.`, 'bad', atK(g, k!));
             s.due[k!.id] = g.time + 60;
             leave(g, t, sh);
@@ -516,13 +528,14 @@ function tickTraders(g: Game, dt: number) {
           if (k!.owner === HUMAN) report(g, k!, r);
         } else {
           const at = dockAt(g, k!, true);
+          if (at && warten(g, sh, at)) continue;
           t.fails++;
           if (!at || t.fails > 3 || !g.moveShip(sh, at[0], at[1])) { s.due[k!.id] = g.time + 300; leave(g, t, sh); }
         }
       }
     } else if (t.phase === 'hafen') {
       t.t += dt;
-      if (t.t >= STAY) { schedule(g, k!); leave(g, t, sh); }
+      if (t.t >= STAY && !leaveWartet(g, t, sh)) { schedule(g, k!); leave(g, t, sh); }
     } else if (!sh.path.length) {
       // am Kartenrand angekommen (oder kein Weg mehr): verschwindet
       removeShip(g, sh.id);
@@ -550,29 +563,44 @@ function tickTraders(g: Game, dt: number) {
       .filter((o) => o.sh).sort((a, b) => Math.hypot(a.sh.x - at[0], a.sh.y - at[1]) - Math.hypot(b.sh.x - at[0], b.sh.y - at[1]))[0];
     if (!t) {
       if (s.ships.length >= Math.min(5, 1 + Math.floor(ks.length / 3))) return;
+      const e = edgePoint(g, at[0], at[1]);
+      if (e && warten(g, { x: e[0], y: e[1], owner: tr.id }, at)) { rt.dispatch = 0; return; }
       const sh = spawnShip(g, tr.id, at);
       if (!sh) return;
       const rec: TraderShip = { id: sh.id, phase: 'weg', k: -1, t: 0, fails: 0 };
       s.ships.push(rec);
       t = { x: rec, sh };
-    }
+    } else if (warten(g, t.sh, at)) { rt.dispatch = 0; return; }
     t.x.phase = 'hin'; t.x.k = k.id; t.x.t = 0; t.x.fails = 0;
     if (!g.moveShip(t.sh, at[0], at[1])) { s.due[k.id] = g.time + 300; leave(g, t.x, t.sh); }
     return; // ein Kurs je Durchgang
   }
 }
 
+/** nächstes fälliges Kontor in der Nähe, das ein Händlerschiff von hier aus noch anläuft (undefined = keins) */
+function nextCall(g: Game, t: TraderShip, sh: Ship): { k: Building; at: [number, number] } | undefined {
+  const s = S(g);
+  // Kontore, die gerade ein Schiff anläuft, und das eigene (von dort fährt es ja ab) auslassen
+  const busy = new Set(s.ships.filter((x) => x === t || x.phase !== 'weg').map((x) => x.k));
+  const k = kontors(g).filter((k) => !busy.has(k.id) && (s.due[k.id] ?? Infinity) <= g.time + 30 && !blockade(g, k) && dockAt(g, k))
+    .sort((a, b) => Math.hypot(g.center(a)[0] - sh.x, g.center(a)[1] - sh.y) - Math.hypot(g.center(b)[0] - sh.x, g.center(b)[1] - sh.y))[0];
+  if (!k) return undefined;
+  const at = dockAt(g, k, true)!;
+  return Math.hypot(at[0] - sh.x, at[1] - sh.y) < 90 ? { k, at } : undefined;
+}
+
+/** Muss das Händlerschiff mit der Weiterfahrt (leave) noch einen Spielschritt warten? */
+function leaveWartet(g: Game, t: TraderShip, sh: Ship): boolean {
+  if (g.seaRuns <= R(g).runs) return false; // in diesem Schritt noch keine Suche
+  const at = nextCall(g, t, sh)?.at ?? edgePoint(g, sh.x, sh.y);
+  return !!at && warten(g, sh, at);
+}
+
 /** Händlerschiff fährt weiter: zum nächsten fälligen Kontor in der Nähe oder hinaus an den Kartenrand */
 function leave(g: Game, t: TraderShip, sh: Ship) {
-  const s = S(g);
+  const next = nextCall(g, t, sh);
   t.phase = 'weg'; t.k = -1; t.t = 0; t.fails = 0;
-  const busy = new Set(s.ships.filter((x) => x.phase !== 'weg').map((x) => x.k));
-  const next = kontors(g).filter((k) => !busy.has(k.id) && (s.due[k.id] ?? Infinity) <= g.time + 30 && !blockade(g, k) && dockAt(g, k))
-    .sort((a, b) => Math.hypot(g.center(a)[0] - sh.x, g.center(a)[1] - sh.y) - Math.hypot(g.center(b)[0] - sh.x, g.center(b)[1] - sh.y))[0];
-  if (next) {
-    const at = dockAt(g, next, true)!;
-    if (Math.hypot(at[0] - sh.x, at[1] - sh.y) < 90 && g.moveShip(sh, at[0], at[1])) { t.phase = 'hin'; t.k = next.id; return; }
-  }
+  if (next && g.moveShip(sh, next.at[0], next.at[1])) { t.phase = 'hin'; t.k = next.k.id; return; }
   const e = edgePoint(g, sh.x, sh.y);
   if (!e || !g.moveShip(sh, e[0], e[1])) sh.path = [];
 }
@@ -678,6 +706,7 @@ function tickRoute(g: Game, s: Ship, r: TradeRoute, dt: number) {
       return;
     }
     const at = dockAt(g, k);
+    if (at && warten(g, s, at)) return; // im nächsten Spielschritt
     if (at && g.moveShip(s, at[0], at[1]) && s.path.length) { r.goal = [at[0], at[1]]; r.fails = 0; return; }
     r.fails = (r.fails ?? 0) + 1;
     if (r.fails > 3) {
@@ -776,6 +805,7 @@ export function sofort(g: Game, owner: number, island: number, good: GoodId, n: 
 
 function tick(g: Game, dt: number) {
   const s = S(g), rt = R(g);
+  rt.runs = g.seaRuns;
   // Nachfrage erholt sich, Grundpreise schwanken langsam
   const decay = Math.exp(-dt / PRESS_TAU);
   for (const k of Object.keys(s.press) as GoodId[]) {
