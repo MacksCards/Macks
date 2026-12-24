@@ -192,9 +192,14 @@ POSEN = [('pullover', 'hose', 0.004, 0.50, 0.9)]
 
 
 def saum_gewichte(P, Z, namen):
-    """Pullover: oben wie eine Weste; der Bund liegt auf der Hüfte und gibt unten den Schenkeln nach."""
-    Z = T.taille(P, Z, namen)
-    k = 0.75 * sk.weich(P[:, 2], 0.575, 0.505)
+    """Pullover: oben wie eine Weste, unten hängt er locker über Hüfte und Bauch. Die Übergänge sind lang und weich, damit sich die
+    Strickware beim Bücken und Sitzen rollt, statt an der Seite scharf einzuknicken."""
+    U = np.zeros_like(Z)
+    ba = 0.45 * sk.weich(P[:, 2], 0.500, 0.600)
+    U[:, namen.index('bauch')], U[:, namen.index('huefte')] = ba, 1 - ba
+    u = sk.weich(P[:, 2], 0.665, 0.590)[:, None]
+    Z = Z * (1 - u) + U * u
+    k = (0.28 + 0.22 * sk.weich(P[:, 1], -0.050, 0.070)) * sk.weich(P[:, 2], 0.600, 0.500)
     l = sk.weich(P[:, 0], -0.045, 0.045)
     Z = Z * (1 - k)[:, None]
     Z[:, namen.index('oberschenkel_l')] += k * l

@@ -111,7 +111,7 @@ def planke(b, i, seite):
         zeilen.insert(-1, rumpf(sl, (q0 + q1) / 2, aus(0.5) + 0.0006, seite))
     le = flaeche(zeilen, seite < 0)
     fe = flaeche([rumpf(sl, q, 1.6 * T_, seite) for q in (KANTEN[i], KANTEN[i + 1])], seite < 0)
-    b.dazu(le, f, 'boot', muster=lambda o: np.zeros(len(szene.dreiecke(o)), int), kaefig=0.006, fern=fe)
+    b.dazu(le, f, 'boot', muster=lambda o: np.zeros(len(szene.dreiecke(o)), int), kaefig=0.0115, fern=fe)       # die feine Planke wölbt sich bis 9 mm vor die leichte: kleiner, und die Spanten dahinter scheinen durch
 
 
 def flaeche(zeilen, drehen=False, name='haut'):
@@ -187,9 +187,9 @@ def geruest(b):
     for i, y in enumerate((-0.86, -0.62, -0.38, -0.14, 0.12, 0.36, 0.60, 0.84, 1.04)):
         sp = s_bei(y)
         qq = np.linspace(0.02, 0.985, 60)
-        P = rumpf(np.full(60, sp), qq, -0.0065)
+        P = rumpf(np.full(60, sp), qq, -0.0110)
         q0 = float(np.interp(PLANKE - 0.012, P[:, 2], qq))
-        P = rumpf(np.full(40, sp), np.linspace(q0, 0.985, 40), -0.0062)
+        P = rumpf(np.full(40, sp), np.linspace(q0, 0.985, 40), -0.0110)      # ganz innen: stößt die Rippe durch die Planke, brennt sie außen dunkle Flecken ein
         for x in (1, -1):
             q = Balken(P * [x, 1, 1], 0.0125, 0.0230, oben=(0, 1, 0), kante=0.003, name='spant', saat=30 + i * 2 + x, mat=inn, stuecke=3, ecken=4, ton=0.14)
             b.balken(q, 'boot', kaefig=0.0040, fern=False, bild=0.7)

@@ -227,6 +227,18 @@ def stiefel():
     kl.stiefel('j', FARBE['stiefel'], ZS=0.185, weit=1.0, riemen_=True)
 
 
+def umhang_weit(form):
+    """Grobe Lage für die Fern-Fassung: jede zweite Spalte. Eigenes Teil – mit der Haut verschmolzen bekäme das dünne Tuch Löcher."""
+    P = umhang_luftig(szene.punkte(form)).reshape(9, 19, 3)[[0, 1, 2, 4, 6, 8]][:, ::2]
+    a, b = P.shape[:2]
+    F = [[i * b + j, i * b + j + 1, (i + 1) * b + j + 1, (i + 1) * b + j] for i in range(a - 1) for j in range(b - 1)]
+    o = szene.netz('umhang_fern', P.reshape(-1, 3), F)
+    if szene.normalen(o).mean(0)[1] < 0:
+        o.data.flip_normals()
+    szene.setze_punkte(o, szene.punkte(o) + 0.004 * szene.normalen(o))
+    return o
+
+
 def umhang():
     """Kurzer Wollumhang: liegt um Hals und Schultern, vorn mit einer Spange geschlossen, fällt hinten bis in die Kniekehlen."""
     n, m = 111, 67
@@ -324,7 +336,7 @@ def umhang():
         material.zuweisen(q, material.messing('#a78a4c', 'spange'))
     w8 = np.linspace(0, 2 * np.pi, 8, endpoint=False)
     fs = ringnetz([c + np.c_[np.cos(w8) * r, 0 * w8 - z, np.sin(w8) * r] for r, z in ((0.0116, -0.002), (0.0112, 0.0014))], (False, True), 'spange')
-    sichern('j_umhang_form', form, zusammen('pelz', fo, fs))
+    sichern('j_umhang_form', form, umhang_weit(form), zusammen('pelz', fo, fs))
     sichern('j_umhang', o, zusammen('pelz', wu, ha, *br))
 
 
@@ -605,8 +617,8 @@ def aermel():
 
 
 BAUEN.append('aermel')
-EXTRA = dict(hut=60, armbrust=40, reh=130)
-FERN = 850
+EXTRA = dict(hut=60, umhang=90, armbrust=40, reh=130)
+FERN = 755
 LOSE = ('armbrust', 'bolzen', 'reh')
 SCHICHT = [('guertel', 'wams', 0.0025), ('guertel', 'schoss', 0.0025), ('wams', 'kopf', 0.006), ('schoss', 'hose', 0.005), ('kragen', 'kopf', 0.003), ('stulpen', 'hose', 0.004), ('stulpen', 'stiefel', 0.002), ('wams', 'hand_l', 0.003), ('wams', 'hand_r', 0.003)]
 
@@ -632,22 +644,11 @@ def umhang_luftig(P, rd=None):
 
 
 def fern_nach(k, L):
-    """Fern-Haut am Rücken bis auf den Umhang heben – sonst liegt sie stellenweise auf dem Wams und der Umhang bekommt Löcher."""
-    from mathutils.bvhtree import BVHTree
-    from mathutils import Vector
-    U = L['umhang']
-    baum = BVHTree.FromPolygons(szene.punkte(U).tolist(), szene.dreiecke(U).tolist())
-    P, N = szene.punkte(k), szene.normalen(k)
-    zahl = 0
-    for i, p in enumerate(P):
-        if N[i][1] < 0.15 or not 0.38 < p[2] < 0.80 or p[1] < -0.01:
-            continue
-        t = baum.ray_cast(Vector((p[0], 0.6, p[2])), Vector((0, -1, 0)), 0.7)
-        if t[0] is not None and p[1] < t[0][1] + 0.002 < p[1] + 0.09:
-            P[i][1] = t[0][1] + 0.002
-            zahl += 1
-    szene.setze_punkte(k, P)
-    melde('Umhang fern angehoben', zahl, 'Punkte')
+    """Fern-Haut unter dem Umhang etwas nach innen drücken, damit Wams und Köcher beim Bewegen nicht durch das Tuch stechen."""
+    import leicht
+    U = holen('j_umhang_form')['umhang_fern']
+    melde('unter den Umhang gedrückt', leicht.druecken(U, k, 0.007, 0.030), 'Punkte')
+    szene.loeschen(U)
 
 
 def umhang_gewichte(P, W, namen):

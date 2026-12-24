@@ -505,6 +505,8 @@ def bild_ruhig(pfad, schwelle=0.35, dunkel=0.25, ao_in_farbe=0.20):
     g = nd.gaussian_filter(ruhig, 18)
     mitte = nd.gaussian_filter(hell * ruhig, 18) / np.maximum(g, 1e-3)
     fleck = zone & (g > 0.05) & (np.abs(np.log(np.maximum(hell, 1e-4) / np.maximum(mitte, 1e-4))) > 0.24)
+    nr, _ = nd.label(fleck)
+    fleck &= (np.bincount(nr.ravel()) > 130)[nr]                            # Knöpfe und Stiche sind klein: sie bleiben
     fleck = nd.binary_dilation(fleck, iterations=2) & zone
     ok_ = (~fleck & ~leer).astype(np.float32)
     da, neu = np.zeros(ok_.shape, bool), F.copy()

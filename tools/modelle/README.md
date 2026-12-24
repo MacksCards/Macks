@@ -149,6 +149,8 @@ Karrenzieher, Jäger und Fischer haben Körper und Skelett des Arbeiters, aber e
 - **Backen mit abgespreizten Armen** (`oeffnen`): Sonst trifft der Suchstrahl in Achsel und Armbeuge den falschen Stoff. Wo die feine Form in sich
   gefaltet ist, liegt eine glatte Lage gleichen Stoffs darüber (`unterlegen`); `bild_ruhig` heilt danach Bildpunkte, die nur die Rückseite des Stoffs
   getroffen haben (sonst schwarze Flecken).
+- Fischerboot: Der Suchabstand beim Übertragen (`kaefig`) muss größer sein als die Wölbung der feinen Planke (bis 9 mm), sonst brennen sich die
+  Spanten von innen als dunkle Flecken in die Außenhaut.
 - **Stufe `posen`** (nach `form`): spielt alle Bewegungen durch und drückt untere Kleidung dort nach innen, wo sie durch die obere sticht (`POSEN` je Figur).
 - **Neue Haken in `leicht.py`** (nur wirksam, wenn ein Teil sie nennt): `annaehen`, `oeffnen`, `saum_gleich`.
 - **Jäger:** `gehen` ist das ruhige Gehen ohne Beute, `tragen` das mit dem Reh auf den Schultern.
@@ -163,7 +165,7 @@ Karrenzieher, Jäger und Fischer haben Körper und Skelett des Arbeiters, aber e
   - In `stehen` ruht der Karren auf seinen Stützen; der Karrenzieher steht dann frei davor und hält ihn nicht.
 - **Nur Bewegungen oder Fern-Fassung neu:** `karren.py fertig` und `fischerboot.py fertig` nehmen die vorhandenen Nah-Bilder aus dem Lager (rund 1 Minute).
 - **Kniffe:** `drehmitte` (in `bewegungen.py`) legt fest, um welche Mitte sich der Unterarm dreht, damit er nicht umklappt. `unsichtbar(f, von, bis)` hält ein
-  verstecktes Teil still, solange es nicht zu sehen ist. `fern_nach` rückt Teile der Fern-Fassung nach (Umhang vor dem Wams). `rollt=True` sagt dem
+  verstecktes Teil still, solange es nicht zu sehen ist. `fern_nach` rückt Teile der Fern-Fassung nach (der Umhang ist dort ein eigenes grobes Teil, `umhang_weit`; mit der Haut verschmolzen bekäme das dünne Tuch Löcher). `rollt=True` sagt dem
   Prüfer, dass sich hier ein Rad dreht und kein Fuß aufsetzt.
 
 ## Schaf (`schaf/`)
