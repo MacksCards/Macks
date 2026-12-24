@@ -7,6 +7,7 @@ import { Game } from '../game';
 import { Builder, M } from './kit';
 import { buildingMaterial } from './materials';
 import { BERUFE } from './figuren';
+import { begehbar } from './figurenleben';
 import type { FigurenEbene } from './figuren';
 
 function cartGeometry(loaded: boolean): THREE.BufferGeometry {
@@ -33,6 +34,25 @@ export function ladungFuer(g: GoodId | null): 'saecke' | 'fass' | 'kiste' | 'sta
     default: return 'kiste';
   }
 }
+
+/** Umriss des Gespanns als zwei Rechtecke (Karren, Zieher): von, bis (vor der Mitte), halbe Breite in Feldern */
+const TEILE = [[-0.35, 0.06, 0.17], [0.06, 0.4, 0.11]] as const;
+/** dasselbe mit etwas Luft: So viel Platz lässt es zu Hauswänden */
+const PLATZ = [[-0.42, 0.06, 0.19], [0.06, 0.4, 0.11]] as const;
+/** Lage eines Gespanns; dazu der Umriss in Weltrichtungen (Sinus und Kosinus der Blickrichtung) */
+interface Lage { x: number; z: number; s: number; c: number }
+type Kasten = readonly [number, number, number];
+/** wie tief stecken zwei Rechtecke ineinander? (unter 0: so viel Luft ist mindestens dazwischen) */
+function tiefe(A: Lage, a: Kasten, B: Lage, b: Kasten, luft: number): number {
+  const am = (a[0] + a[1]) / 2, bm = (b[0] + b[1]) / 2, al = (a[1] - a[0]) / 2 + luft, bl = (b[1] - b[0]) / 2, aw = a[2] + luft, bw = b[2];
+  const dx = B.x + B.s * bm - A.x - A.s * am, dz = B.z + B.c * bm - A.z - A.c * am, c = Math.abs(A.s * B.s + A.c * B.c), q = Math.abs(A.s * B.c - A.c * B.s);
+  return Math.min(
+    al + bl * c + bw * q - Math.abs(dx * A.s + dz * A.c), aw + bl * q + bw * c - Math.abs(dx * A.c - dz * A.s),
+    bl + al * c + aw * q - Math.abs(dx * B.s + dz * B.c), bw + al * q + aw * c - Math.abs(dx * B.c - dz * B.s));
+}
+const steckt = (A: Lage, B: Lage, luft: number) => { let t = -9; for (const a of TEILE) for (const b of TEILE) t = Math.max(t, tiefe(A, a, B, b, luft)); return t; };
+/** Wer gerade wendet, schwenkt in diesem Quadrat um seinen Punkt auf dem Weg herum */
+const SCHWENK: Kasten = [-0.44, 0.44, 0.44];
 
 /** ein Stück der gefahrenen Strecke: Ort, zu sehen?, Ladung; sprung = von hier an anderer Stelle neu begonnen */
 interface Spur { x: number; z: number; an: boolean; g: GoodId | null; sprung: boolean }
@@ -63,9 +83,54 @@ class Fahrt {
     if (this.spur.length > 400) this.spur.splice(0, 200);
   }
   /** so weit liegt das Bild hinter dem Spiel zurück (bis zum nächsten Sprung) */
-  private rest(): number { let l = 0, x = this.x, z = this.z; for (const p of this.spur) { if (p.sprung) break; l += Math.hypot(p.x - x, p.z - z); x = p.x; z = p.z; } return l; }
+  rest(): number { let l = 0, x = this.x, z = this.z; for (const p of this.spur) { if (p.sprung) break; l += Math.hypot(p.x - x, p.z - z); x = p.x; z = p.z; } return l; }
   /** Weg bis zur nächsten Kehre (dort hält er und dreht um) */
   private kehre = 9;
+  /** Weg, den der Karren im Spiel noch vor sich hat; so weit (Felder) kann das Bild fahren, ohne einem anderen nahe zu kommen */
+  weg: readonly (readonly [number, number])[] = [];
+  platz = 9;
+  /** Nummer des Karrens, den er gerade vorlässt */
+  laesst = 0;
+  /** wartet so lange (s) darauf, dass sein Platz zum Auftauchen frei wird */
+  wartet = 0;
+  /** kehrt der Karren am Ende seines Wegs um (beim Betrieb) oder verschwindet er dort (daheim)? */
+  kehrt = false;
+  /** wendet gerade oder gleich (noch so viele Sekunden) und an welchem Punkt des Wegs */
+  wendet = 0; wx = 0; wz = 0;
+  private wende(dreht: boolean, rest: number, dt: number) {
+    this.wendet = Math.max(0, this.wendet - dt);
+    if (dreht) { this.wendet = 0.25; this.wx = this.x; this.wz = this.z; return; }
+    if (!this.kehrt || !this.stand) return;
+    // am Ende seines Wegs kehrt er um: schon vorher Platz lassen
+    let l = rest, x = this.stand.x, z = this.stand.z;
+    for (const p of this.weg) { l += Math.hypot(p[0] - x, p[1] - z); x = p[0]; z = p[1]; if (l > 1) return; }
+    this.wendet = 0.5; this.wx = x; this.wz = z;
+  }
+  /** Wo steht das Gespann (rechts der Wegmitte; an engen Stellen von der Hauswand weggerückt)? */
+  readonly ort: Lage = { x: 0, z: 0, s: 0, c: 1 };
+  /** Lagen, die es auf dem nächsten Stück Weg einnimmt (die jetzige, dann alle STUFE Felder), bis zur nächsten Kehre */
+  lagen(weit: number, aus: Lage[]): Lage[] {
+    aus.length = 0; aus.push(this.ort);
+    let x = this.x, z = this.z, rx = this.ort.s, rz = this.ort.c, bis = STUFE, weg = 0;
+    const weiter = (px: number, pz: number): boolean => {
+      const l = Math.hypot(px - x, pz - z);
+      if (l < 1e-6) return true;
+      const nx = (px - x) / l, nz = (pz - z) / l;
+      if (weg > 0.015 && nx * rx + nz * rz < -0.3) return false;
+      rx = nx; rz = nz;
+      for (; bis <= weg + l && bis <= weit; bis += STUFE) aus.push({ x: x + nx * (bis - weg), z: z + nz * (bis - weg), s: nx, c: nz });
+      weg += l; x = px; z = pz;
+      return weg < weit;
+    };
+    if (this.spur.every((p) => !p.sprung && weiter(p.x, p.z))) this.weg.every((p) => weiter(p[0], p[1]));
+    // vor einer Kurve schaut es schon in die neue Richtung (wie in weiter()); rechts der Wegmitte
+    for (let i = 1; i < aus.length; i++) {
+      const l = aus[i], v = aus[Math.min(aus.length - 1, i + 2)], dx = v.x - l.x, dz = v.z - l.z, n = Math.hypot(dx, dz);
+      if (n > 1e-3) { l.s = dx / n; l.c = dz / n; }
+    }
+    for (let i = 1; i < aus.length; i++) { const l = aus[i]; l.x -= l.c * RECHTS; l.z += l.s * RECHTS; }
+    return aus;
+  }
   /** Punkt ein Stück voraus, höchstens bis zur nächsten Kehre */
   private voraus(d: number): [number, number] {
     let x = this.x, z = this.z, rx = 0, rz = 0, weg = 0;
@@ -86,19 +151,21 @@ class Fahrt {
   weiter(dt: number) {
     // unsichtbar: sofort dorthin, wo er wieder auftaucht
     while (this.spur.length && (!this.an || this.spur[0].sprung)) {
+      if (this.spur[0].sprung) this.an = false;
+      if (this.spur[0].an && this.platz < 9) return; // dort steht noch ein anderer: erst zeigen, wenn Platz ist
       const p = this.spur.shift()!;
-      if (p.sprung) this.an = false;
       this.x = p.x; this.z = p.z; this.g = p.g; this.v = 0;
       if (p.an && !this.an) this.frisch = true; // erst zeigen, wenn die Fahrtrichtung feststeht
       this.an = p.an;
     }
     if (dt <= 0 || !this.an) return;
+    this.v = Math.min(this.v, this.platz * 10); // er bremst rechtzeitig, bevor er den anderen erreicht
     const rest = this.rest(), [vx, vz] = this.voraus(0.28);
     let d = 0;
     if (Math.hypot(vx - this.x, vz - this.z) > 0.03) {
       d = Math.atan2(vx - this.x, vz - this.z) - this.dreh; d -= Math.round(d / (Math.PI * 2)) * Math.PI * 2;
-      if (d < -2.6) d += Math.PI * 2; // umkehren immer links herum: ein Bogen auf die andere Wegseite
-      if (this.frisch) { this.dreh += d; d = 0; this.frisch = false; this.v = this.soll; }
+      if (d < -1.9) d += Math.PI * 2; // umkehren immer links herum: ein Bogen auf die andere Wegseite
+      if (this.frisch) { this.dreh = Math.atan2(vx - this.x, vz - this.z); d = 0; this.frisch = false; this.v = this.soll; }
       // rechts herum nur so schnell, wie er in Blickrichtung wirklich vorankommt (er fährt rechts der Mitte, sonst rollte er dabei rückwärts oder seitlich)
       const m = Math.max(-Math.min(6.5, 0.1 + ((Math.min(this.v, rest / dt) * Math.max(0.35, Math.cos(d))) / RECHTS) * 0.85), Math.min(6.5, d * 11)) * dt;
       this.dreh += Math.abs(m) > Math.abs(d) ? d : m;
@@ -106,10 +173,12 @@ class Fahrt {
     const steht = this.halt > 0.3, abstand = steht ? 0 : 0.28;
     let v = Math.max(0, Math.min(Math.max(1.5, this.soll) * 1.35, (steht ? 1 : this.soll) + (rest - abstand) * 2.5));
     v = Math.min(v, 0.3 + this.kehre * 4);
+    this.wende(Math.abs(d) > 1.2 || this.kehre < 0.35, rest, dt);
+    v = Math.min(v, this.platz * 7);
     if (d > 1.2) v = this.v = 0; else if (d < -1.2) v = Math.min(v, 0.5); // erst wenden
-    if (rest > 4) v = rest / dt;
+    if (rest > 8) v = rest / dt;
     this.v += (v - this.v) * Math.min(1, dt * 14);
-    let s = Math.min(rest, (v > 9 ? v : this.v) * dt);
+    let s = Math.min(rest, (v > 9 ? v : this.v) * dt, this.platz);
     while (this.spur.length && !this.spur[0].sprung) {
       const p = this.spur[0], l = Math.hypot(p.x - this.x, p.z - this.z);
       if (l > s + 1e-6) { if (l > 0) { this.x += ((p.x - this.x) * s) / l; this.z += ((p.z - this.z) * s) / l; } break; }
@@ -124,6 +193,10 @@ class Fahrt {
 const ZIEHER = 0.2;
 /** Alle fahren rechts der Wegmitte (Felder): So kommen zwei Karren aneinander vorbei, statt durcheinander hindurchzufahren */
 const RECHTS = 0.19;
+/** Abstand der Lagen beim Vorausschauen und wie weit ein Karren vorausschaut (Felder) */
+const STUFE = 0.12, SICHT = 1.2;
+/** Abstand zwischen zwei Gespannen, deren Wege sich kreuzen bzw. die gerade aneinander vorbeifahren (der Umriss hat schon etwas Luft); so weit darf das Bild höchstens hinter dem Spiel zurückbleiben, wenn einer den anderen vorlässt */
+const LUFT = 0.015, STREIF = -0.01, GEDULD = 2.6;
 
 export class CartLayer {
   private fahrten = new Map<number, Fahrt>();
@@ -142,7 +215,7 @@ export class CartLayer {
     this.meshes.clear(); this.last.clear(); this.fahrten.clear();
   }
   /** Wo ist dieser Karren im Bild gerade? (für Tests) */
-  wo(id: number) { const f = this.fahrten.get(id); return f && f.an && !f.frisch ? { x: f.x - Math.cos(f.dreh) * RECHTS, z: f.z + Math.sin(f.dreh) * RECHTS, dreh: f.dreh, g: f.g } : null; }
+  wo(id: number) { const f = this.fahrten.get(id); return f && f.an && !f.frisch ? { x: f.ort.x, z: f.ort.z, dreh: f.dreh, g: f.g } : null; }
 
   update(t: number) {
     const alive = new Set<number>(), E = this.figuren, modell = !!E && E.bereit(BERUFE.karren.art, BERUFE.karren.dazu);
@@ -191,18 +264,84 @@ export class CartLayer {
         let f = this.fahrten.get(c.id);
         if (!f) this.fahrten.set(c.id, (f = new Fahrt()));
         f.merke(cx, cy, an, c.n > 0 ? c.g : null, E!.dt);
+        f.weg = c.path; f.kehrt = c.state === 'hin';
+        if (E!.dt > 0) this.vortritt(c.id, f);
         f.weiter(E!.dt);
+        this.richte(f);
         if (f.an && !f.frisch) this.zeige(c.id, f);
       }
     }
     for (const [id, m] of this.meshes) if (!alive.has(id)) { this.group.remove(m); this.meshes.delete(id); this.last.delete(id); this.fahrten.delete(id); }
   }
 
+  private meine: Lage[] = []; private seine: Lage[] = [];
+  /**
+   * Wie weit kann er fahren, ohne einem anderen zu nahe zu kommen? Er hält Abstand zum Vordermann, wartet, bis ein Wendender
+   * herum ist, und lässt an Kreuzungen und Ecken den vor, der näher daran ist. Nur das Bild wartet, das Spiel rechnet weiter.
+   */
+  private vortritt(id: number, f: Fahrt) {
+    f.platz = 9;
+    if (!f.an) { // taucht er gleich auf? Nur, wenn dort niemand steht (aber nicht ewig warten)
+      const p = f.spur.find((q) => q.an);
+      f.wartet = p ? f.wartet + this.figuren!.dt : 0;
+      if (p && f.wartet > 0 && f.wartet < 4) for (const o of this.fahrten.values()) {
+        if (o === f || !o.an || Math.hypot(o.x - p.x, o.z - p.z) > SICHT * 2) continue;
+        if (o.lagen(SICHT, this.seine).some((l) => Math.hypot(l.x - p.x, l.z - p.z) < 0.8)) { f.platz = 0; break; }
+      }
+      return;
+    }
+    f.wartet = 0;
+    if (f.frisch) return;
+    const rest = f.rest();
+    const M = this.meine, S = this.seine; let da = false;
+    for (const [k, o] of this.fahrten) {
+      if (k === id || !o.an || o.frisch || Math.abs(o.x - f.x) > SICHT * 2 || Math.abs(o.z - f.z) > SICHT * 2) continue;
+      if (!da) { f.lagen(SICHT, M); da = true; }
+      // Wo kreuzen sich die beiden Wege? ich, er = Stelle, an der es für den einen und den anderen eng wird
+      o.lagen(SICHT, S);
+      let ich = 99, er = 99;
+      for (let i = 0; i < M.length; i++) for (let j = 0; j < S.length && (i < ich || j < er); j++) if (steckt(M[i], S[j], LUFT) > 0) { ich = Math.min(ich, i); er = Math.min(er, j); }
+      // wen der andere vorlässt, der zwängt sich zur Not knapp an ihm vorbei, statt dass beide voreinander stehen bleiben
+      const eng = o.laesst === id && f.laesst !== k ? STREIF - 0.05 : STREIF, jetzt = steckt(f.ort, o.ort, eng);
+      // Wer näher an der Engstelle ist, fährt; der andere hält davor
+      const gleich = f.ort.s * o.ort.s + f.ort.c * o.ort.c > 0.5;
+      if (rest > (gleich ? GEDULD * 2 : GEDULD)) continue; // lange genug gewartet
+      // (einmal entschieden, bleibt es dabei; fahren beide in dieselbe Richtung, geht der Vordere voran)
+      const v = er - ich + (o.laesst === id ? 3 : f.laesst === k ? -3 : 0), hinten = (o.ort.x - f.ort.x) * (f.ort.s + o.ort.s) + (o.ort.z - f.ort.z) * (f.ort.c + o.ort.c) > 0;
+      const vor = ich < 99 && (gleich ? hinten : ich === 0 ? er === 0 && (f.laesst === k || (o.laesst !== id && k < id)) : er === 0 || v < 0 || (v === 0 && k < id));
+      if (vor) f.laesst = k; else if (f.laesst === k) f.laesst = 0;
+      if (vor && jetzt <= 0) f.platz = Math.min(f.platz, Math.max(0, ich - 1) * STUFE);
+      const mitte: Lage = { x: o.wx, z: o.wz, s: 0, c: 1 }, schwenk = (l: Lage) => Math.max(tiefe(l, TEILE[0], mitte, SCHWENK, 0), tiefe(l, TEILE[1], mitte, SCHWENK, 0));
+      const um = o.wendet > 0 && schwenk(f.ort) <= 0;
+      for (let i = 1; i < M.length && (i - 1) * STUFE < f.platz; i++) {
+        const t = steckt(M[i], o.ort, eng);
+        if (t > 0 && t > jetzt - 0.01) { f.platz = Math.min(f.platz, Math.max((i - 1) * STUFE, i * STUFE - t)); break; }
+        if (um && schwenk(M[i]) > 0) { f.platz = Math.min(f.platz, (i - 1) * STUFE); break; }
+      }
+    }
+  }
+  /** Lage des Gespanns im Bild: rechts der Wegmitte; ragte beim Wenden eine Ecke in ein Gebäude, rückt es um dieses Stück davon weg */
+  private richte(f: Fahrt) {
+    const o = f.ort, g = this.g; o.s = Math.sin(f.dreh); o.c = Math.cos(f.dreh);
+    o.x = f.x - o.c * RECHTS; o.z = f.z + o.s * RECHTS;
+    const wx = Math.floor(f.x), wz = Math.floor(f.z);
+    for (let v = 0; v < 2; v++) {
+      let xp = 0, xm = 0, zp = 0, zm = 0;
+      for (const [a, b, w] of PLATZ) for (const l of [a, b]) for (const q of [w, -w]) {
+        const x = o.x + o.c * q + o.s * l, z = o.z - o.s * q + o.c * l, kx = Math.floor(x), kz = Math.floor(z);
+        if ((kx === wx && kz === wz) || !g.inMap(kx, kz) || begehbar(g, g.idx(kx, kz))) continue;
+        const dx = kx < wx ? kx + 1 - x : kx > wx ? kx - x : 9, dz = kz < wz ? kz + 1 - z : kz > wz ? kz - z : 9; // zurück auf das Wegfeld
+        if (Math.abs(dx) <= Math.abs(dz)) { xp = Math.max(xp, dx); xm = Math.min(xm, dx); } else { zp = Math.max(zp, dz); zm = Math.min(zm, dz); }
+      }
+      if (!xp && !xm && !zp && !zm) return;
+      o.x += xp + xm; o.z += zp + zm;
+    }
+  }
+
   /** Karrenzieher und Karren: ein festes Gespann, das sich um seine Mitte dreht; Schritte und Räder folgen der gefahrenen Strecke */
   private zeige(id: number, f: Fahrt) {
-    const E = this.figuren!, B = BERUFE.karren, s = Math.sin(f.dreh), c = Math.cos(f.dreh), voll = f.g !== null;
+    const E = this.figuren!, B = BERUFE.karren, { x, z, s, c } = f.ort, voll = f.g !== null;
     const mann = E.figur(B.art, id)!, K = mann.art.meta.karren, achse = ZIEHER + (K?.versatz[2] ?? -0.68) * mann.art.massstab;
-    const x = f.x - c * RECHTS, z = f.z + s * RECHTS;
     mann.ort(x + s * ZIEHER, z + c * ZIEHER, f.dreh, undefined, true);
     const faehrt = mann.strecke > 1e-4;
     if (faehrt) { if (voll) mann.geht('ziehen', 'traben'); else mann.geht('ziehen_leer', 'traben_leer'); } else mann.tut('stehen');

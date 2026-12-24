@@ -385,6 +385,37 @@ export class FigurArt {
     return t;
   }
 
+  /** Knochen b (12 Zahlen, drei Zeilen einer Matrix) in dieser Zeile des Datenbilds, mit Anteil w zu aus addiert */
+  private knochen(b: number, zeile: number, w: number, aus: number[]) {
+    const { data, width, height } = this.bild.image as unknown as { data: Uint16Array; width: number; height: number }, z = Math.floor(zeile), m = zeile - z;
+    for (const [q, a] of [[z, 1 - m], [Math.min(height - 1, z + 1), m]]) if (a > 0) for (let i = 0; i < 12; i++) aus[i] += w * a * THREE.DataUtils.fromHalfFloat(data[(q * width + b * 3) * 4 + i]);
+  }
+  private feste = new Map<string, { b: number; p: Punkt }>();
+  /** Stelle p des Modells in der Bewegung b zur Zeit t: an welchem Knochen hängt sie und wo sitzt sie an ihm? */
+  private fest(b: Bewegung, t: number, p: Punkt): { b: number; p: Punkt } {
+    const name = `${b.name} ${p}`, da = this.feste.get(name);
+    if (da) return da;
+    const zeile = b.zeile + (b.dauer > 0 ? Math.min(1, t / b.dauer) : 0) * b.schritte, g = this.nah.mesh.geometry, P = g.getAttribute('position'), I = g.getAttribute('skinIndex'), W = g.getAttribute('skinWeight');
+    // der nächste Punkt der Oberfläche sagt, welcher Knochen es ist
+    const K = new Map<number, number[]>(); let kb = 0, kd = 1e9;
+    for (let i = 0; i < P.count; i++) {
+      let w = 0, n = 0; for (let c = 0; c < 4; c++) if (W.getComponent(i, c) > w) { w = W.getComponent(i, c); n = I.getComponent(i, c); }
+      let m = K.get(n); if (!m) { K.set(n, (m = new Array<number>(12).fill(0))); this.knochen(n, zeile, 1, m); }
+      let d = 0; for (let r = 0; r < 3; r++) d += (m[r * 4] * P.getX(i) + m[r * 4 + 1] * P.getY(i) + m[r * 4 + 2] * P.getZ(i) + m[r * 4 + 3] - p[r]) ** 2;
+      if (d < kd) { kd = d; kb = n; }
+    }
+    const m = K.get(kb)!, e = new THREE.Matrix4().set(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11], 0, 0, 0, 1).invert(), v = new THREE.Vector3(...p).applyMatrix4(e);
+    const f = { b: kb, p: [v.x, v.y, v.z] as Punkt };
+    this.feste.set(name, f);
+    return f;
+  }
+  /** Wo ist die Stelle p (aus der Bewegung b zur Zeit t) in einer anderen Stellung: Zeile im Datenbild, dazu mit Anteil w die alte Zeile */
+  mitbewegt(b: Bewegung, t: number, p: Punkt, zeile: number, alt: number, w: number): Punkt {
+    const f = this.fest(b, t, p), m = new Array<number>(12).fill(0);
+    this.knochen(f.b, zeile, 1 - w, m); if (w > 0) this.knochen(f.b, alt, w, m);
+    return [0, 1, 2].map((r) => m[r * 4] * f.p[0] + m[r * 4 + 1] * f.p[1] + m[r * 4 + 2] * f.p[2] + m[r * 4 + 3]) as Punkt;
+  }
+
   /** Bewegung mit diesem Namen oder die nächstliegende */
   finde(name: string): Bewegung | null {
     const b = this.bew.get(name);
@@ -477,6 +508,13 @@ export class Figur {
   /** Wo in der Welt liegt diese Stelle des Modells (links, hoch, vorn; im Maß des Modells)? */
   stelle(p: Punkt, aus = new THREE.Vector3()): THREE.Vector3 {
     return aus.set(p[0], p[1], p[2]).multiplyScalar(this.art.massstab * this.groesse).applyQuaternion(this.q).add(_s.set(this.x, this.y, this.z));
+  }
+
+  /** Mündung der Waffe in der Welt – so, wie die Figur gerade gezeigt wird (auch mitten im Anlegen oder im Rückstoß) */
+  muendung(): THREE.Vector3 | null {
+    const A = this.art, fest = A.meta.muendung, b = fest ? A.finde('stehen') : A.bew.get('schiessen'), p = fest ?? b?.muendung;
+    if (!b || !p || !this.bew) return null;
+    return this.stelle(A.mitbewegt(b, fest ? 0 : b.treffer, p, this.zeile(), this.altZeile, this.misch * this.misch * (3 - 2 * this.misch)));
   }
 
   /** Besitzerfarbe (Kleidung; beim Pferd die Satteldecke) */

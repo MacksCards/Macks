@@ -10,15 +10,16 @@ import { BERUFE, TIERE } from './figuren';
 import type { Figur, FigurenEbene } from './figuren';
 import { fussweg, haustuer, LEER, streckeFrei, wegPunkt, weglaenge, winkel, zufall } from './figurenleben';
 import type { Gang, Umgebung } from './figurenleben';
+import { luft, STEHT, Tierplatz, umriss, VORBEI } from './tierplatz';
+import type { Koerper } from './tierplatz';
 
 // ---------- Wild ----------
 
-export interface Wild {
-  art: string; key: number;
-  x: number; z: number; dir: number; v: number;
+export interface Wild extends Koerper {
+  art: string; key: number; groesse: number; v: number;
   /** tot = liegt erlegt da, bis der Jäger es holt */
   tun: 'aesen' | 'stehen' | 'gehen' | 'fliehen' | 'tot' | 'fort';
-  t: number; dauer: number; zx: number; zz: number;
+  dauer: number; zx: number; zz: number;
   /** Ein Jäger hat es im Blick: Es bleibt in der Nähe und äst weiter */
   gejagt: boolean;
   /** Zeit bis zur nächsten Wahl der Richtung (beim Fliehen) und gewählte Richtung */
@@ -33,10 +34,12 @@ export class WildLeben {
   private bild = 0;
   private wuerfel = 7;
   umgebung: Umgebung = LEER;
-  constructor(private g: Game, private e: FigurenEbene) {}
-  setGame(g: Game) { this.g = g; this.rudel.clear(); }
+  /** karte = gemeinsame Karte aller Tiere (auch der Weidetiere) */
+  constructor(private g: Game, private e: FigurenEbene, private karte = new Tierplatz()) {}
+  setGame(g: Game) { this.g = g; this.rudel.clear(); this.karte.leeren(); }
   beginn() { this.bild++; }
-  ende() { if (this.bild % 120 === 0) for (const [k, r] of this.rudel) if (r.bild < this.bild - 60) this.rudel.delete(k); }
+  ende() { if (this.bild % 120 === 0) for (const [k, r] of this.rudel) if (r.bild < this.bild - 60) { this.vergiss(r); this.rudel.delete(k); } }
+  private vergiss(r: Rudel) { for (const t of r.tiere) this.karte.weg(t); }
   /** alle Tiere, die gerade zu sehen sind (für Jäger und Tests) */
   *alle(): Generator<Wild> { for (const r of this.rudel.values()) if (r.bild >= this.bild - 1) yield* r.tiere; }
   private rnd() { this.wuerfel = (this.wuerfel + 1) % 1e6; return zufall(this.wuerfel); }
@@ -56,16 +59,23 @@ export class WildLeben {
     return true;
   }
   /** Wie weit ist es in dieser Richtung frei? */
-  private sicht(x: number, z: number, w: number, weit: number): number {
-    const s = Math.sin(w), c = Math.cos(w);
-    for (let l = 0.14; l <= weit; l += 0.14) if (!this.frei(x + s * l, z + c * l, 0.17)) return l - 0.14;
+  private sicht(t: Wild, w: number, weit: number, unter: Koerper[]): number {
+    const s = Math.sin(w), c = Math.cos(w), u = t.umriss;
+    for (let l = 0.14; l <= weit; l += 0.14) {
+      const x = t.x + s * l, z = t.z + c * l;
+      if (!this.frei(x, z, 0.17)) return l - 0.14;
+      // andere Tiere: mit dem ganzen Körper vorbei
+      for (const o of unter) if (luft(u, x, z, w, o.umriss, o.x, o.z, o.dir) < VORBEI + 0.03) return l - 0.14;
+    }
     return weit;
   }
+  private nah: Koerper[] = [];
   /** Richtung nahe der gewünschten, in der am meisten Platz ist */
   private richtung(t: Wild, wunsch: number, weit: number): number {
+    const unter = this.karte.nachbarn(t, t.x, t.z, weit + 0.7, this.nah);
     let best = wunsch, bv = -1e9;
     for (const d of [0, 0.35, -0.35, 0.75, -0.75, 1.2, -1.2, 1.8, -1.8, 2.6, -2.6]) {
-      const v = this.sicht(t.x, t.z, wunsch + d, weit) / weit - Math.abs(d) * 0.28 - Math.abs(winkel(t.dir, wunsch + d)) * 0.05;
+      const v = this.sicht(t, wunsch + d, weit, unter) / weit - Math.abs(d) * 0.28 - Math.abs(winkel(t.dir, wunsch + d)) * 0.05;
       if (v > bv) { bv = v; best = wunsch + d; }
     }
     return best;
@@ -84,7 +94,7 @@ export class WildLeben {
       const w = this.rnd() * 6.283, l = Math.sqrt(this.rnd()) * weit, x = r.x + Math.sin(w) * l, z = r.z + Math.cos(w) * l;
       if (!this.frei(x, z, 0.3, 0.24) || (wald && this.g.tiles[this.g.idx(Math.floor(x), Math.floor(z))] !== T.Wald)) continue;
       if (leute.some((u) => Math.hypot(u.x - x, u.y - z) < 1.6)) continue;
-      if (!r.tiere.every((o) => o.tun === 'fort' || Math.hypot(o.x - x, o.z - z) > 0.6)) continue;
+      if (!this.karte.frei(RUND, x, z, 0, this.karte.nachbarn(null, x, z, 1.1, this.nah), STEHT)) continue;
       if (wald) return [x, z];
       const d = this.deckung(x, z) + this.rnd() * 1.5; gut++;
       if (d < bv) { bv = d; best = [x, z]; }
@@ -92,9 +102,10 @@ export class WildLeben {
     return best;
   }
   private neu(r: Rudel, k: number, p: [number, number]): Wild {
-    const i = r.nr++, w: Wild = { art: TIERE.deer[i % 3 === 0 ? 0 : 1], key: k * 32 + (i % 32), x: p[0], z: p[1], dir: this.rnd() * 6.283, v: 0, tun: 'aesen', t: 0, dauer: 4 + this.rnd() * 14, zx: 0, zz: 0, gejagt: false, neuT: 0, soll: 0 };
+    const i = r.nr++, art = TIERE.deer[i % 3 === 0 ? 0 : 1], key = k * 32 + (i % 32), groesse = 0.94 + zufall(key + 3.3) * 0.12;
+    const w: Wild = { art, key, groesse, umriss: umriss(art, groesse), bahn: null, x: p[0], z: p[1], dir: this.rnd() * 6.283, v: 0, tun: 'aesen', t: 0, dauer: 4 + this.rnd() * 14, zx: 0, zz: 0, gejagt: false, neuT: 0, soll: 0 };
     if (this.rnd() < 0.3) w.tun = 'stehen';
-    r.tiere.push(w);
+    r.tiere.push(w); this.karte.setze(w);
     return w;
   }
 
@@ -105,6 +116,7 @@ export class WildLeben {
     const soll = bestand >= 0.7 ? 3 : bestand >= 0.4 ? 2 : bestand >= 0.15 ? 1 : 0;
     let r = this.rudel.get(k);
     if (!r || r.bild < this.bild - 60) {
+      if (r) this.vergiss(r);
       this.rudel.set(k, (r = { x, z, tiere: [], bild: 0, nach: 0, wacht: this.rnd(), nr: 0 }));
       this.wuerfel = (k * 31) % 1e6;
       // Mitte des Reviers: die offenste Stelle in der Nähe (Lichtung, Waldrand)
@@ -119,7 +131,7 @@ export class WildLeben {
     }
     r.bild = this.bild;
     // erlegte Tiere ersetzt der Wald nach einer Weile: ein neues tritt zwischen den Bäumen hervor
-    r.tiere = r.tiere.filter((t) => t.tun !== 'fort');
+    if (r.tiere.some((t) => t.tun === 'fort')) r.tiere = r.tiere.filter((t) => { if (t.tun === 'fort') this.karte.weg(t); return t.tun !== 'fort'; });
     if (r.tiere.length < soll) { if ((r.nach += E.dt) > 40) { const p = this.platz(r, REVIER + 1.6, true); r.nach = 0; if (p) { const t = this.neu(r, k, p); this.gehe(r, t); } } } else r.nach = 0;
     // Soldaten in der Nähe schrecken das Rudel auf (stehende nur, wenn sie fast daneben stehen)
     if ((r.wacht -= E.dt) < 0) {
@@ -130,7 +142,7 @@ export class WildLeben {
       const f = E.figur(t.art, t.key);
       if (!f) continue;
       f.variante(zufall(t.key + 0.5));
-      f.groesse = 0.94 + zufall(t.key + 3.3) * 0.12;
+      f.groesse = t.groesse;
       if (E.dt > 0) this.schritt(r, t, f);
       f.ort(t.x, t.z, t.dir);
       if (t.tun === 'gehen' || t.tun === 'fliehen') f.geht('gehen', 'fliehen');
@@ -148,7 +160,7 @@ export class WildLeben {
     }
   }
   /** Schuss des Jägers: Das Tier fällt, die anderen fliehen */
-  erlegt(t: Wild, x: number, z: number) { t.tun = 'tot'; t.t = 0; t.v = 0; this.schreck(x, z, 6); }
+  erlegt(t: Wild, x: number, z: number) { t.tun = 'tot'; t.t = 0; t.v = 0; t.umriss = { ...t.umriss, dick: 0.14 }; /* liegt auf der Seite */ this.schreck(x, z, 6); }
 
   private gehe(r: Rudel, t: Wild) {
     for (let v = 0; v < 8; v++) {
@@ -167,18 +179,25 @@ export class WildLeben {
     t.t += dt;
     if (t.tun === 'tot') { if (t.t > 40) t.tun = 'fort'; return; }
     // inzwischen bebaut? Dann ist es längst weitergezogen
-    if (!this.frei(t.x, t.z, 0, 0)) { const p = this.platz(r, REVIER + 1.5); if (!p) { t.tun = 'fort'; return; } [t.x, t.z] = p; f.neu = true; this.ruhe(t); return; }
+    if (!this.frei(t.x, t.z, 0, 0)) { const p = this.platz(r, REVIER + 1.5); if (!p) { t.tun = 'fort'; return; } [t.x, t.z] = p; this.karte.setze(t); f.neu = true; this.ruhe(t); return; }
     if (t.tun === 'gehen' || t.tun === 'fliehen') {
       const flieht = t.tun === 'fliehen', d = Math.hypot(t.zx - t.x, t.zz - t.z);
       if (!flieht && d < 0.15) { this.ruhe(t); return; }
       if ((t.neuT -= dt) <= 0) { t.neuT = flieht ? 0.12 : 0.3; const w = flieht ? t.soll : Math.atan2(t.zx - t.x, t.zz - t.z), n = this.richtung(t, w, flieht ? 1.4 : 0.7); t.zw = n; }
       const dreh = winkel(t.dir, t.zw ?? t.dir), m = (flieht ? 5.5 : 1.5) * dt;
-      t.dir += Math.max(-m, Math.min(m, dreh));
+      const dir = t.dir + Math.max(-m, Math.min(m, dreh));
       const natur = f.art.finde(flieht ? 'fliehen' : 'gehen')!, voll = (natur.weg / natur.dauer) * f.groesse * (flieht ? 0.95 : 1);
       const bremst = flieht ? Math.min(1, (t.dauer - t.t) / 0.5 + 0.25) : Math.min(1, d / 0.2 + 0.4);
       t.v += (voll * bremst * (Math.abs(dreh) > 1 ? 0.5 : 1) - t.v) * Math.min(1, dt * (flieht ? 5 : 4));
-      const nx = t.x + Math.sin(t.dir) * t.v * dt, nz = t.z + Math.cos(t.dir) * t.v * dt;
-      if (this.frei(nx, nz, 0.13, 0.1)) { t.x = nx; t.z = nz; } else { t.v *= 0.5; t.neuT = 0; if (!flieht && t.t > 1.5) { this.ruhe(t); return; } }
+      const nx = t.x + Math.sin(dir) * t.v * dt, nz = t.z + Math.cos(dir) * t.v * dt;
+      const unter = this.karte.nachbarn(t, nx, nz, 0.8, this.nah), rand = flieht ? 0 : VORBEI;
+      if (this.karte.frei(t.umriss, nx, nz, dir, unter, rand, t)) {
+        t.dir = dir;
+        if (this.frei(nx, nz, 0.13, 0.1)) { t.x = nx; t.z = nz; this.karte.setze(t); } else { t.v *= 0.5; t.neuT = 0; if (!flieht && t.t > 1.5) { this.ruhe(t); return; } }
+      } else { // ein anderes Tier steht im Weg: abbremsen und sich eine andere Richtung suchen, sonst stehen bleiben
+        t.v = 0; t.neuT = 0;
+        if (this.karte.frei(t.umriss, t.x, t.z, dir, unter, rand, t)) t.dir = dir; else if (!flieht) { t.tun = 'stehen'; t.t = 0; t.dauer = 1 + this.rnd() * 2; return; }
+      }
       if (t.t > t.dauer) { if (flieht) { t.tun = 'stehen'; t.t = 0; t.dauer = 2.5 + this.rnd() * 3; t.v = 0; } else this.ruhe(t); }
       return;
     }
@@ -187,6 +206,9 @@ export class WildLeben {
     if (Math.hypot(t.x - r.x, t.z - r.z) > REVIER + 0.4 || this.rnd() < 0.55) this.gehe(r, t); else this.ruhe(t);
   }
 }
+
+/** Platz, den ein Tier in jeder Blickrichtung braucht */
+const RUND = { hinten: 0, vorn: 0.001, dick: 0.29 };
 
 // ---------- Jäger ----------
 

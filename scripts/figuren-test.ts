@@ -18,22 +18,41 @@ import type { Bewegung, FigurDatei, FigurMeta } from '../src/render/figuren';
 import { ArbeiterLeben, WeideLeben, fussweg, streckeFrei } from '../src/render/figurenleben';
 import { FischerLeben, JaegerLeben, WildLeben } from '../src/render/jagdundfang';
 import type { Wild } from '../src/render/jagdundfang';
+import { Tierplatz } from '../src/render/tierplatz';
+import { Fx } from '../src/render/fx';
 import { wasserstand, wellenhoehe } from '../src/render/water';
 
 let fehler = 0;
 const pruefe = (was: string, ok: boolean, dazu = '') => { console.log(`${ok ? 'ok    ' : 'FEHLER'} ${was}${dazu ? ` – ${dazu}` : ''}`); if (!ok) fehler++; };
 const meta = (id: string) => JSON.parse(readFileSync(`public/models/figuren/${id}.json`, 'utf8')) as FigurMeta;
 
-function ersatz(m: FigurMeta): FigurDatei {
+/** haengt = Knochen, dem das ganze Netz folgt (1 = der bewegte) */
+function ersatz(m: FigurMeta, haengt = 0): FigurDatei {
   const k = [new THREE.Bone(), new THREE.Bone()];
   k[0].name = 'wurzel'; k[1].name = 'sattel'; k[1].position.y = 1; k[0].add(k[1]);
   const geo = new THREE.BoxGeometry(0.3, 1, 0.3), n = geo.attributes.position.count;
-  geo.setAttribute('skinIndex', new THREE.BufferAttribute(new Uint8Array(n * 4), 4));
+  geo.setAttribute('skinIndex', new THREE.BufferAttribute(new Uint8Array(n * 4).fill(haengt), 4));
   geo.setAttribute('skinWeight', new THREE.BufferAttribute(new Float32Array(n * 4).map((_, i) => (i % 4 ? 0 : 1)), 4));
   const scene = new THREE.Group(), netz = new THREE.SkinnedMesh(geo, new THREE.MeshStandardMaterial());
   netz.name = 'nah'; scene.add(k[0], netz); scene.updateMatrixWorld(true); netz.bind(new THREE.Skeleton(k));
   const zeiten = [0, 0.5, 1];
   return { scene, animations: m.bewegungen!.map((b) => new THREE.AnimationClip(b.name, b.dauer, [new THREE.VectorKeyframeTrack('sattel.position', zeiten.map((t) => t * b.dauer), [0, 1, 0, 0, 1.2, 0, 0, 1, 0])])) };
+}
+
+/** neue Welt mit Kontor auf der größten Insel, viel Geld und vollem Lager */
+function neueWelt(seed: number) {
+  const g = Game.create(seed, 2); g.seen.fill(1);
+  const isl = [...g.islands].sort((p, q) => q.land - p.land)[0], ship = g.myShips()[0];
+  outer: for (let y = isl.y0; y <= isl.y1; y++) for (let x = isl.x0; x <= isl.x1; x++) {
+    if (!g.canPlace('kontor', x, y, 0, true).ok) continue;
+    for (const [rx, ry] of g.ring({ type: 'kontor', x, y })) if (g.tiles[g.idx(rx, ry)] === 0) { ship.x = rx + 0.5; ship.y = ry + 0.5; break; }
+    if (g.place('kontor', x, y).ok) break outer;
+  }
+  g.players[0].money = 1e7;
+  for (const t of ['holzfaeller', 'schaffarm', 'schweinezucht', 'haus', 'jagdhuette'] as const) g.unlocked.add(t);
+  const lager = g.lagerOf(0, isl.id)!, voll = (n = 90) => { for (const w of Object.keys(lager) as (keyof typeof lager)[]) lager[w] = n; };
+  voll();
+  return { g, isl, voll };
 }
 
 async function main() {
@@ -203,7 +222,7 @@ async function main() {
     const schuesse: string[] = []; let falsch = 0, takt = 0, ungleich = 0, spring = 0;
     g.ev.shot = (kind, fx, fy) => {
       if (kind !== 'muskete' && kind !== 'kanone') return;
-      const m = units.muendung(fx, fy, kind), u = ich.find((q) => q.x === fx && q.y === fy)!, A = kind === 'muskete' ? 'musketier' : 'kanonier', f = e2.kennt(A, u.id)!, b = f.bew!;
+      const m = units.muendung(fx, fy, kind)?.(), u = ich.find((q) => q.x === fx && q.y === fy)!, A = kind === 'muskete' ? 'musketier' : 'kanonier', f = e2.kennt(A, u.id)!, b = f.bew!;
       schuesse.push(kind);
       // Mündung: vor dem Schützen, in Schussrichtung, auf Höhe der Waffe
       const vor = m ? (m.x - fx) * Math.sin(u.dir) + (m.z - fy) * Math.cos(u.dir) : -1;
@@ -361,6 +380,103 @@ async function main() {
     pruefe('Im Fischerboot steht nie Wasser, und es schwebt nie', randMin > 0.01 && linie < 0.002, `Bootsrand mindestens ${(randMin * 100).toFixed(1)} Hundertstel über dem Wasser, Wasserlinie höchstens ${(linie * 100).toFixed(2)} Hundertstel daneben`);
     pruefe('Fischerboot bleibt auf dem Wasser', land === 0, `${land} von ${da}`);
     pruefe('Fischerboot fährt ruhig', ruck === 0, `${ruck}, höchstens ${schnell.toFixed(2)} Felder/s`);
+  }
+  // 9) Weidetiere benachbarter Höfe und Wild: nie ineinander, trotzdem munter
+  {
+    const { g: w, isl: wi } = neueWelt(20261031), hoefe: [Building, string][] = [];
+    for (const [typ, x, y] of [['schaffarm', 152, 75], ['schaffarm', 156, 78], ['schweinezucht', 156, 74], ['schaffarm', 148, 78]] as const) if (w.canPlace(typ, x, y, 0).ok && w.place(typ, x, y, 0).ok) hoefe.push([w.buildings[w.buildings.length - 1], typ === 'schaffarm' ? 'schaf' : 'schwein']);
+    pruefe('Höfe stehen dicht beieinander', hoefe.length >= 3, `${hoefe.length} auf Insel ${wi.id}`);
+    const eb = new FigurenEbene(), karte = new Tierplatz(), we = new WeideLeben(w, eb, 6, karte), wl = new WildLeben(w, eb, karte);
+    eb.setze(new Map([...metas].map(([id, m]) => [id, { file: id, meta: m }]))); eb.lade = async (id) => ersatz(metas.get(id)!);
+    eb.vorladen(['schaf', 'schwein', 'hirsch', 'hirschkuh']); await new Promise((r) => setTimeout(r, 40));
+    // Rudel am Rand und (zum Härten) mitten zwischen den Höfen
+    const rudel: [number, number][] = [[154.5, 77.5], [151, 79.5], [159.5, 76.5], [150, 73]];
+    const halb: Record<string, number> = { schaf: 0.15, schwein: 0.16, hirsch: 0.18, hirschkuh: 0.16 }, dick: Record<string, number> = { schaf: 0.085, schwein: 0.08, hirsch: 0.06, hirschkuh: 0.055 };
+    let bilder = 0, mit = 0, laengste = 0, sprung = 0, seit = 0, abbruch = 0; const dauer = new Map<string, number>(), alt = new Map<string, { x: number; z: number; still: number; max: number; weg: number; lauf: number }>(), schritt = 1 / 30;
+    const messen = (sek: number, schrecken: boolean) => {
+      for (let i = 0; i < sek * 30; i++) {
+        if (i % 15 === 0) w.buildVersion++; // die Gegner bauen anderswo: Davon darf niemand stehen bleiben
+        eb.beginn(schritt, schritt); we.beginn(); wl.beginn();
+        for (const [b, art] of hoefe) we.zeige(b, art);
+        rudel.forEach(([x, z], k) => wl.zeige(k + 1, x, z, 1));
+        if (schrecken && i % 240 === 100) wl.schreck(rudel[(i / 240 | 0) % 4][0], rudel[(i / 240 | 0) % 4][1], 4);
+        we.ende(); wl.ende(); eb.ende(kam); bilder++;
+        const l: { id: string; a: string; x: number; z: number; s: number; c: number; ruht: boolean }[] = [];
+        for (const a of Object.keys(halb)) for (const [k, f] of eb.art(a)!.figuren) l.push({ id: a + k, a, x: f.x, z: f.z, s: Math.sin(f.dreh), c: Math.cos(f.dreh), ruht: /ruhen|liegen|hinlegen|aufstehen/.test(f.bew?.name ?? '') });
+        let da = false;
+        for (let p = 0; p < l.length; p++) for (let q = 0; q < p; q++) {
+          const A = l[p], B = l[q]; if (Math.hypot(A.x - B.x, A.z - B.z) > 0.6) continue;
+          let d = 9; for (let u = -1; u <= 1; u += 0.25) for (let v = -1; v <= 1; v += 0.25) d = Math.min(d, Math.hypot(A.x + A.s * u * halb[A.a] - B.x - B.s * v * halb[B.a], A.z + A.c * u * halb[A.a] - B.z - B.c * v * halb[B.a]));
+          const n = A.id + '/' + B.id; if (d < (dick[A.a] + dick[B.a]) * 0.7) { da = true; const D = (dauer.get(n) ?? 0) + schritt; dauer.set(n, D); laengste = Math.max(laengste, D); } else dauer.delete(n);
+        }
+        if (da) mit++;
+        for (const t of l) {
+          const v = alt.get(t.id); if (!v) { alt.set(t.id, { x: t.x, z: t.z, still: 0, max: 0, weg: 0, lauf: 0 }); continue; }
+          const dx = t.x - v.x, dz = t.z - v.z, s = Math.hypot(dx, dz), wild = t.a[0] === 'h';
+          if (s > (wild ? 0.075 : 0.015)) sprung++;
+          if (!wild && s > 0.002 && Math.abs(dx * t.c - dz * t.s) / s > 0.5) seit++;
+          v.weg += s; if (s > 1e-5) { v.lauf++; v.still = 0; } else { if (!wild && v.lauf && v.lauf < 12) abbruch++; v.lauf = 0; v.still = t.ruht ? 0 : v.still + schritt; v.max = Math.max(v.max, v.still); } v.x = t.x; v.z = t.z;
+        }
+      }
+    };
+    messen(180, false);
+    const vieh = [...alt].filter(([id]) => /^sch/.test(id)).map(([, v]) => v);
+    pruefe('Tiere benachbarter Höfe und Wild nie ineinander', mit === 0, `${mit} von ${bilder} Bildern, längstens ${laengste.toFixed(1)} s, ${alt.size} Tiere`);
+    pruefe('Weidetiere ziehen umher, keines sitzt fest', vieh.length >= 15 && vieh.filter((v) => v.weg > 0.5).length >= vieh.length * 0.85 && vieh.every((v) => v.max < 170), `${vieh.length} Tiere, im Mittel ${(vieh.reduce((a, v) => a + v.weg, 0) / vieh.length).toFixed(1)} Felder, längster Halt ${Math.max(...vieh.map((v) => v.max)).toFixed(0)} s`);
+    pruefe('Weidetiere zucken, springen und rutschen nicht', sprung === 0 && seit === 0 && abbruch === 0, `${sprung} Sprünge, ${seit} seitlich, ${abbruch} abgebrochene Schritte`);
+    bilder = mit = laengste = sprung = 0; dauer.clear(); messen(60, true);
+    pruefe('auch auf der Flucht läuft kein Reh durch die Herde', mit <= bilder * 0.01 && laengste < 1, `${mit} von ${bilder} Bildern, längstens ${laengste.toFixed(1)} s`);
+  }
+
+  // 10) dichte Stadt: Karren halten Abstand, lassen einander vor und ragen beim Wenden in kein Haus
+  for (const seed of [99, 777]) {
+    const { g: w, isl: wi, voll: v } = neueWelt(seed), [mx, my] = w.center(w.kontor(0, wi.id)!), zellen: [number, number][] = [];
+    for (let y = wi.y0; y < wi.y1; y++) for (let x = wi.x0; x < wi.x1; x++) if (Math.hypot(x - mx, y - my) < 24 && (x % 5 === 0 || y % 5 === 0)) zellen.push([x, y]);
+    v(); w.placeRoads(zellen); w.recompute();
+    for (let r = 0; r < 3; r++) for (const typ of ['holzfaeller', 'schaffarm', 'jagdhuette', 'weberei', 'haus', 'haus', 'haus', 'holzfaeller', 'markt', 'schweinezucht', 'fleischerei', 'haus', 'haus'] as const) {
+      w.unlocked.add(typ); let best: [number, number] | null = null, bv = 24;
+      for (let y = wi.y0; y <= wi.y1; y++) for (let x = wi.x0; x <= wi.x1; x++) { const d = Math.hypot(x - mx, y - my); if (d < bv && w.canPlace(typ, x, y, 0).ok && w.ring({ type: typ, x, y }).some(([a, b]) => w.inMap(a, b) && w.roadLinked[w.idx(a, b)])) { bv = d; best = [x, y]; } }
+      v(); if (best) w.place(typ, best[0], best[1], 0);
+    }
+    w.recompute();
+    const eb = new FigurenEbene(); eb.setze(new Map([...metas].map(([id, m]) => [id, { file: id, meta: m }]))); eb.lade = async (id) => ersatz(metas.get(id)!); eb.vorladen(['karren', 'karrenzieher']); await new Promise((r) => setTimeout(r, 30));
+    const kl = new CartLayer(w, () => 0.2, eb), teile = [[-0.337, 0.06, 0.164], [0.06, 0.39, 0.105]]; type Lage = { x: number; z: number; dreh: number };
+    const kasten = (o: Lage, [a, b, h]: number[]) => ({ x: o.x + Math.sin(o.dreh) * (a + b) / 2, z: o.z + Math.cos(o.dreh) * (a + b) / 2, s: Math.sin(o.dreh), c: Math.cos(o.dreh), l: (b - a) / 2, w: h });
+    const tief = (A: ReturnType<typeof kasten>, B: ReturnType<typeof kasten>) => Math.min(...[[A.s, A.c], [A.c, -A.s], [B.s, B.c], [B.c, -B.s]].map(([x, z]) => { const r = (K: typeof A) => K.l * Math.abs(K.s * x + K.c * z) + K.w * Math.abs(K.c * x - K.s * z); return r(A) + r(B) - Math.abs((B.x - A.x) * x + (B.z - A.z) * z); }));
+    let da = 0, stecken = 0, tiefste = 0, ganz = 0, haus = 0, spr = 0, a5 = 0, fuhren = 0; const vor = new Map<number, Lage>();
+    for (let i = 0; i < 30 * 150; i++) {
+      a5 += dt; while (a5 >= 0.25) { for (const b of w.buildings) if (b.owner === 0 && BUILDINGS[b.type].prod) b.stock = Math.max(b.stock ?? 0, 4); v(20); w.tick(0.25); a5 -= 0.25; } w.alpha = a5 / 0.25;
+      eb.beginn(dt, dt); kl.update(i * dt); eb.ende(kam);
+      const l: Lage[] = [];
+      for (const c of w.carts) {
+        const o = kl.wo(c.id), alt = vor.get(c.id); if (!o) { vor.delete(c.id); continue; }
+        if (!alt) fuhren++; else if (Math.hypot(o.x - alt.x, o.z - alt.z) > 0.16) spr++;
+        vor.set(c.id, o); l.push(o); da++;
+        // großzügiger Umriss (0,19 breit, 0,42 nach hinten): höchstens ein Hundertstel in ein Gebäude
+        for (const [q, h] of [[0.19, -0.14], [-0.19, -0.14], [0.19, -0.42], [-0.19, -0.42], [0.1, 0.4], [-0.1, 0.4]]) { const x = o.x + Math.cos(o.dreh) * q + Math.sin(o.dreh) * h, z = o.z - Math.sin(o.dreh) * q + Math.cos(o.dreh) * h, b = w.byId.get(w.occ[w.idx(Math.floor(x), Math.floor(z))]); if (b && !BUILDINGS[b.type].gate && Math.min(x % 1, 1 - (x % 1), z % 1, 1 - (z % 1)) > 0.01) { haus++; break; } }
+      }
+      let ja = false;
+      for (let p = 0; p < l.length; p++) for (let q = 0; q < p; q++) if (Math.hypot(l[p].x - l[q].x, l[p].z - l[q].z) < 1) { if (Math.hypot(l[p].x - l[q].x, l[p].z - l[q].z) < 0.25) ganz++; const t = Math.max(...teile.flatMap((x) => teile.map((y) => tief(kasten(l[p], x), kasten(l[q], y))))); if (t > 0.02) { ja = true; tiefste = Math.max(tiefste, t); } }
+      if (ja) stecken++;
+    }
+    pruefe(`Stadt ${seed}: Karren stehen nicht ineinander`, da > 5000 && ganz === 0 && stecken < 45 && tiefste < 0.15, `${stecken} von 4500 Bildern gestreift, höchstens ${tiefste.toFixed(2)} Felder, ${da} Karrenbilder, ${fuhren} Fahrten`);
+    pruefe(`Stadt ${seed}: Karren ragen in kein Gebäude und springen nicht`, haus === 0 && spr === 0, `${haus} in Gebäuden, ${spr} Sprünge`);
+  }
+
+  // 11) Mündungsfeuer an der gezeigten Haltung: Das ganze Ersatz-Netz hängt am bewegten Knochen, sein Hub ist bekannt
+  {
+    const eb = new FigurenEbene(), id = 'musketier'; eb.setze(new Map([[id, { file: id, meta: metas.get(id)! }]])); eb.lade = async () => ersatz(metas.get(id)!, 1); eb.vorladen([id]); await new Promise((r) => setTimeout(r, 30));
+    const b = eb.art(id)!.bew.get('schiessen')!, M = eb.art(id)!.massstab, hub = (t: number) => 0.2 * (1 - Math.abs((t / b.dauer) * 2 - 1)); let weg = 0;
+    const zeig = (t: number) => { eb.beginn(dt, dt); const f = eb.figur(id, 1)!.ort(5, 6, 0.7, 0, true).tut('schiessen', t); f.weiter(1); return f; };
+    for (const t of [0.4, b.treffer, b.treffer + 0.05, 1.5]) { const f = zeig(t), p = f.muendung()!, q = f.stelle([b.muendung![0], b.muendung![1] + hub(t) - hub(b.treffer), b.muendung![2]]); weg = Math.max(weg, p.distanceTo(q)); }
+    pruefe('Mündung folgt der gezeigten Haltung', weg < 0.004, `höchstens ${weg.toFixed(4)} Felder daneben (Hub bis ${(0.2 * M).toFixed(2)})`);
+    // Der Blitz entsteht erst, wenn die Haltung dieses Bildes feststeht, und geht mit dem Lauf mit
+    const fx = new Fx(g, () => 0), orte: number[][] = [], roh = fx as unknown as { muzzle: (...a: number[]) => void; glow: { pos: Float32Array } }, alt = roh.muzzle.bind(fx);
+    roh.muzzle = (...a) => { orte.push(a); alt(...a); };
+    const f = zeig(b.treffer - 0.3); fx.shot('muskete', 5, 6, 9, 9, true, () => f.muendung());
+    zeig(b.treffer + 0.02); fx.update(1 / 60, 400); const p0 = f.muendung()!.clone(), y0 = roh.glow.pos[1];
+    zeig(b.treffer + 0.6); fx.update(1 / 60, 400); const p1 = f.muendung()!, y1 = roh.glow.pos[1];
+    pruefe('Blitz sitzt an der Mündung und bleibt daran', orte.length === 1 && Math.hypot(orte[0][0] - p0.x, orte[0][1] - p0.y, orte[0][2] - p0.z) < 1e-6 && Math.abs(p1.y - p0.y) > 0.02 && Math.abs(y1 - y0 - (p1.y - p0.y)) < 0.005, `${orte.length} Blitz, Lauf ${(p1.y - p0.y).toFixed(3)}, Blitz ${(y1 - y0).toFixed(3)}`);
   }
   console.log(fehler ? `\n${fehler} Prüfung(en) fehlgeschlagen` : '\nAlles in Ordnung');
   process.exit(fehler ? 1 : 0);

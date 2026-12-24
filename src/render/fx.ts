@@ -6,6 +6,8 @@ import type { Game, ShotKind } from '../game';
 import { T } from '../world';
 import { flushInstances } from './instances';
 
+/** Mündung einer Waffe in der Welt, so wie die Figur gerade gezeigt wird (null = nicht mehr zu sehen) */
+export type Muendung = () => THREE.Vector3 | null;
 /** Teilchen-Arten (Flamme = Feuerzunge, Qualm = dunkle Rauchsäule über einem Brand) */
 const enum K { Rauch, Staub, Gischt, Blitz, Feuer, Funke, Splitter, Flamme, Qualm }
 
@@ -110,7 +112,10 @@ class Particles {
     this.vel[i * 3] = vx; this.vel[i * 3 + 1] = vy; this.vel[i * 3 + 2] = vz;
     this.age[i] = 0; this.life[i] = life; this.kind[i] = kind;
     this.spawned = true;
+    return i;
   }
+  /** ein Teilchen, das noch lebt, versetzen */
+  schiebe(i: number, x: number, y: number, z: number) { if (this.age[i] < 1) { this.pos[i * 3] += x; this.pos[i * 3 + 1] += y; this.pos[i * 3 + 2] += z; } }
 
   update(dt: number, vh: number) {
     // nichts lebt und nichts Neues: keine Rechnung, kein Hochladen, nicht zeichnen
@@ -211,6 +216,8 @@ export class Fx {
   private balls: Ball[] = [];
   private ballMesh: THREE.InstancedMesh;
   private delayed: Delayed[] = [];
+  /** Blitze, die noch an der Mündung hängen: Schlägt der Lauf beim Rückstoß hoch, gehen sie mit */
+  private blitze: { i: number[]; ab: Muendung; ort: THREE.Vector3; bis: number }[] = [];
   private burnAcc = new Map<string, number>();
   private m = new THREE.Matrix4();
   private time = 0;
@@ -233,9 +240,10 @@ export class Fx {
   private ground(x: number, y: number) { return this.isWater(x, y) ? 0.02 : Math.max(0.02, this.height(x, y)); }
 
   /** Mündungsfeuer + Pulverdampf an (x,y,z), Richtung (dx,dz); vor = Abstand des Blitzes (klein, wenn (x,y,z) genau die Mündung ist) */
-  private muzzle(x: number, y: number, z: number, dx: number, dz: number, big: number, vor = 1) {
-    this.glow.spawn(K.Blitz, x + dx * 0.08 * vor, y, z + dz * 0.08 * vor, dx * 0.4 * vor, 0, dz * 0.4 * vor, 0.12 + big * 0.04);
-    this.glow.spawn(K.Blitz, x + dx * 0.18 * vor, y, z + dz * 0.18 * vor, dx * 0.8 * vor, 0.05, dz * 0.8 * vor, 0.09);
+  private muzzle(x: number, y: number, z: number, dx: number, dz: number, big: number, vor = 1, ab?: Muendung) {
+    const a = this.glow.spawn(K.Blitz, x + dx * 0.08 * vor, y, z + dz * 0.08 * vor, dx * 0.4 * vor, 0, dz * 0.4 * vor, 0.12 + big * 0.04);
+    const b = this.glow.spawn(K.Blitz, x + dx * 0.18 * vor, y, z + dz * 0.18 * vor, dx * 0.8 * vor, 0.05, dz * 0.8 * vor, 0.09);
+    if (ab) this.blitze.push({ i: [a, b], ab, ort: new THREE.Vector3(x, y, z), bis: this.time + 0.12 + big * 0.04 });
     for (let i = 0; i < 5 + big * 7; i++) {
       const s = 0.4 + Math.random() * 1.4 * (0.6 + big * 0.4);
       this.soft.spawn(K.Rauch, x + dx * 0.12 * vor, y, z + dz * 0.12 * vor, dx * s + (Math.random() - 0.5) * 0.5, 0.1 + Math.random() * 0.3, dz * s + (Math.random() - 0.5) * 0.5, 2 + Math.random() * 2 * (big + 0.5));
@@ -274,9 +282,8 @@ export class Fx {
     if (delay > 0) this.delayed.push({ t: this.time + delay, fn: start }); else start();
   }
 
-  /** Schuss oder Schlag zeigen (Spielfeld-Koordinaten) */
-  /** ab = Mündung der Waffe in der Welt (wenn die Figur zu sehen ist) */
-  shot(kind: ShotKind, fx: number, fy: number, tx: number, ty: number, hit: boolean, ab?: THREE.Vector3 | null) {
+  /** Schuss oder Schlag zeigen (Spielfeld-Koordinaten); ab = Mündung der Waffe in der Welt (wenn die Figur zu sehen ist) */
+  shot(kind: ShotKind, fx: number, fy: number, tx: number, ty: number, hit: boolean, ab?: Muendung | null) {
     let dx = tx - fx, dz = ty - fy;
     const d = Math.hypot(dx, dz) || 1;
     dx /= d; dz /= d;
@@ -296,7 +303,8 @@ export class Fx {
       }
       case 'muskete': {
         const y = this.ground(fx, fy) + 0.32;
-        if (ab) this.muzzle(ab.x, ab.y, ab.z, dx, dz, 0, 0.3); else this.muzzle(fx + dx * 0.15, y, fy + dz * 0.15, dx, dz, 0);
+        // (erst in update: Dann steht die Figur schon so da, wie sie in diesem Bild zu sehen ist)
+        this.delayed.push({ t: this.time, fn: () => { const p = ab?.(); if (p) this.muzzle(p.x, p.y, p.z, dx, dz, 0, 0.3, ab!); else this.muzzle(fx + dx * 0.15, y, fy + dz * 0.15, dx, dz, 0); } });
         this.delayed.push({ t: this.time + 0.06 + d * 0.01, fn: () => {
           if (water && !hit) for (let i = 0; i < 4; i++) this.soft.spawn(K.Gischt, tx, 0.05, ty, (Math.random() - 0.5) * 0.3, 0.8 + Math.random(), (Math.random() - 0.5) * 0.3, 0.6);
           else { this.soft.spawn(K.Staub, tx, ty3, ty, 0, 0.3, 0, 0.7); this.glow.spawn(K.Funke, tx, ty3, ty, 0, 0.8, 0, 0.3); }
@@ -305,9 +313,12 @@ export class Fx {
       }
       case 'kanone': {
         const y = this.ground(fx, fy) + 0.16;
-        if (ab) { this.muzzle(ab.x, ab.y, ab.z, dx, dz, 1, 0.4); this.ball(ab.x, ab.y, ab.z, tx, ty3, ty, water, hit); break; }
-        this.muzzle(fx + dx * 0.25, y, fy + dz * 0.25, dx, dz, 1);
-        this.ball(fx + dx * 0.3, y, fy + dz * 0.3, tx, ty3, ty, water, hit);
+        this.delayed.push({ t: this.time, fn: () => {
+          const p = ab?.();
+          if (p) { this.muzzle(p.x, p.y, p.z, dx, dz, 1, 0.4, ab!); this.ball(p.x, p.y, p.z, tx, ty3, ty, water, hit); return; }
+          this.muzzle(fx + dx * 0.25, y, fy + dz * 0.25, dx, dz, 1);
+          this.ball(fx + dx * 0.3, y, fy + dz * 0.3, tx, ty3, ty, water, hit);
+        } });
         break;
       }
       case 'turm': {
@@ -379,6 +390,11 @@ export class Fx {
       const due = this.delayed.filter((d) => d.t <= this.time);
       if (due.length) { this.delayed = this.delayed.filter((d) => d.t > this.time); for (const d of due) d.fn(); }
     }
+    if (this.blitze.length) this.blitze = this.blitze.filter((b) => {
+      const p = b.ab();
+      if (p) { for (const i of b.i) this.glow.schiebe(i, p.x - b.ort.x, p.y - b.ort.y, p.z - b.ort.z); b.ort.copy(p); }
+      return this.time < b.bis;
+    });
     let n = 0;
     for (const b of this.balls) {
       if (!b.on) continue;

@@ -469,13 +469,13 @@ export class UnitLayer {
     else k.tut('stehen');
   }
 
-  /** Mündung der Waffe eines Schützen, der gerade von (x, z) schießt: dort sitzen Blitz und Rauch */
-  muendung(x: number, z: number, art: 'muskete' | 'kanone'): THREE.Vector3 | null {
+  /** Mündung der Waffe eines Schützen, der gerade von (x, z) schießt: dort sitzen Blitz und Rauch. Fragt jedes Mal nach der gezeigten Haltung */
+  muendung(x: number, z: number, art: 'muskete' | 'kanone'): (() => THREE.Vector3 | null) | null {
     const typ: UnitType = art === 'muskete' ? 'musketier' : 'kanonier', id = art === 'muskete' ? 'musketier' : 'kanone';
     for (const s of this.shown) {
       if (s.u.type !== typ || s.u.x !== x || s.u.y !== z) continue;
-      const f = this.figuren?.kennt(id, s.u.id), p = f && (f.art.meta.muendung ?? f.art.bew.get('schiessen')?.muendung);
-      return f && p && f.bew ? f.stelle(p) : null;
+      const f = this.figuren?.kennt(id, s.u.id);
+      return f?.bew ? () => f.muendung() : null;
     }
     return null;
   }

@@ -17,6 +17,7 @@ import { BERUFE, TIERE } from './figuren';
 import type { FigurenEbene } from './figuren';
 import { ArbeiterLeben, WeideLeben } from './figurenleben';
 import type { Umgebung } from './figurenleben';
+import { Tierplatz } from './tierplatz';
 import { FischerLeben, JaegerLeben, WildLeben } from './jagdundfang';
 import { FussSchatten } from './fussschatten';
 import { ensureCapacity, flushInstances } from './instances';
@@ -322,8 +323,9 @@ export class LifeLayer {
     if (figuren) {
       this.leute = new ArbeiterLeben(g, figuren);
       this.leute.hieb = (x, z) => sound.play('axt', { x, z });
-      this.weide = new WeideLeben(g, figuren);
-      this.wild = new WildLeben(g, figuren);
+      const platz = new Tierplatz(); // gemeinsam, damit Schafe, Schweine und Rehe voneinander wissen
+      this.weide = new WeideLeben(g, figuren, 6, platz);
+      this.wild = new WildLeben(g, figuren, platz);
       this.jaeger = new JaegerLeben(g, figuren, this.wild);
       this.jaeger.schuss = (x, z) => sound.play('armbrust', { x, z });
       this.fischer = new FischerLeben(g, figuren);
