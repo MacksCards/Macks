@@ -4,9 +4,10 @@
 // Lauf:  npx esbuild scripts/dorfplan-test.ts --bundle --platform=node --outfile=/tmp/dp.cjs && node /tmp/dp.cjs
 const g0 = globalThis as unknown as Record<string, unknown>;
 g0.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
-import { Game } from '../src/game';
+import { orderMove, spawnUnit } from '../src/combat';
+import { Game, HUMAN } from '../src/game';
 import { villages } from '../src/natives';
-import { dorfAnlagen, dorfRichtung, kahl, modellStufe, type DorfTeil } from '../src/render/dorfplan';
+import { beruehrt, dorfAnlagen, dorfRichtung, dorfSperre, GRUNDRISS, kahl, modellStufe, type DorfTeil } from '../src/render/dorfplan';
 import { Terrain } from '../src/render/terrain';
 import { T, WORLD_SIZES } from '../src/world';
 
@@ -37,7 +38,7 @@ for (let i = 0; i < 18; i++) {
       if (h(t.x, t.z) < (t.was === 'boot' ? 0.1 : 0.12)) { imWasser++; bad.push(`${seed}/${nr} ${t.was} Höhe ${h(t.x, t.z).toFixed(2)}`); }
       if (g.tiles[k] === T.Wald && t.was !== 'boot') imWald++;
       for (const [x, z, r] of a.haeuser) if (Math.hypot(t.x - x, t.z - z) < r + RAUM[t.was] - 0.12) { imHaus++; bad.push(`${seed}/${nr} ${t.was} am Haus ${Math.hypot(t.x - x, t.z - z).toFixed(2)}`); }
-      for (const u of a.teile) if (u !== t && !(['feuer', 'sitzplatz'].includes(u.was) && ['feuer', 'sitzplatz'].includes(t.was)) && Math.hypot(t.x - u.x, t.z - u.z) < RAUM[t.was] + RAUM[u.was]) { ineinander++; bad.push(`${seed}/${nr} ${t.was} in ${u.was}`); }
+      for (const u of a.teile) if (u !== t && !(['feuer', 'sitzplatz'].includes(u.was) && ['feuer', 'sitzplatz'].includes(t.was)) && beruehrt(t, u)) { ineinander++; bad.push(`${seed}/${nr} ${t.was} in ${u.was}`); }
     }
     for (const id of [a.dorf.chief, ...a.dorf.huts]) {
       const b = g.byId.get(id)!, m = b.type === 'haeuptling' ? 1 : 0.5, rot = dorfRichtung(g, b)!, x = b.x + m, z = b.y + m;
@@ -67,6 +68,41 @@ check('Plan schnell gerechnet', zeit < 250, `höchstens ${zeit.toFixed(0)} ms je
   const g = Game.create(3, 2), terr = new Terrain(g), h = (x: number, z: number) => terr.heightAt(x, z), n = dorfAnlagen(g, h).length;
   villages(g)[0].weg = true;
   check('zerstörtes Dorf: Pfade und Hausrat verschwinden', dorfAnlagen(g, h).length === n - 1);
+}
+{
+  // Regel 19: Soldaten bleiben nicht im Feuer, im Speicher, in Booten oder in einem Podest stehen und laufen darum herum
+  let drin = 0, durch = 0, n = 0, wegFehlt = 0, ungleich = 0, zu = 0;
+  const tief: string[] = [];
+  for (const seed of [1, 2, 3, 6, 7, 10]) {
+    const g = Game.create(seed, 3, { weltgroesse: 448 }), terr = new Terrain(g), h = (x: number, z: number) => terr.heightAt(x, z);
+    const g2 = Game.create(seed, 3, { weltgroesse: 448 });
+    dorfAnlagen(g, h);
+    const sperre = dorfSperre(g)!;
+    if ([...sperre].join() !== [...dorfSperre(g2)!].join()) ungleich++; // mit und ohne Bild dieselben Felder
+    g.seen.fill(1);
+    for (const a of dorfAnlagen(g, h)) {
+      const [px, pz] = a.feuer;
+      // Start: freies Feld am Rand des Dorfs, das von überall zu erreichen ist
+      const us = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => spawnUnit(g, i % 2 ? 'musketier' : 'infanterie', HUMAN, Math.floor(px) + (i % 4) - 2, Math.floor(pz) + (i > 3 ? 1 : -1)));
+      const in1 = (u: { x: number; y: number }, t: (typeof a.teile)[0], tief = 0) => { const dx = u.x - t.x, dz = u.y - t.z, c = Math.cos(t.rot), s = Math.sin(t.rot), p = dx * c - dz * s, q = dx * s + dz * c, r = GRUNDRISS[t.was]; return p > r[0] + tief && p < r[1] - tief && q > r[2] + tief && q < r[3] - tief; };
+      const in_ = (u: { x: number; y: number }) => a.teile.some((t) => in1(u, t));
+      orderMove(g, us, px, pz);
+      for (let i = 0; i < 80; i++) g.tick(0.25);
+      n += us.length; drin += us.filter(in_).length;
+      if (us.some((u) => Math.hypot(u.x - px, u.y - pz) > 7)) wegFehlt++;
+      // einzelner Soldat, genau aufs Feuer geschickt (eine Ecke streifen ist erlaubt: die Umrisse sind eckig, die Sachen rund)
+      orderMove(g, us.slice(0, 1), px, pz);
+      for (let i = 0; i < 40; i++) { g.tick(0.25); const t = a.teile.find((t) => in1(us[0], t, 0.2)); if (t) { durch++; tief.push(t.was); } }
+      n++; if (in_(us[0])) drin++;
+      // an jede Hütte kommt man noch heran
+      for (const id of a.dorf.huts) { const b = g.byId.get(id)!; orderMove(g, us.slice(1, 2), b.x + 1.5, b.y + 0.5); for (let i = 0; i < 40; i++) g.tick(0.25); if (Math.hypot(us[1].x - b.x - 0.5, us[1].y - b.y - 0.5) > 3.5) zu++; }
+      for (const u of us) g.units.splice(g.units.indexOf(u), 1);
+    }
+  }
+  check('Hausrat-Felder mit und ohne Bild gleich', ungleich === 0);
+  check('kein Soldat steht im Feuer, Speicher, Netz oder Boot', drin === 0, `${drin} von ${n}`);
+  check('… und keiner läuft auf dem Platz hindurch', durch === 0, `${durch} Rechenschritte ${tief.join(', ')}`);
+  check('Dorfplatz und Hütten bleiben erreichbar', wegFehlt === 0 && zu === 0, `${wegFehlt} / ${zu}`);
 }
 console.log(fails ? `\n${fails} FEHLER` : '\nalles in Ordnung');
 process.exit(fails ? 1 : 0);

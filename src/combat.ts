@@ -14,6 +14,7 @@ import type { Brain } from './ai';
 import { kiGrenzen } from './schwierigkeit';
 import { dockAt, route, setRoute, sofort } from './trade';
 import { book } from './stats';
+import { dorfSperre } from './render/dorfplan'; // (S4)
 import { dorfGetroffen, dorfLand, dorfZerstoert } from './natives'; // (S4)
 
 type Target = { kind: 'unit'; u: Unit; owner: number } | { kind: 'ship'; s: Ship; owner: number } | { kind: 'bau'; b: Building; owner: number };
@@ -510,7 +511,7 @@ function freeSpot(g: Game, cx: number, cy: number, r0 = 1, taken?: Set<number>):
 
 function walkable(g: Game, k: number) {
   const t = g.tiles[k];
-  return t !== T.Wasser && t !== T.Berg && !g.occ[k];
+  return t !== T.Wasser && t !== T.Berg && !g.occ[k] && !dorfSperre(g)?.has(k); // (S4) nicht im Feuer oder Speicher der Ureinwohner
 }
 
 export function spawnUnit(g: Game, type: UnitType, owner: number, x: number, y: number): Unit {
@@ -538,6 +539,7 @@ function tickTraining(g: Game, b: Building, dt: number) {
 
 /** Laufkosten je Feld für einen Soldaten */
 function costFn(g: Game, owner: number) {
+  const dorf = dorfSperre(g); // (S4) um Feuerstelle, Speicher und Boote der Ureinwohner herum
   return (k: number) => {
     const t = g.tiles[k];
     if (t === T.Wasser || t === T.Berg) return Infinity;
@@ -549,6 +551,8 @@ function costFn(g: Game, owner: number) {
       return atWar(g, owner, b.owner) ? 12 : Infinity; // Feind: durchbrechen
     }
     if (g.roads[k]) return 0.7;
+    const um = dorf?.get(k);
+    if (um) return um;
     return t === T.Wald ? 1.6 : 1;
   };
 }
@@ -606,7 +610,7 @@ function pathTo(g: Game, u: Unit, tx: number, ty: number, self = false): 'ok' | 
   const np = S.noPath.get(u.id);
   if (np && np.until > g.time && Math.hypot(np.x - tx, np.y - ty) < 1.5) return 'wait';
   S.budget--;
-  const p = findLandPath(g.size, costFn(g, u.owner), sx, sy, gx, gy, self ? SELF_NODES : 8000);
+  const p = findLandPath(g.size, costFn(g, u.owner), sx, sy, gx, gy, self ? SELF_NODES : 8000, dorfSperre(g));
   if (!p) { u.path = []; S.noPath.set(u.id, { until: g.time + NO_PATH_WAIT, x: tx, y: ty }); return 'none'; }
   u.path = p;
   // nur ein Stück des Wegs gefunden (Ziel zu weit oder versperrt): erst nach einer Weile wieder ganz suchen
@@ -662,7 +666,7 @@ export function orderMove(g: Game, units: Unit[], x: number, y: number, form: Au
   sorted.forEach((u, i) => {
     u.target = undefined; u.ordered = false; u.board = undefined; u.then = undefined; u.fell = undefined; u.chop = undefined;
     const [sx, sy] = slots[i];
-    const p = land.length === 1 ? [Math.floor(x), Math.floor(y)] as [number, number] : freeSpot(g, sx, sy, 0, taken) ?? [Math.floor(x), Math.floor(y)];
+    const p = land.length === 1 && !dorfSperre(g)?.has(g.idx(Math.floor(x), Math.floor(y))) ? [Math.floor(x), Math.floor(y)] as [number, number] : freeSpot(g, sx, sy, 0, taken) ?? [Math.floor(x), Math.floor(y)];
     st(g).noPath.delete(u.id);
     // der erste sucht sofort (für die Rückmeldung), die anderen nacheinander – kein Stocken bei großen Gruppen
     if (ok === 0) { if (pathTo(g, u, p[0] + 0.5, p[1] + 0.5) === 'ok') ok++; }

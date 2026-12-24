@@ -180,17 +180,20 @@ await shot('7-reif');
 const eng = await page.evaluate(() => {
   const g = window.__game(), s = g.buildings.find((b) => b.type === 'schaffarm' && b.owner === 0); if (!s) return null;
   g.speed = 0;
-  let p = null, n = 0;
-  for (let y = s.y - 8; y <= s.y + 8; y++) for (let x = s.x - 8; x <= s.x + 8; x++) if (g.canPlace('getreidefarm', x, y).ok) { const v = g.feldPlan('getreidefarm', x, y).filter((k) => g.weideGenutzt(k)).length; if (v > n) { n = v; p = [x, y]; } }
+  // wie weideVerlust (src/felder.ts): erst ab 3 Prozentpunkten gibt es einen Hinweis (hat die Schaffarm mehr Gras, als sie braucht, zu Recht nicht)
+  const d = g.def(s), need = (d.harvest.per / d.prod.time) * 90;
+  const verlust = (ks) => { const neu = new Set(ks.filter((k) => g.weideGenutzt(k))); let alle = 0, weg = 0; for (const k of g.felderVon(s)) if (g.nutzbar(s, k)) { const v = 1 / g.weideTeiler(k); alle += v; if (neu.has(k)) weg += v; } return Math.min(1, alle / need) - Math.min(1, (alle - weg) / need); };
+  let p = null, n = 0.03;
+  for (let y = s.y - 8; y <= s.y + 8; y++) for (let x = s.x - 8; x <= s.x + 8; x++) if (g.canPlace('getreidefarm', x, y).ok) { const v = verlust(g.feldPlan('getreidefarm', x, y)); if (v > n) { n = v; p = [x, y]; } }
   if (p) { const r = window.__view.rig; r.tx = p[0] + 1.5; r.tz = p[1] + 1.5; r.dist = 20; window.__view.updateCamera(); window.__ui.setMode({ kind: 'build', type: 'getreidefarm', gx: 0, gy: 0, has: false }); }
   return p && [...p, n];
 });
 if (eng) {
   await tap(eng[0] + 1, eng[1] + 1);
   h = await hint(); console.log(h);
-  check(/Die Felder nehmen Weide weg: Schaf\S* nur noch \d+ % statt \d+ %/.test(h), `Hinweis: ${eng[2]} Felder auf der Weide der Schaffarm`);
+  check(/Die Felder nehmen Weide weg: Schaf\S* nur noch \d+ % statt \d+ %/.test(h), `Hinweis: Felder nehmen der Schaffarm ${Math.round(eng[2] * 100)} % Weide weg`);
   await shot('8-weide');
-} else check(false, 'Platz für eine Farm neben der Schaffarm');
+} else console.log('HINWEIS in dieser Zufallswelt nimmt keine Farm der Schaffarm Weide weg – Prüfung übersprungen');
 check(!errs.length, `keine Fehler im Browser ${errs.slice(0, 3).join(' / ')}`);
 await browser.close(); server.close();
 console.log(fails.length ? `${fails.length} Prüfungen fehlgeschlagen` : 'Alle Prüfungen in Ordnung');

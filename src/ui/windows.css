@@ -66,6 +66,15 @@
 .wmap .wfr span { white-space: nowrap; }
 .wmap .row2 { display: flex; gap: 6px; }
 .wmap .row2 .btn { flex: 1; font-size: 15px; }
+/* „Zurück“ und „Hinschauen“ bleiben immer ganz sichtbar, auch wenn die Inselinfo länger ist als der Bildschirm */
+.wmap .wcard .row2 { position: sticky; bottom: 0; }
+.wmap .wcard .row2::before { content: ''; position: absolute; z-index: -1; inset: -4px 0 0; background: rgb(24, 18, 13); }
+/* niedriger Bildschirm (kleines iPhone): alles etwas dichter, damit nichts gewischt werden muss */
+@media (max-height: 380px) {
+  .wmap .wside { gap: 5px; }
+  .wmap .wcard { gap: 4px; }
+  .wmap .wcard .ikdorf { margin-top: 0; padding-top: 3px; line-height: 1.2; }
+}
 .wmap .legend { font-size: 12px; color: var(--pergament-2); line-height: 1.7; }
 .wmap .legend span { display: inline-block; white-space: nowrap; margin-right: 8px; }
 .wmap .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin: 0 4px 0 0; vertical-align: -1px; }

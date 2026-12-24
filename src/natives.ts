@@ -261,15 +261,15 @@ export function wunsch(g: Game, v: NativeVillage, q: Quelle | null, ware: GoodId
   if (!v.wants.includes(ware)) return nein('Diese Ware wünschen sie nicht.');
   if (!q) return nein('Lege mit einem Schiff vor der Häuptlingshütte an oder baue ein Kontor auf dieser Insel.');
   if (b < 1) return nein(`Davon haben sie gerade genug – wieder in etwa ${minuten((1 - (v.bedarf[ware] ?? 0)) / BEDARF_JE_MIN)}.`);
-  if (da.t < 1) return nein(`Ihr Vorrat an ${GOOD[her].name} ist leer – wieder in etwa ${minuten((1 - v.vorrat) / da.jeMin)}.`);
+  if (da.t < 1) return nein(`Ihr Vorrat ist leer. ${GOOD[her].name} gibt es wieder in etwa ${minuten((1 - v.vorrat) / da.jeMin)}.`);
   const ort = q.art === 'schiff' ? `an Bord der ${q.ship.name}` : 'im Kontor';
   if (w.hast < 1) return nein(`${GOOD[ware].name}: nichts ${ort}.`);
   let n = Math.min(w.hast, b);
   while (n > 0 && bekommt(v, n) > da.t) n--;
-  if (!n) return nein(`Ihr Vorrat an ${GOOD[her].name} ist fast leer – bald wächst er nach.`);
+  if (!n) return nein(`Ihr Vorrat ist fast leer: ${GOOD[her].name} – bald wächst wieder etwas nach.`);
   const roh = n;
   while (n > 0 && !passt(g, q, ware, n, her, bekommt(v, n))) n--;
-  if (!n && roh) return nein(q.art === 'schiff' ? `Kein Platz im Laderaum für ${GOOD[her].name} – lade erst etwas aus.` : `Das Lager ist voll mit ${GOOD[her].name}.`);
+  if (!n && roh) return nein(q.art === 'schiff' ? `Kein Platz im Laderaum für ${GOOD[her].name} – lade erst etwas aus.` : `Das Lager ist voll: kein Platz für ${GOOD[her].name}.`);
   return { ...w, max: n };
 }
 
@@ -307,9 +307,11 @@ export function open(g: Game, chief: Building): NativeOffer | null {
 /** Sind die Ureinwohner nach einem Angriff des Spielers verfeindet? */
 export function verfeindet(g: Game): boolean { return st(g).villages.some((v) => v.hostile); }
 
-/** Folgen eines Angriffs in einfachen Worten (Rückfrage vor dem Angriff) */
-export function angriffsFolgen(g: Game): string {
-  return `<b>Kein Dorf der ${VOLK} handelt je wieder mit dir.</b> Etwa 20 Minuten liegt ein Fluch über deinen Inseln${g.opts.ereignisse === 'aus' ? '' : ': Feuer, Pest und Dürre kommen dann öfter'}. Zerstörst du das Dorf, versiegt das Gold dieser Insel. Das lässt sich nicht rückgängig machen.`;
+/** Folgen eines Angriffs in einfachen Worten (Rückfrage vor dem Angriff); island = Insel des angegriffenen Dorfs.
+ *  Das Gold steht nur da, wo es auch welches gibt. */
+export function angriffsFolgen(g: Game, island: number): string {
+  const gold = g.islands[island]?.gold ? ' Zerstörst du das Dorf, versiegt das Gold dieser Insel.' : '';
+  return `<b>Kein Dorf der ${VOLK} handelt je wieder mit dir.</b> Etwa 20 Minuten liegt ein Fluch über deinen Inseln${g.opts.ereignisse === 'aus' ? '' : ': Feuer, Pest und Dürre kommen dann öfter'}.${gold} Das lässt sich nicht rückgängig machen.`;
 }
 
 /** Ein Dorfgebäude wird getroffen (combat.ts, vor dem Schaden). false = kein Schaden (nur der Spieler kann Dörfer angreifen) */
@@ -332,6 +334,8 @@ export function dorfZerstoert(g: Game, b: Building) {
   const isl = g.islands[v.island];
   const gold = !!isl?.gold;
   if (isl) isl.gold = 0;
+  // laufende Goldminen stehen sofort still (wie beim erschöpften Erz) – sonst förderten sie bis zum nächsten Bau weiter
+  for (const o of g.buildings) if (o.island === v.island && BUILDINGS[o.type].deposit === 'gold') o.eff = 0;
   g.ev.message(`🪶 Das Dorf ${v.name} ist zerstört.${gold ? ` Das Gold auf ${inselName(g, v.island)} ist versiegt.` : ' Das Land ist verlassen.'}`, 'bad', { x: v.platz[0], y: v.platz[1] });
 }
 
@@ -373,7 +377,13 @@ function soldatenWarnung(g: Game, v: NativeVillage) {
   v.soldaten = g.time;
   if (!neu) return;
   v.gewarnt = g.time;
-  g.ev.message(`⚠️ Nicht angreifen! Deine Soldaten stehen im Dorf ${v.name}. Die ${VOLK} bitten dich, sie abzuziehen. Sie greifen nicht an – aber wer sie angreift, verliert ihren Handel für immer.`, 'bad', dorfOrt(g, v));
+  g.ev.message(`⚠️ Nicht angreifen! Sonst verlierst du den Handel der ${VOLK} für immer. Deine Soldaten stehen im Dorf ${v.name} – ziehe sie besser ab.`, 'bad', dorfOrt(g, v));
+}
+
+/** Stehen gerade Soldaten des Spielers in einem friedlichen Dorf dieser Insel? (so lange bleibt die Warnung stehen) */
+export function soldatenImDorf(g: Game, island: number): boolean {
+  const v = village(g, island);
+  return !!v && !v.hostile && g.time - (v.soldaten ?? -1e9) < 5;
 }
 
 /** Händler unter den Computergegnern mit einem Kontor auf der Dorfinsel tauschen, was sie übrig haben */

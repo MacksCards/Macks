@@ -188,12 +188,21 @@ for (const [w, h] of [[852, 393], [667, 375]]) {
   await page.waitForTimeout(900);
   await foto('soldaten');
   check(`${w}: Warnung, wenn Soldaten im Dorf stehen`, await page.evaluate(() => document.body.textContent.includes('Deine Soldaten stehen im Dorf')));
+  const warn = await page.evaluate(() => {
+    const t = [...document.querySelectorAll('.ltoast')].find((e) => e.textContent.includes('Nicht angreifen')), x = t?.querySelector('.tx');
+    if (!x) return 'fehlt';
+    const r = t.getBoundingClientRect(), voll = x.scrollHeight <= x.clientHeight + 1 && x.scrollWidth <= x.clientWidth + 1;
+    if (!voll) return `abgeschnitten (${x.clientHeight} von ${x.scrollHeight})`;
+    if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) return 'ragt heraus';
+    const o = document.elementFromPoint(r.left + r.width / 2, r.top + 6); return t.contains(o) ? '' : `verdeckt von ${o?.className}`;
+  });
+  check(`${w}: die Warnung ist auch neben dem Soldatenfenster ganz zu lesen`, warn === '', warn);
   p = await page.evaluate(() => window.__px(window.__dorf().huts[0], 1));
   await page.touchscreen.tap(p[0], p[1]);
   await page.waitForTimeout(400);
   await foto('rueckfrage');
   const frage = await page.locator('.box.ask').textContent();
-  check(`${w}: Rückfrage nennt die Folgen`, /handelt je wieder/.test(frage) && /Fluch/.test(frage) && /Gold/.test(frage));
+  check(`${w}: Rückfrage nennt die Folgen`, /handelt je wieder/.test(frage) && /Fluch/.test(frage) && /Gold/.test(frage) === (await page.evaluate(() => window.__game().islands[window.__dorf().c.island].gold > 0)));
   check(`${w}: Rückfrage passt ins Bild`, (await passt('.box.ask')) === '', await passt('.box.ask'));
   await tipp('#askNo');
   check(`${w}: „Abbrechen“ ändert nichts`, await page.evaluate(() => window.__soldaten.every((u) => u.target === undefined)));
@@ -203,8 +212,61 @@ for (const [w, h] of [[852, 393], [667, 375]]) {
   await page.evaluate(() => { const g = window.__game(); for (let i = 0; i < 160; i++) g.tick(0.25); window.__ui.updateHud(); window.__ui.select(null); window.__ui.natives.open(window.__dorf().c); });
   await page.waitForTimeout(500);
   await foto('verfeindet');
+  check(`${w}: die Warnung verschwindet, wenn sie nicht mehr gilt`, await page.evaluate(() => !document.querySelector('#logToasts')?.textContent.includes('Nicht angreifen')));
   check(`${w}: nach dem Angriff kein Handel mehr`, /nie wieder/.test(await page.locator('.box.natives').textContent()));
   await tipp('.box.natives .dx');
+  // 11) Dorf ganz zerstören: auch die Grenzlinie verschwindet; vorher kein Wild im Dorf
+  const grenze = () => page.evaluate(() => {
+    const a = window.__feld, q = window.__view.border.geometry.attributes.position; let n = 0;
+    for (let i = 0; q && i < q.count; i++) if (a.has(`${Math.floor(q.getX(i))},${Math.floor(q.getZ(i))}`)) n++;
+    return n;
+  });
+  await page.evaluate(() => {
+    const g = window.__game(), { c } = window.__dorf(), f = (window.__feld = new Set());
+    for (let k = 0; k < g.own.length; k++) if (g.own[k] === c.owner && g.islandOf[k] === c.island) f.add(`${k % g.size},${Math.floor(k / g.size)}`);
+    window.__platz = [c.x + 1, c.y + 1];
+    window.__view.onTerritory();
+    window.__schau({ x: c.x, y: c.y }, 26);
+  });
+  await page.waitForTimeout(700);
+  const g0 = await grenze();
+  const ohneHud = (an) => page.evaluate((x) => { document.querySelector('#hud').style.visibility = x ? 'hidden' : ''; document.querySelectorAll('#hud *').forEach((e) => { e.style.visibility = x ? 'hidden' : ''; }); }, an);
+  await ohneHud(true); await foto('grenze-vorher'); await ohneHud(false);
+  check(`${w}: kein Reh läuft durchs Dorf`, await page.evaluate(() => { const v = window.__view, l = v.life ?? v.layers.find((x) => x.herds); return l.herds.length > 0 && l.herds.every((h) => h.tracks.every((t) => t.every(([x, z]) => !window.__feld.has(`${Math.floor(x)},${Math.floor(z)}`)))); }));
+  const rest = await page.evaluate(() => {
+    const g = window.__game(), us = window.__soldaten;
+    for (let r = 0; r < 12; r++) {
+      const { c, huts } = (() => { const b = g.buildings; return { c: b.find((x) => x.type === 'haeuptling' && Math.abs(x.x + 1 - window.__platz[0]) < 1), huts: b.filter((x) => x.type === 'huette' && window.__feld.has(`${x.x},${x.y}`)) }; })();
+      const z = huts[0] ?? c;
+      if (!z) return 0;
+      for (const u of us) { u.hp = 60; u.target = z.id; u.ordered = true; u.path = []; u.goal = undefined; u.repath = 0; }
+      for (let i = 0; i < 4000 && g.byId.has(z.id); i++) g.tick(0.25);
+    }
+    return g.buildings.filter((x) => window.__feld.has(`${x.x},${x.y}`)).length;
+  });
+  await page.waitForTimeout(700);
+  await ohneHud(true); await foto('grenze-nachher'); await ohneHud(false);
+  const g1 = await grenze();
+  check(`${w}: Dorf zerstört: die Grenzlinie ist weg`, rest === 0 && g0 > 0 && g1 === 0, `${g0} → ${g1} Punkte, ${rest} Gebäude übrig`);
+  // 12) Weltkarte: Knöpfe ganz sichtbar, ohne zu wischen – in 12 Welten bei jeder Dorfinsel
+  await page.evaluate(() => { window.__ui.selectUnits([]); window.__ui.select(null); window.__ui.windows.openMap(); });
+  const karte = await page.evaluate(() => {
+    const ui = window.__ui, w = ui.windows, alt = ui.g, G = alt.constructor, out = { n: 0, knopf: 0, wisch: 0, max: 0, was: '' };
+    for (let s = 1; s <= 12; s++) {
+      ui.g = G.create(s, 3, { weltgroesse: [320, 384, 448][s % 3] });
+      for (const c of ui.g.buildings.filter((b) => b.type === 'haeuptling')) {
+        ui.g.seen.fill(1); w.mapIsland = c.island; w.mapCard();
+        const side = document.querySelector('.wmap .wside'), r = side.getBoundingClientRect(); side.scrollTop = 0;
+        out.n++;
+        if (!document.querySelector('#wmCard .ikdorf')) out.was = 'Zeile fehlt';
+        for (const id of ['wmBack', 'wmLook']) { const q = document.getElementById(id).getBoundingClientRect(); if (q.height < 40 || q.bottom > Math.min(r.bottom, innerHeight) + 1 || q.right > innerWidth) out.knopf++; }
+        const ueber = side.scrollHeight - side.clientHeight; if (ueber > 1) { out.wisch++; if (ueber > out.max) { out.max = ueber; out.was = `Welt ${s} ${ui.g.islands[c.island].name}`; } }
+      }
+    }
+    ui.g = alt; w.mapIsland = -1; w.mapCard();
+    return out;
+  });
+  check(`${w}: Weltkarte: „Zurück“ und „Hinschauen“ bei jeder Dorfinsel ganz sichtbar, ohne Wischen`, karte.n > 12 && !karte.knopf && !karte.wisch, JSON.stringify(karte));
   await ctx.close();
 }
 await browser.close();

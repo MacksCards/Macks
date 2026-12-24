@@ -8,10 +8,12 @@ import { cursed, ignite } from '../src/events';
 import { markErkundet, inselInfo } from '../src/erkunden';
 import { Game, HUMAN, type Building, type SaveData, type Ship } from '../src/game';
 import {
+  angriffsFolgen, soldatenImDorf,
   BEDARF_JE_MIN, KURS, VORRAT_JE_MIN, amDorf, bedarf, bekannt, bekanntesDorf, dorfAm, dorfLand, dorfZahl, open, quellen, tauschen, vorrat, village,
   villages, wunsch, type NativeVillage,
 } from '../src/natives';
 import { dockAt, route, routeCheck, setRoute, startRoute } from '../src/trade';
+import { important } from '../src/ueberblick';
 import { T, WORLD_SIZES, groesseRang } from '../src/world';
 
 let fails = 0;
@@ -152,6 +154,7 @@ function kontorBei(g: Game, island: number, owner = HUMAN): Building | null {
   for (let i = 0; i < 10; i++) for (const w of v.wants) { const t = tauschen(g, v, q, w, 99); gegeben += t.gegeben; bekommen += t.bekommen; }
   check('Vorrat ist begrenzt', vorrat(g, v).t <= 1 && bekommen <= vor, `${gegeben} t gegen ${bekommen} t`);
   const leer = wunsch(g, v, q, 'stoff');
+  check('Sätze zum Vorrat sind richtiges Deutsch', !/ an (Gewürze|Kakao|Tabakwaren)\b| mit (Gewürze)\b/.test(leer.grund ?? ''), leer.grund);
   check('dann ehrlicher Grund', leer.max === 0 && /leer|genug/.test(leer.grund ?? ''), leer.grund);
   const t0 = g.time;
   g.time += 300;
@@ -246,8 +249,10 @@ function kontorBei(g: Game, island: number, owner = HUMAN): Building | null {
   g.time = 4000;
   const units = [0, 1, 2, 3, 4, 5].map((i) => spawnUnit(g, 'infanterie', HUMAN, v.platz[0] + (i % 3) - 1, v.platz[1] + Math.floor(i / 3)));
   run(g, 100);
-  const w = msg.filter((t) => /^⚠️ Nicht angreifen! Deine Soldaten stehen im Dorf/.test(t));
+  const w = msg.filter((t) => /^⚠️ Nicht angreifen! .*Deine Soldaten stehen im Dorf/.test(t));
   check('Soldaten im Dorf: genau eine deutliche Warnung', w.length === 1, w[0]);
+  check('die Warnung ist kurz, nennt zuerst die Folge und bleibt stehen', w[0].length <= 150 && w[0].indexOf('für immer') < 80 && important(w[0], 'bad'), `${w[0].length} Zeichen`);
+  check('Warnung gilt, solange die Soldaten dort stehen', soldatenImDorf(g, v.island));
   check('Frieden: niemand schießt von selbst', units.every((u) => g.units.includes(u) && u.hp === units[0].hp) && [c, ...v.huts.map((id) => g.byId.get(id)!)].every((b) => b.hp === undefined) && !v.hostile && !atWar(g, HUMAN, v.owner));
   check('Dorfhütten geraten nicht in Brand', !ignite(g, c));
   // Bäume im Dorf bleiben stehen
@@ -261,6 +266,15 @@ function kontorBei(g: Game, island: number, owner = HUMAN): Building | null {
   check('Angriff: kein Dorf handelt mehr, Fluch', v.hostile && andere.every((x) => x.hostile) && !fluchVorher && cursed(g, HUMAN) && msg.some((t) => /handeln nie wieder/.test(t)));
   check('Gold bleibt, solange das Dorf steht', g.islands[v.island].gold === gold && gold > 0);
   const f0 = g.time;
+  check('Rückfrage: das Gold steht nur da, wo es welches gibt', /versiegt das Gold/.test(angriffsFolgen(g, v.island)) && g.islands.every((i) => /Gold/.test(angriffsFolgen(g, i.id)) === i.gold > 0));
+  // eigenes Kontor mit laufender Goldmine (mit Weg) auf derselben Insel: sie muss mit dem Dorf stillstehen
+  const kontor = (() => { const i = g.islands[v.island]; for (let y = i.y0; y <= i.y1; y++) for (let x = i.x0; x <= i.x1; x++) if (g.canPlace('kontor', x, y, HUMAN, true).ok) return g.placeNeutral('kontor', x, y, HUMAN); return null; })()!;
+  const mine = (() => { const i = g.islands[v.island]; for (let y = i.y0; y <= i.y1; y++) for (let x = i.x0; x <= i.x1; x++) if (g.siteEfficiency('goldmine', x, y) > 0 && g.occ[g.idx(x, y)] === 0) { const m = g.placeNeutral('goldmine', x, y, HUMAN); if (m) return m; } return null; })()!;
+  g.linked.add(mine.id); g.inReach.add(mine.id);
+  g.lagerOf(HUMAN, v.island)!.gold = 0;
+  for (let i = 0; i < 1200 && !mine.stock; i++) { g.linked.add(mine.id); g.inReach.add(mine.id); g.tick(0.25); }
+  check('Goldmine auf der Dorfinsel fördert, solange das Dorf steht', !!kontor && mine.status === 'ok' && mine.stock > 0 && mine.eff > 0, `${mine.status}, ${mine.stock} t`);
+  mine.stock = 0;
   const s = schiffHin(g, andere[0] ?? v); laden(s, [['stoff', 10]]);
   const z = andere[0] ?? v;
   check('kein Handel mehr, auch bei anderen Dörfern', !open(g, g.byId.get(z.chief)!)!.ok && wunsch(g, z, quellen(g, z)[0], 'stoff').max === 0 && !tauschen(g, z, quellen(g, z)[0], 'stoff', 5).ok);
@@ -271,6 +285,11 @@ function kontorBei(g: Game, island: number, owner = HUMAN): Building | null {
     for (let i = 0; i < 1600 && g.byId.has(id); i++) g.tick(0.25);
   }
   check('Dorf zerstört: Gold der Insel versiegt, einmal gemeldet', !!v.weg && g.islands[v.island].gold === 0 && msg.filter((t) => /versiegt/.test(t)).length === 1, msg.find((t) => /versiegt/.test(t)));
+  g.linked.add(mine.id); g.inReach.add(mine.id); mine.stock = 0;
+  const gefoerdert = mine.progress;
+  let mehr = 0;
+  for (let i = 0; i < 2400; i++) { g.linked.add(mine.id); g.inReach.add(mine.id); g.tick(0.25); mehr = Math.max(mehr, mine.stock); }
+  check('die laufende Goldmine steht sofort still', mine.eff === 0 && mine.status === 'erschoepft' && mehr === 0 && mine.progress === gefoerdert, `${mine.status}, ${mehr} t in 10 Minuten`);
   check('das Land ist danach frei', village(g, v.island) === null && ![...g.own].some((o, k) => o === v.owner && g.islandOf[k] === v.island));
   check('kein „besiegt“, kein Triumphbogen', !g.players[v.owner].defeated && !g.unlocked.has('triumphbogen'));
   g.time = f0 + 1100;

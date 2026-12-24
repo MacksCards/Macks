@@ -38,9 +38,11 @@ function bergHtml(i: InselInfo): string {
 }
 
 /** (S4) Dorf der Ureinwohner auf der Insel (nur, wenn man es kennt) */
-function dorfHtml(g: Game, id: number): string {
+function dorfHtml(g: Game, id: number, kurz: boolean): string {
   const v = bekanntesDorf(g, id);
   if (!v) return '';
+  // auf der Weltkarte ist die Spalte schmal: ein kurzer Satz, damit die Knöpfe darunter sichtbar bleiben
+  if (kurz) return `<div class="ikdorf">🪶 <b>Ureinwohner</b> ${v.hostile ? 'handeln nicht mehr mit dir.' : `wünschen ${warenText(v.wants)}, geben ${warenText(v.gives)}.`}</div>`;
   const was = v.hostile ? `Die ${VOLK} handeln nicht mehr mit dir.` : `Sie wünschen ${warenText(v.wants)}, geben ${warenText(v.gives)}.`;
   return `<div class="ikdorf">🪶 <b>Hier leben Ureinwohner</b> (Dorf ${v.name}). ${was}</div>`;
 }
@@ -58,7 +60,7 @@ export function inselHtml(g: Game, id: number, mode: 'karte' | 'info' | 'welt' =
     : `<h3>🏝️ ${i.name}</h3><p class="sub">${kopf}</p>`;
   return `${head}
     ${pflanzenHtml(i)}
-    <div class="ikberg"><span class="ikl">⛰️ Im Berg:</span>${bergHtml(i)}</div>${dorfHtml(g, id)}
+    <div class="ikberg"><span class="ikl">⛰️ Im Berg:</span>${bergHtml(i)}</div>${dorfHtml(g, id, mode === 'welt')}
     ${mode === 'info' ? `<p class="sub">Land: ${i.land.toLocaleString('de-DE')} Felder. Holz, Getreide, Schafe und Schweine gehen überall.</p>` : ''}`;
 }
 

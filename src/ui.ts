@@ -39,7 +39,7 @@ import { NativesWindow } from './ui/natives';
 // (L5) Inselkarte beim Anfahren und Antippen einer Insel
 import { Inselkarte } from './ui/inselkarte';
 import { inselAmPunkt } from './erkunden';
-import { amDorf, angriffsFolgen, dorfLand, dorfVon, verfeindet } from './natives'; // (S4)
+import { amDorf, angriffsFolgen, dorfLand, dorfRadius, dorfVon, verfeindet } from './natives'; // (S4)
 import { dockAt } from './trade';
 
 export { costText };
@@ -139,7 +139,8 @@ export class UI {
     const v = this.view;
     this.g.ev = {
       added: (b) => { v.addBuilding(b); if (b.type === 'kontor' || b.type === 'markt') v.onTerritory(); },
-      removed: (b) => { v.removeBuilding(b); if (b.type === 'markt' || b.type === 'kontor') v.onTerritory(); if (this.selected === b) this.select(null); if (b.owner === HUMAN) sound.play('abriss'); },
+      // (S4) auch Hütten der Ureinwohner haben Land: Grenze mit ihnen verschwinden lassen
+      removed: (b) => { v.removeBuilding(b); if (b.type === 'markt' || b.type === 'kontor' || dorfRadius(b.type)) v.onTerritory(); if (this.selected === b) this.select(null); if (b.owner === HUMAN) sound.play('abriss'); },
       // Kontor/Marktplatz wechselt den Besitzer (Eroberung): Gebietsgrenze neu zeichnen
       changed: (b) => { v.changedBuilding(b); if (b.type === 'kontor' || b.type === 'markt') v.onTerritory(); },
       roads: () => v.onRoadsChanged(),
@@ -275,7 +276,7 @@ export class UI {
     // Soldaten ausgewählt: angreifen, Bäume fällen oder hinlaufen
     if (sel.length && t) {
       if (b && b.owner !== HUMAN) {
-        this.attack(b.owner, () => { orderAttack(g, sel, b.id); sound.play('marsch'); this.toast(`⚔️ Angriff auf ${BUILDINGS[b.type].name}`, 'info'); });
+        this.attack(b.owner, () => { orderAttack(g, sel, b.id); sound.play('marsch'); this.toast(`⚔️ Angriff auf ${BUILDINGS[b.type].name}`, 'info'); }, b.island);
         return;
       }
       const gt = this.view.pick(x, y, false) ?? t;
@@ -349,7 +350,7 @@ export class UI {
       const n = this.units.fleetAttack(armed, id);
       sound.play('glocke');
       this.toast(n > 1 ? `💣 ${n} Schiffe greifen ${name} an` : `💣 ${armed[0].name} greift ${name} an`, 'info');
-    });
+    }, this.g.byId.get(id)?.island);
   }
 
   /** gewähltes Schiff steuern: Meer, Land (zur Küste) oder ein eigenes Gebäude (dort anlegen) */
@@ -444,8 +445,8 @@ export class UI {
     return best;
   }
 
-  /** Angriff – herrscht noch Frieden, vorher fragen */
-  attack(owner: number, go: () => void) {
+  /** Angriff – herrscht noch Frieden, vorher fragen (island = Insel des Ziels, für die Folgen bei Ureinwohnern) */
+  attack(owner: number, go: () => void, island = -1) {
     const g = this.g, p = g.players[owner];
     if (!p || owner === HUMAN) return;
     // der freie Händler ist neutral und lässt sich nicht angreifen (src/trade.ts)
@@ -454,7 +455,7 @@ export class UI {
     // Ureinwohner: nur auf ausdrücklichen Befehl nach deutlicher Rückfrage, kein Krieg
     if (p.natives) {
       if (verfeindet(g)) { go(); return; } // (S4) die Folgen sind schon da
-      this.ask('🪶 Wirklich die Ureinwohner angreifen?', angriffsFolgen(g), '⚔️ Trotzdem angreifen', go);
+      this.ask('🪶 Wirklich die Ureinwohner angreifen?', angriffsFolgen(g, island), '⚔️ Trotzdem angreifen', go);
       return;
     }
     if (p.pirate) {

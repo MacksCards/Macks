@@ -186,10 +186,10 @@ export function lineFree(size: number, isWater: (k: number) => boolean, x0: numb
 }
 
 /** Wegsuche für Soldaten an Land. cost(k) = Aufwand je Feld (Infinity = unpassierbar).
- *  Gibt Feldmitten zurück; das Ziel selbst darf ein „teures“ Feld sein (z. B. ein feindliches Gebäude). */
+ *  umgehen = Felder mit Zuschlag, wenn der Weg über ihre Ecke führt. Gibt Feldmitten zurück; das Ziel selbst darf ein „teures“ Feld sein (z. B. ein feindliches Gebäude). */
 export function findLandPath(
   size: number, cost: (k: number) => number,
-  sx: number, sy: number, tx: number, ty: number, maxNodes = 8000,
+  sx: number, sy: number, tx: number, ty: number, maxNodes = 8000, umgehen: ReadonlyMap<number, number> | null = null,
 ): [number, number][] | null {
   const start = sy * size + sx, goal = ty * size + tx;
   if (start === goal) return [];
@@ -251,6 +251,8 @@ export function findLandPath(
         // nicht diagonal an Hindernissen vorbei quetschen
         if (!isFinite(cost(y * size + nx)) || !isFinite(cost(ny * size + x))) continue;
         c *= 1.414;
+        // (S4) auch nicht über die Ecke von Feldern, die man umgehen soll (Hausrat im Dorf der Ureinwohner)
+        if (umgehen) c += Math.max(umgehen.get(y * size + nx) ?? 0, umgehen.get(ny * size + x) ?? 0);
       }
       const ng = gk + c;
       if (ng < (gs.get(nk) ?? Infinity)) { gs.set(nk, ng); from.set(nk, k); push(nk, ng + h(nk)); }

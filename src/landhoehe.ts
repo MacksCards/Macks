@@ -177,6 +177,14 @@ export function trockeneFlaeche(w: Welt, x: number, y: number, s: number): boole
  *  ersten Denkschritt der Computergegner (Kontorplatz suchen) und macht ihn um etwa 9 ms langsamer */
 export function landVorbereiten(w: Welt): void { fuer(w); }
 
+/** Bodenhöhe an einer beliebigen Stelle wie Terrain.heightAt (S4: Lageplan der Dörfer ohne Bild) */
+export function bodenAn(w: Welt, x: number, z: number): number {
+  const l = fuer(w), W = w.size * RES + 1;
+  const fx = Math.min(W - 1.001, Math.max(0, x * RES)), fz = Math.min(W - 1.001, Math.max(0, z * RES));
+  const ix = Math.floor(fx), iz = Math.floor(fz), tx = fx - ix, tz = fz - iz;
+  return (l.gridH(ix, iz) * (1 - tx) + l.gridH(ix + 1, iz) * tx) * (1 - tz) + (l.gridH(ix, iz + 1) * (1 - tx) + l.gridH(ix + 1, iz + 1) * tx) * tz;
+}
+
 /** Bodenhöhe am Gitterpunkt wie im Bild (nur für scripts/kueste-test.ts) */
 export function bodenHoehe(w: Welt, i: number, j: number): number {
   return fuer(w).gridH(i, j);

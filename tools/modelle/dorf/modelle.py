@@ -444,8 +444,9 @@ def haeuptling():
     # Sockel aus gesetzten Steinen, darauf Bohlen
     x0, x1, y0, y1 = -0.78, 0.78, -0.86, 1.00
     rand = [(x, y) for x in np.linspace(x0, x1, 15) for y in (y1,)] + [(x, y) for y in np.linspace(y0, y1, 17)[1:-1] for x in (x0, x1)] + [(x, y0) for x in np.linspace(x0, x1, 15) if abs(x) > 0.27]
-    steine(b, rand, 0.075, 0.0, 0.95)
-    steine(b, [(x + b.r.normal(0, 0.012), y + b.r.normal(0, 0.012)) for x, y in rand[::2]], 0.055, 0.055, 1.0, 6)
+    # nur die vordere Hälfte steht auf Steinen: hinten fällt das Ufer manchmal ab, dort hingen sie sonst in der Luft
+    steine(b, [p for p in rand if p[1] < 0.2], 0.075, 0.0, 0.95)
+    steine(b, [(x + b.r.normal(0, 0.012), y + b.r.normal(0, 0.012)) for x, y in rand[::2] if y < 0.2], 0.055, 0.055, 1.0, 6)
     # Pfähle bis tief in den Grund: Steht die Halle am Ufer, trägt hinten ein Pfahlwerk (im Flachen nicht zu sehen)
     for y in np.linspace(y0 + 0.06, y1 - 0.02, 6):
         for x in (x0 + 0.03, x1 - 0.03):

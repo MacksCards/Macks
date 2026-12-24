@@ -6,6 +6,7 @@
 // Die Meldungen selbst gehören zum Spiel (src/ueberblick.ts) – die letzten 30 stehen im Spielstand.
 import './log.css';
 import type { UI } from '../ui';
+import { soldatenImDorf } from '../natives'; // (S4)
 import { addLog, important, logOf, type LogEntry } from '../ueberblick';
 import { crisisOn } from '../events';
 import { HUMAN } from '../game';
@@ -92,9 +93,11 @@ export class LogBook implements Part {
     for (const c of Array.from(box.children) as (HTMLElement & { _e?: LogEntry })[]) {
       const e = c._e;
       if (!e?.at || !c.classList.contains('imp')) continue;
+      const x = Math.floor(e.at.x), y = Math.floor(e.at.y);
+      // (S4) Warnung vor dem Angriff: weg, sobald die Soldaten fort sind oder es zu spät ist
+      if (/^⚠️ Nicht angreifen/u.test(e.text)) { if (g.inMap(x, y) && !soldatenImDorf(g, g.islandOf[g.idx(x, y)])) c.remove(); continue; }
       const art = /^🔥 Feuer auf/u.test(e.text) ? 'feuer' : /^💀 Pest auf/u.test(e.text) ? 'pest' : null;
       if (!art) continue;
-      const x = Math.floor(e.at.x), y = Math.floor(e.at.y);
       if (!g.inMap(x, y)) continue;
       if (!crisisOn(g, HUMAN, g.islandOf[g.idx(x, y)], art)) c.remove();
     }

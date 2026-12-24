@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { BUILDINGS } from '../data';
 import { Building, Game } from '../game';
+import { dorfLand } from '../natives'; // (S4)
 import { T } from '../world';
 import { Builder, M } from './kit';
 import { buildingMaterial } from './materials';
@@ -375,7 +376,6 @@ export class LifeLayer {
     }
   }
 
-  /** frei begehbar für Tiere (kein Wasser, Berg, Gebäude, Weg) */
   /** Arbeitsweg je Betrieb: Start an der Hauswand und ob der gerade Weg durch ein anderes Gebäude führt */
   private trails = new Map<number, { key: string; sx: number; sz: number; blocked: boolean }>();
 
@@ -406,12 +406,13 @@ export class LifeLayer {
     return tr;
   }
 
+  /** frei begehbar für Tiere (kein Wasser, Berg, Gebäude, Weg, kein Dorf der Ureinwohner) */
   private free(x: number, z: number): boolean {
     const g = this.g, N = g.size;
     const kx = Math.floor(x), kz = Math.floor(z);
     if (kx < 0 || kz < 0 || kx >= N || kz >= N) return false;
     const k = kz * N + kx, t = g.tiles[k];
-    return t !== T.Wasser && t !== T.Berg && !g.occ[k] && !g.roads[k];
+    return t !== T.Wasser && t !== T.Berg && !g.occ[k] && !g.roads[k] && !dorfLand(g, k); // (S4) kein Wild im Dorf
   }
 
   /** ein Tier aus Teilen zeichnen */
