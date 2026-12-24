@@ -310,6 +310,7 @@ class Bau:
         """knochen: Liste (name, eltern, kopf, ende); bewegungen(rig) → Liste. mehr: weitere Angaben für die Meta-Datei (teile = in welcher Bewegung ein Teil zu sehen ist). Schreibt nah, fern und Meta-Datei."""
         ziel = ziel or ausgabe.ZIEL
         os.makedirs(ziel, exist_ok=True)
+        from PIL import Image
         ausgabe.RELIEF_SAUBER = True
         arm = skelett.bauen(knochen)
         gruppen = [g for g in dict.fromkeys(t['gruppe'] for t in self.teile) if g]
@@ -361,7 +362,13 @@ class Bau:
             fern[g] = binden([(o, t['knochen']) for o, t in l], g or self.id)
         netz.packen(list(fern.values()), bild=256, rand=2)
         paare = [(fern[g], [o for o, _ in nah[g]], 0.012) for g in fern]
-        backen.backen(paare, LAGER, f'{self.kz}-fern', groesse=256, ueber=2, protokoll=False, ao_in_farbe=0.0, hell=1.0, satt=1.0, strahlen_ao=16, ao_weite=0.10)
+        # Zusatzteile (Ladungen) liegen alle am selben Platz: Auf jedes darf nur das Fahrzeug Schatten werfen, nicht die anderen Ladungen
+        haupt_fein = [o for o, _ in nah[None]]
+        q = backen.backen(paare, LAGER, f'{self.kz}-fern', groesse=256, ueber=2, protokoll=False, ao_in_farbe=0.0, hell=1.0, satt=1.0, strahlen_ao=16, ao_weite=0.10, schatten_von=[haupt_fein if g else [] for g in fern])
+        S = np.asarray(Image.open(q['orm'])).copy()  # Schatten aufhellen wie bei der Nah-Fassung (siehe backen) – sonst springt die Helligkeit beim Umschalten
+        S[..., 0] = np.clip(90 + S[..., 0] * (165 / 255), 0, 255)
+        Image.fromarray(S).save(q['orm'])
+        melde('Schatten im Bild der Fern-Fassung: Mittel', round(float(S[..., 0].mean() / 255), 2))
         for g, o in fern.items():                # Namen freihalten: in jeder Datei heißen die Teile gleich
             o.name = o.data.name = f'{g or self.id}_fern'
         haupt = binden(nah[None], self.id)

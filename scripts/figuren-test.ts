@@ -18,6 +18,7 @@ import type { Bewegung, FigurDatei, FigurMeta } from '../src/render/figuren';
 import { ArbeiterLeben, WeideLeben, fussweg, streckeFrei } from '../src/render/figurenleben';
 import { FischerLeben, JaegerLeben, WildLeben } from '../src/render/jagdundfang';
 import type { Wild } from '../src/render/jagdundfang';
+import { wasserstand, wellenhoehe } from '../src/render/water';
 
 let fehler = 0;
 const pruefe = (was: string, ok: boolean, dazu = '') => { console.log(`${ok ? 'ok    ' : 'FEHLER'} ${was}${dazu ? ` – ${dazu}` : ''}`); if (!ok) fehler++; };
@@ -322,9 +323,25 @@ async function main() {
   {
     const fh = setze('fischer', 3), fi = new FischerLeben(g, e2), tun = new Set<string>(), alt = new Map<number, [number, number, number]>();
     let netze = 0, land = 0, ruck = 0, da = 0, a4 = 0, schnell = 0; fi.netz = () => netze++;
+    // Wasserfläche genau wie gezeichnet (Netz aus createWater, Höhe nur an den Ecken): Darauf muss das Boot liegen
+    const N = g.size, netz = new THREE.PlaneGeometry(N * 5, N * 5, 160, 160).rotateX(-Math.PI / 2), P = netz.attributes.position, I = netz.index!, masche = (N * 5) / 160;
+    const tri = new THREE.Triangle(), ort = new THREE.Vector3(), quer = new THREE.Vector3(), ecke = (k: number, aus: THREE.Vector3, zt: number) => { const v = I.getX(k), x = P.getX(v) + N / 2, z = P.getZ(v) + N / 2; aus.set(x, wellenhoehe(x, z, zt), z); };
+    const flaeche = (x: number, z: number, zt: number) => {
+      const k0 = (Math.floor((z - N / 2 + N * 2.5) / masche) * 160 + Math.floor((x - N / 2 + N * 2.5) / masche)) * 6;
+      for (const o of [0, 3]) {
+        ecke(k0 + o, tri.a, zt); ecke(k0 + o + 1, tri.b, zt); ecke(k0 + o + 2, tri.c, zt);
+        const nn = tri.getNormal(quer), y = tri.a.y - (nn.x * (x - tri.a.x) + nn.z * (z - tri.a.z)) / nn.y;
+        if (tri.containsPoint(ort.set(x, y, z))) return y;
+      }
+      return NaN;
+    };
+    let weg = 0; for (let i = 0; i < 4000; i++) { const x = ((i * 0.6180339) % 1) * N, z = ((i * 0.7548777) % 1) * N, y = flaeche(x, z, i * 0.13); if (!Number.isNaN(y)) weg = Math.max(weg, Math.abs(y - wasserstand(N, x, z, i * 0.13))); }
+    pruefe('Wasserstand = gezeichnete Wasserfläche', weg < 1e-4, `höchstens ${weg.toExponential(1)} Felder daneben`);
+    let uhr = 0, randMin = 9, linie = 0; const v3 = new THREE.Vector3();
+    fi.wellen = (x, z) => wellenhoehe(x, z, uhr); fi.wasserstand = (x, z) => wasserstand(N, x, z, uhr);
     for (let i = 0; i < 30 * 200; i++) {
       a4 += dt; while (a4 >= 0.25) { for (const h of fh) { g.linked.add(h.id); g.inReach.add(h.id); h.stock = 0; } g.tick(0.25); a4 -= 0.25; } g.alpha = a4 / 0.25;
-      e2.beginn(dt, dt); fi.beginn();
+      uhr += dt; e2.beginn(dt, dt); fi.beginn();
       for (const h of fh) {
         fi.zeige(h); const w = fi.wo(h.id); if (!w) continue;
         da++; tun.add(w.tun);
@@ -333,9 +350,15 @@ async function main() {
         const v = alt.get(h.id); if (v) { const s = Math.hypot(w.x - v[0], w.z - v[1]); if (s > 0.03) ruck++; schnell = Math.max(schnell, s / dt); if (Math.abs(w.dir - v[2]) > 0.05) ruck++; }
         alt.set(h.id, [w.x, w.z, w.dir]);
       }
+      if (i % 5 === 0) for (const bo of fi.gezeigt) {
+        // Bootsrand (0,25 über dem Kiel) ringsum und die Wasserlinie in der Mitte
+        for (const [l, h] of [[0.42, 0], [-0.42, 0], [0.27, -1.2], [-0.27, -1.2], [0.27, 0.6], [-0.27, 0.6], [0, 1.2]]) { bo.stelle([l, 0.25, h], v3); randMin = Math.min(randMin, v3.y - flaeche(v3.x, v3.z, uhr)); }
+        bo.stelle([0, bo.art.meta.wasserlinie!, 0], v3); linie = Math.max(linie, Math.abs(v3.y - flaeche(v3.x, v3.z, uhr)));
+      }
       fi.ende(); e2.ende(kam);
     }
     pruefe('Fischer rudern hinaus, fischen und kommen heim', fh.length >= 1 && da > 3000 && ['raus', 'fischen', 'heim', 'warten'].every((x) => tun.has(x)) && netze >= 4, `${fh.length} Hütten, ${[...tun].join(', ')}, ${netze} Netze`);
+    pruefe('Im Fischerboot steht nie Wasser, und es schwebt nie', randMin > 0.01 && linie < 0.002, `Bootsrand mindestens ${(randMin * 100).toFixed(1)} Hundertstel über dem Wasser, Wasserlinie höchstens ${(linie * 100).toFixed(2)} Hundertstel daneben`);
     pruefe('Fischerboot bleibt auf dem Wasser', land === 0, `${land} von ${da}`);
     pruefe('Fischerboot fährt ruhig', ruck === 0, `${ruck}, höchstens ${schnell.toFixed(2)} Felder/s`);
   }

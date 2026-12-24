@@ -99,8 +99,8 @@ class Fahrt {
       d = Math.atan2(vx - this.x, vz - this.z) - this.dreh; d -= Math.round(d / (Math.PI * 2)) * Math.PI * 2;
       if (d < -2.6) d += Math.PI * 2; // umkehren immer links herum: ein Bogen auf die andere Wegseite
       if (this.frisch) { this.dreh += d; d = 0; this.frisch = false; this.v = this.soll; }
-      // rechts herum nur so schnell, wie er vorankommt (er fährt rechts der Mitte, sonst rollte er dabei rückwärts)
-      const m = Math.max(-Math.min(6.5, 0.3 + (this.v / RECHTS) * 0.85), Math.min(6.5, d * 11)) * dt;
+      // rechts herum nur so schnell, wie er in Blickrichtung wirklich vorankommt (er fährt rechts der Mitte, sonst rollte er dabei rückwärts oder seitlich)
+      const m = Math.max(-Math.min(6.5, 0.1 + ((Math.min(this.v, rest / dt) * Math.max(0.35, Math.cos(d))) / RECHTS) * 0.85), Math.min(6.5, d * 11)) * dt;
       this.dreh += Math.abs(m) > Math.abs(d) ? d : m;
     }
     const steht = this.halt > 0.3, abstand = steht ? 0 : 0.28;
@@ -131,7 +131,7 @@ export class CartLayer {
   private meshes = new Map<number, THREE.Mesh>();
   private geoEmpty = cartGeometry(false);
   private geoFull = cartGeometry(true);
-  private mat = buildingMaterial();
+  private mat = buildingMaterial({ shadowSide: THREE.FrontSide }); // (L4) Schatten setzt direkt am Fuß an
   private last = new Map<number, [number, number]>();
 
   constructor(private g: Game, private height: (x: number, z: number) => number, readonly figuren?: FigurenEbene) {}

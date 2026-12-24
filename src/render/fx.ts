@@ -238,7 +238,7 @@ export class Fx {
     this.glow.spawn(K.Blitz, x + dx * 0.18 * vor, y, z + dz * 0.18 * vor, dx * 0.8 * vor, 0.05, dz * 0.8 * vor, 0.09);
     for (let i = 0; i < 5 + big * 7; i++) {
       const s = 0.4 + Math.random() * 1.4 * (0.6 + big * 0.4);
-      this.soft.spawn(K.Rauch, x + dx * 0.12, y, z + dz * 0.12, dx * s + (Math.random() - 0.5) * 0.5, 0.1 + Math.random() * 0.3, dz * s + (Math.random() - 0.5) * 0.5, 2 + Math.random() * 2 * (big + 0.5));
+      this.soft.spawn(K.Rauch, x + dx * 0.12 * vor, y, z + dz * 0.12 * vor, dx * s + (Math.random() - 0.5) * 0.5, 0.1 + Math.random() * 0.3, dz * s + (Math.random() - 0.5) * 0.5, 2 + Math.random() * 2 * (big + 0.5));
     }
   }
 

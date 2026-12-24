@@ -101,6 +101,7 @@ import { kiGrenzen } from './schwierigkeit';
 import { T, rng } from './world';
 import { trockeneFlaeche } from './landhoehe';
 import { sick } from './events';
+import { FELD_PREIS, WEIDE_NACH, feldBedarf, hatFelder } from './felder';
 
 /** Sekunden Spielzeit zwischen zwei Entscheidungen eines Gegners (Grundwert, der Charakter ändert ihn) */
 export const THINK = 3;
@@ -143,6 +144,8 @@ const WERFT_SETTLERS = 120;
 const MIL_SETTLERS = 200;
 /** Für Nötiges (Holz, Nahrung, Wohnhäuser …) darf die Kasse bis auf so viel sinken */
 const NOTGROSCHEN = 300;
+/** (L4) So weit (mal Einwohnergrenze) darf es eine Stadt höchstens tragen, wenn viele Pionierhäuser zugleich aufsteigen */
+const GRENZE_SPIEL = 1.6;
 /** (KI2b) Umkreis der Weide einer Schaffarm (zum Quadrat), auf dem die KI möglichst keine Werkstätten baut */
 const SHEEP_R2 = ((BUILDINGS.schaffarm.work ?? 4) + 1) ** 2;
 /** (KI2b) höchstens so viele Häuser im Quadrat ±7 Felder um ein neues Wohnhaus (Pest bricht erst ab 16 im Umkreis aus) */
@@ -1112,6 +1115,7 @@ function build(g: Game, p: Player) {
   }
   // 2. Betriebe ohne Anschluss ans Wegenetz nachträglich anschließen (einer je Runde)
   if (p.money > 0 && relink(g, p, c)) return;
+  if (felderPflege(g, p, c)) return;
   // 3. Im Minus: Überschüsse verkaufen, damit wieder gebaut werden darf
   if (schuldenAbbau(g, p, c)) return;
   if (rescue(g, p, c)) return;
@@ -1723,6 +1727,7 @@ export function werkstattUnnoetig(g: Game, p: Player, island: number, type: Buil
   if (!d.prod) return false;
   if (d.harvest) {
     if (d.harvest.res !== 'feld') return false;
+    // (L4) nur noch Farmen ganz ohne Felder: Seit jedes Feld einer Farm allein gehört, teilen sie sich keine Ernte mehr
     let n = 0;
     for (const o of g.buildings) if (o.owner === p.id && o.island === island && o.type === type && o.status === 'erschoepft') n++;
     return n >= 2;
@@ -1733,6 +1738,19 @@ export function werkstattUnnoetig(g: Game, p: Player, island: number, type: Buil
 /** Bauplatz-Kandidat: Ecke, Bewertung, Ergiebigkeit */
 interface Cand { x: number; y: number; s: number; eff: number }
 
+/** (L4) Fehlende Felder nachlegen (zum selben Preis wie der Spieler): Ein Weg hat welche überbaut, beim Bau reichte das Geld
+ *  nicht, oder inzwischen ist Platz frei. Je Betrieb höchstens einmal in der Minute; true = es wurde gebaut. */
+function felderPflege(g: Game, p: Player, c: City): boolean {
+  if (p.money < NOTGROSCHEN) return false;
+  const retry = memo(g).retry;
+  for (const o of c.prod) {
+    if (!hatFelder(o.type) || (o.felder?.length ?? 0) >= feldBedarf(o.type) || g.time < (retry.get(-o.id) ?? 0)) continue;
+    retry.set(-o.id, g.time + 60);
+    return g.felderErgaenzen(o).n > 0;
+  }
+  return false;
+}
+
 /** Darf und kann die KI das bauen (Freischaltung, Wartezeit, Geld und Material notfalls vom Händler)?
  *  Zum Wachsen (c.mode) nur mit positiver Bilanz und Reserve in der Kasse. */
 function ready(g: Game, p: Player, c: City, type: BuildingId): [GoodId, number][] | null {
@@ -1741,7 +1759,9 @@ function ready(g: Game, p: Player, c: City, type: BuildingId): [GoodId, number][
   if (wait !== undefined && g.time < wait) return null;
   if (!allowed(g, p, type)) return null;
   const grow = c.mode === 'wachsen';
-  if (grow && (c.plus < 0 || p.money - (d.cost.taler ?? 0) < reserve(p) * 0.5)) return null;
+  // (L4) mit den Feldern der Farm oder Plantage: Das Geld muss für alle reichen
+  const cost = hatFelder(type) ? { ...d.cost, taler: (d.cost.taler ?? 0) + feldBedarf(type) * FELD_PREIS } : d.cost;
+  if (grow && (c.plus < 0 || p.money - (cost.taler ?? 0) < reserve(p) * 0.5)) return null;
   // (KI2c) Sparziel: nur, was trotzdem sein muss – und Kolonien bauen weiter (ihr Geld kommt aus derselben Kasse, ihre
   // Ketten sind aber gerade das, wofür die Heimat Waren braucht)
   const z = (p.brain as Brain).sparziel ?? 0;
@@ -1749,8 +1769,8 @@ function ready(g: Game, p: Player, c: City, type: BuildingId): [GoodId, number][
   // kam das Geld für ein verlorenes Kriegsschiff der Eroberin in 30 Minuten nicht zusammen
   // (im Krieg und nach einer Vorwarnung nicht: dann liefern die Kolonien die Nahrung, die sonst fehlt)
   const heimat = c.island === (p.brain as Brain).island || (streng(g, p) && !atWar(g, p.id, HUMAN) && p.warnAt === undefined);
-  if (z && heimat && !trotzSparen(g, p, type) && p.money - (d.cost.taler ?? 0) < z) return null;
-  return shopping(g, p, c, d.cost, grow ? reserve(p) : NOTGROSCHEN);
+  if (z && heimat && !trotzSparen(g, p, type) && p.money - (cost.taler ?? 0) < z) return null;
+  return shopping(g, p, c, cost, grow ? reserve(p) : NOTGROSCHEN);
 }
 
 /** Freigeschaltet für diesen Gegner (Einwohner auf einer seiner Inseln) und schon im Spiel
@@ -1804,6 +1824,8 @@ function place(g: Game, p: Player, c: City, type: BuildingId, expand = false, fo
       if (!g.place(type, s.x, s.y, p.id).ok) continue;
       const nb = g.buildingAt(s.x, s.y);
       if (nb && (d.prod || type === 'markt')) connect(g, p, c, nb);
+      // (L4) führt der Anschlussweg über eigene Felder, gleich Ersatz anlegen
+      if (nb && hatFelder(type)) g.felderErgaenzen(nb);
       dirty(c);
       c.n[type] = (c.n[type] ?? 0) + 1;
       return true;
@@ -1822,6 +1844,7 @@ function sitesFor(g: Game, p: Player, c: City, type: BuildingId): Cand[] {
   const net = netOf(g, p, c);
   const res = d.harvest?.res;
   const near = res ? resourceNear(g, c, type) : null;
+  const farm = res === 'feld' || res === 'weide';
   const half = d.size / 2;
   const served = cartReach(g, c);
   const sheep = res ? [] : c.prod.filter((o) => o.type === 'schaffarm').map((o) => g.center(o));
@@ -1835,7 +1858,7 @@ function sitesFor(g: Game, p: Player, c: City, type: BuildingId): Cand[] {
     // (KI2b) Werkstätten nicht auf die Weide der Schafe stellen
     const weide = (sheep.some(([sx, sy]) => (sx - x - half) ** 2 + (sy - y - half) ** 2 <= SHEEP_R2) ? 4 : 0) + (acker ? acker(x, y, x + d.size - 1, y + d.size - 1) * 0.8 : 0);
     return (near ? near(x, y) : 0) - link * 0.5 - dist * 0.05 - gridTiles(c, type, x, y) * 0.3 - weide;
-  }, near ? 12 : 3);
+  }, farm ? 24 : near ? 12 : 3);
   if (!near && !d.needs) return rough;
   // genau: Ergiebigkeit wie im Spiel, aber nur für die besten Kandidaten
   const fine: Cand[] = [];
@@ -1868,6 +1891,8 @@ function farmland(g: Game, c: City): Area {
   for (const o of c.prod) {
     const d = BUILDINGS[o.type], res = d.harvest?.res;
     if (res !== 'weide' && res !== 'feld') continue;
+    // (L4) Felder sind angelegt und werden ohnehin nie überbaut (fits); das Gras daneben braucht nur, wem noch welche fehlen
+    if (res === 'feld' && (o.felder?.length ?? 0) >= feldBedarf(o.type)) continue;
     const ox = o.x + d.size / 2, oy = o.y + d.size / 2, r = d.work ?? 4;
     for (let y = Math.max(y0, Math.floor(oy - r)); y <= Math.min(y1, Math.ceil(oy + r)); y++) for (let x = Math.max(x0, Math.floor(ox - r)); x <= Math.min(x1, Math.ceil(ox + r)); x++)
       if ((x + 0.5 - ox) ** 2 + (y + 0.5 - oy) ** 2 <= r * r && g.resOk(res, y * g.size + x)) m[(y - y0) * W + x - x0] = 1;
@@ -2305,6 +2330,18 @@ function assess(g: Game, p: Player, c: City) {
   if (c.hungry >= Math.max(2, c.houses.length * 0.03)) { short = true; grund ??= 'Hunger'; }
   // Tempo: an der Einwohnergrenze steigen keine Häuser mehr auf (sonst wüchse die Stadt über die Grenze)
   if (!grow) { short = true; grund ??= 'Grenze'; }
+  // (L4) auch nicht, wenn so viele Pionierhäuser zugleich bereitstehen, dass die Stadt danach weit über der Grenze läge. Seit
+  // die Farmen genug Land finden, reichten die Waren für alle auf einmal: 35 Häuser wurden in einer Minute Siedler, und neben
+  // einem Spieler ohne Einwohner standen 276 statt 150. (Der Spielraum lässt gewöhnliche Aufstiege durch.)
+  if (!short) {
+    const plus = TIERS[1].maxResidents - TIERS[0].maxResidents, frei = (popGrenze(g) * GRENZE_SPIEL - aiPop(g, p.id) - c.room) / plus;
+    const voll = c.houses.filter((h) => h.tier === 0 && h.residents >= TIERS[0].maxResidents && h.happy >= 0.85);
+    // so viele Ausbauten zahlt das Lager auf einmal; sind es wenige, geht der Aufstieg schubweise weiter
+    const ko = TIERS[1].upgradeCost, schub = Math.min(c.lager.holz / (ko.holz || 1e-9), c.lager.werkzeug / (ko.werkzeug || 1e-9));
+    if (voll.length > frei && schub > frei && voll.filter((h) => (TIERS[0].next?.services ?? []).every((sv) => g.coverage.get(h.id)?.has(sv)) && g.upgradeGoods(h).every((r) => r.ok)).length > frei) {
+      short = true; grund ??= 'Grenze';
+    }
+  }
   g.setMatLock(c.kontor, short);
   b.sperrGrund = short ? grund : undefined;
 }
@@ -3210,6 +3247,7 @@ function buildColony(g: Game, p: Player, b: Brain, k: Building) {
     if (coreRoads(g, p, c)) return;
   }
   if (p.money > 0 && relink(g, p, c)) return;
+  if (felderPflege(g, p, c)) return;
   if (nutzlos(g, p, c)) return;
   tradeOrders(g, p, c, false);
   ensureRoute(g, p, b);
@@ -3422,7 +3460,7 @@ function fits(g: Game, owner: number, type: BuildingId, x: number, y: number): b
   if (x < 0 || y < 0 || x + s > N || y + s > N) return false;
   for (let j = 0; j < s; j++) for (let i = 0; i < s; i++) {
     const k = (y + j) * N + x + i, t = g.tiles[k];
-    if (t === T.Wasser || t === T.Berg || g.occ[k] || g.roads[k] || g.own[k] !== owner) return false;
+    if (t === T.Wasser || t === T.Berg || g.occ[k] || g.roads[k] || g.own[k] !== owner || g.feldVon[k]) return false;
   }
   if (d.needs === 'wasser' || d.needs === 'kueste' || d.needs === 'berg') {
     const want = d.needs === 'berg' ? T.Berg : T.Wasser;
@@ -3489,7 +3527,7 @@ function resourceNear(g: Game, c: City, type: BuildingId): (x: number, y: number
   const W = x1 - x0 + 1;
   const used = new Uint8Array(W * (y1 - y0 + 1));
   for (const o of g.buildings) {
-    if (o.island !== c.island || BUILDINGS[o.type].harvest?.res !== res) continue;
+    if (res === 'feld' || o.island !== c.island || BUILDINGS[o.type].harvest?.res !== res) continue; // (L4) Felder teilt sich niemand
     const od = BUILDINGS[o.type], r = od.work ?? 4;
     const ox = o.x + od.size / 2, oy = o.y + od.size / 2;
     for (let y = Math.max(y0, Math.floor(oy - r)); y <= Math.min(y1, Math.ceil(oy + r)); y++)
@@ -3498,21 +3536,29 @@ function resourceNear(g: Game, c: City, type: BuildingId): (x: number, y: number
   }
   const sum = areaSum(N, x0, y0, x1, y1, (x, y, k) => {
     if (!g.resOk(res, k)) return 0;
-    const v = res === 'fisch' ? g.fishCap[k] : 1;
+    // (L4) Gras, auf dem schon eigene Tiere weiden, zählt für neue Felder nur halb
+    const v = res === 'fisch' ? g.fishCap[k] : res === 'feld' && g.weideGenutzt(k) ? 0.5 : 1;
     return v / (1 + used[(y - y0) * W + x - x0]);
   });
   const half = d.size / 2;
+  // (L4) Farmen und Weiden stellen sich dorthin, wo ihr Land gerade reicht, nicht mitten in die größte Wiese: Felder und
+  // Weiden teilen sich kein Gras mehr, und das große Stück bleibt für die nächste Farm frei. genug = so viel freies Gras im
+  // Quadrat genügt (Grundfläche und Bedarf; das Quadrat ist etwa doppelt so groß wie der Kreis), mehr zählt leicht dagegen.
+  const flaeche = d.size * d.size;
+  const genug = res === 'feld' ? flaeche + (feldBedarf(type) + 2) * 2.1 : res === 'weide' ? flaeche + ((d.harvest!.per / d.prod!.time) * WEIDE_NACH + 3) * 1.8 : Infinity;
   // Quadrat statt Kreis (etwas größer) – reicht, um die besten Plätze vorzuwählen
   return (x, y) => {
     const cx = x + half, cy = y + half;
-    return sum(Math.ceil(cx - R - 0.5), Math.ceil(cy - R - 0.5), Math.floor(cx + R - 0.5), Math.floor(cy + R - 0.5)) * 0.8;
+    const v = sum(Math.ceil(cx - R - 0.5), Math.ceil(cy - R - 0.5), Math.floor(cx + R - 0.5), Math.floor(cy + R - 0.5));
+    return (v > genug ? genug - (v - genug) * 0.2 : v) * 0.8;
   };
 }
 
 // ---------- Wege ----------
 
-/** Wegaufwand für ein Feld: alter (noch nicht angeschlossener) Weg 1, freies Land 2, Wald 5 */
+/** Wegaufwand für ein Feld: alter (noch nicht angeschlossener) Weg 1, freies Land 2, Wald 5, angelegtes Feld einer Farm 8 */
 function stepCost(g: Game, k: number): number {
+  if (g.feldVon[k]) return 8;
   return g.roads[k] ? 1 : g.tiles[k] === T.Wald ? 5 : 2;
 }
 
@@ -3523,21 +3569,31 @@ function kernOf(g: Game, c: City): Kern {
   // (KI4) gilt über mehrere Denkschritte, bis sich auf der Karte etwas ändert (buildVersion)
   const m = memo(g).kern, key = c.kontor.id, hit = m.get(key);
   if (!c.neu && hit && hit.v === g.buildVersion) return (c.kern = hit.kern);
-  const N = g.size, roads = new Set<number>(), stack: number[] = [];
+  const N = g.size, roads = new Set<number>(), stack: number[] = [], hubs = new Set<number>([c.kontor.id]);
   const add = (k: number) => { if (g.roads[k] && g.own[k] === c.owner && !roads.has(k)) { roads.add(k); stack.push(k); } };
-  for (const [x, y] of g.ring(c.kontor)) if (g.inMap(x, y)) add(y * N + x);
-  while (stack.length) {
-    const k = stack.pop()!, x = k % N, y = (k / N) | 0;
-    if (x > 0) add(k - 1);
-    if (x < N - 1) add(k + 1);
-    if (y > 0) add(k - N);
-    if (y < N - 1) add(k + N);
+  // (L4) auch über die Marktplätze hinweg: Ein Weg, der erst an einem angeschlossenen Marktplatz beginnt, gehört dazu. Vorher
+  // zählten nur Wege, die selbst am Kontor hängen – Marktplätze hinter einem anderen Marktplatz (in einer Stadt 6 von 12)
+  // galten als nicht angeschlossen, und die KI baute dort trotz freier Wiesen nie eine Farm
+  for (let neu: Building[] = [c.kontor]; neu.length;) {
+    for (const m of neu) for (const [x, y] of g.ring(m)) if (g.inMap(x, y)) add(y * N + x);
+    while (stack.length) {
+      const k = stack.pop()!, x = k % N, y = (k / N) | 0;
+      if (x > 0) add(k - 1);
+      if (x < N - 1) add(k + 1);
+      if (y > 0) add(k - N);
+      if (y < N - 1) add(k + N);
+    }
+    neu = c.claim.filter((m) => !hubs.has(m.id) && touches(g, m, roads, hubs));
+    for (const m of neu) hubs.add(m.id);
   }
-  const hubs = new Set<number>([c.kontor.id]);
-  for (const m of c.claim) if (m !== c.kontor && touches(g, m, roads, hubs)) hubs.add(m.id);
   c.kern = { roads, hubs };
   if (!c.neu) m.set(key, { v: g.buildVersion, kern: c.kern });
   return c.kern;
+}
+
+/** (L4) Kontor und Marktplätze, die für die KI zusammenhängen (über Wege oder von Marktplatz zu Marktplatz) – Nummern der Gebäude */
+export function angeschlossen(g: Game, p: Player, kontor: Building): Set<number> {
+  return kernOf(g, survey(g, p, kontor, g.lagerOf(p.id, kontor.island)!)).hubs;
 }
 
 /** Grenzt das Gebäude an eines dieser Wegefelder oder an einen dieser Knoten? */

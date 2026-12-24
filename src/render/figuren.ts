@@ -15,6 +15,7 @@
 // Welche Art wo eingesetzt wird, steht in den Tabellen SOLDATEN, TIERE und BERUFE – dort trägt man neue Modelle ein.
 import * as THREE from 'three';
 import type { UnitType } from '../data';
+import { FussSchatten } from './fussschatten';
 
 // ---------- Zuordnung: wer wird womit gezeichnet? ----------
 
@@ -46,10 +47,17 @@ interface ArtWahl {
   hang?: number;
   /** wie schnell sich die Figur dreht (je Sekunde; größer = zackiger) */
   dreh?: number;
+  /** weicher Fleck auf dem Boden unter Hufen oder Rädern: halbe Breite und halbe Länge (Felder); null = keiner (Boot, Reiter); ohne Angabe wie beim Menschen */
+  fuss?: readonly [number, number] | null;
 }
+/**
+ * Fleck unter einem Menschen: halbe Breite, halbe Länge und Versatz in Richtung des Sonnenschattens. Zwei dünne Beine werfen fast
+ * keinen Schatten; der Fleck reicht deshalb von den Füßen bis dorthin, wo der Schatten des Körpers anfängt.
+ */
+const FUSS_MENSCH = [0.13, 0.21, 0.07] as const;
 const ARTEN: Record<string, ArtWahl> = {
-  schaf: { hang: 0.13, dreh: 5 }, schwein: { hang: 0.13, dreh: 5 }, hirsch: { hang: 0.2, dreh: 6 }, hirschkuh: { hang: 0.2, dreh: 6 },
-  pferd: { hang: 0.25, dreh: 7 }, karren: { hang: 0.15, dreh: 99 }, karrenzieher: { dreh: 99 }, kanone: { hang: 0.2, dreh: 4 }, fischerboot: { dreh: 99 }, fischer: { dreh: 99 }, jaeger: { dreh: 7 },
+  schaf: { hang: 0.13, dreh: 5, fuss: [0.16, 0.27] }, schwein: { hang: 0.13, dreh: 5, fuss: [0.15, 0.27] }, hirsch: { hang: 0.2, dreh: 6, fuss: [0.14, 0.3] }, hirschkuh: { hang: 0.2, dreh: 6, fuss: [0.13, 0.28] },
+  pferd: { hang: 0.25, dreh: 7, fuss: [0.18, 0.38] }, reiter: { fuss: null }, karren: { hang: 0.15, dreh: 99, fuss: [0.22, 0.26] }, karrenzieher: { dreh: 99 }, kanone: { hang: 0.2, dreh: 4, fuss: [0.22, 0.3] }, fischerboot: { dreh: 99, fuss: null }, fischer: { dreh: 99, fuss: null }, jaeger: { dreh: 7 },
 };
 /** Fehlt eine Bewegung, wird die nächstliegende genommen (der Reihe nach) */
 const ERSATZ: Record<string, string[]> = {
@@ -307,6 +315,7 @@ export class FigurArt {
       const mat = m.material as THREE.MeshStandardMaterial;
       const art = meta.farbkanaele === 'tier' ? (meta.varianten?.some((v) => v.fleck) ? 'fleckig' : 'tier') : meta.varianten ? 'fell' : meta.besitzerfarbe ? 'besitzer' : 'stoff', teile = !!m.geometry.getAttribute('_teil');
       mat.vertexColors = art !== 'stoff';
+      if (mat.side === THREE.FrontSide) mat.shadowSide = THREE.FrontSide; // Schatten setzt direkt am Huf an (sonst wirft nur die Rückseite)
       if (art === 'stoff') m.geometry.deleteAttribute('color');
       mitKnochen(mat, knochen, mass, art, teile);
       const schatten = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
@@ -603,6 +612,12 @@ export class FigurenEbene {
   /** Grenze, die gerade gilt (rückt heran, wenn sich viele Figuren vor der Kamera drängen) */
   grenze = FERN_AB;
   private eimer = new Float64Array(80);
+  /** weiche Flecken unter Füßen, Hufen und Rädern: ohne sie wirken Figuren, als schwebten sie (ein Zeichenaufruf für alle) */
+  readonly fuss = new FussSchatten(2000);
+  /** Richtung, in die der Sonnenschatten fällt (0 = +z) */
+  schattenRichtung = 0;
+
+  constructor() { this.group.add(this.fuss.mesh); }
 
   setze(liste: Map<string, Eintrag>) { this.liste = liste; }
   /** steht die Art in der Liste (also: gibt es ein Modell)? */
@@ -664,6 +679,7 @@ export class FigurenEbene {
     cam.updateMatrixWorld();
     this.sicht.setFromProjectionMatrix(_m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
     const p = cam.position, g = this.gezeigt, E = this.eimer; g.nah = g.fern = 0; E.fill(0);
+    this.fuss.beginne();
     for (const a of this.arten.values()) {
       if (!a) continue;
       a.nah.n = 0; if (a.fern) a.fern.n = 0;
@@ -679,12 +695,16 @@ export class FigurenEbene {
           const s = f.fernJetzt && a.fern ? a.fern : a.nah;
           const o = s.neu();
           f.schreibe(s.daten, o);
+          const fl = a.wahl.fuss, w = this.schattenRichtung, M = FUSS_MENSCH;
+          if (fl) this.fuss.setze(f.x, f.y, f.z, f.dreh, fl[0] * f.groesse, fl[1] * f.groesse, f.q);
+          else if (fl === undefined) this.fuss.setze(f.x + Math.sin(w) * M[2], f.y, f.z + Math.cos(w) * M[2], w, M[0], M[1]);
           if (s === a.nah) g.nah++; else g.fern++;
         }
         f.weiter(this.echt);
       }
       a.nah.fertig(); a.fern?.schattenVon(a.nah);
     }
+    this.fuss.fertig();
     // wie weit reicht das Budget für die nahen Formen? (gilt ab dem nächsten Bild; die Grenze wandert weich)
     let soll = this.fernAb, sum = 0;
     for (let i = 0; i < E.length; i++) if ((sum += E[i]) > NAH_BUDGET) { soll = Math.min(soll, i * STUFE); break; }

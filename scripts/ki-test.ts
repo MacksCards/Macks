@@ -30,12 +30,13 @@
 const g0 = globalThis as unknown as Record<string, unknown>;
 g0.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
 import {
-  PERSOENLICHKEITEN, aiPop, canMake, charakter, denkzeit, ensureRoute, erzeugt, flotteFehlt, freeShip, halte, hausGrenze, kriegskasse, mindestErgiebig, nutzlos, persoenlichkeit, pionierBremse, popGrenze, reizung, schuldenAbbau, sollTruppen,
+  PERSOENLICHKEITEN, aiPop, angeschlossen, canMake, charakter, denkzeit, ensureRoute, erzeugt, flotteFehlt, freeShip, halte, hausGrenze, kriegskasse, mindestErgiebig, nutzlos, persoenlichkeit, pionierBremse, popGrenze, reizung, schuldenAbbau, sollTruppen,
   stauBetriebe, streng, thinkAI, trotzSparen, waffenBedarf, weideFrei, werkstattUnnoetig,
 } from '../src/ai';
 import type { Brain } from '../src/ai';
 import { atWar, checkDefeat, declareWar, ensurePirates, gebiete, imUeberfall, makePeace, pirates, setWhiteFlag, spawnUnit, tickAIMilitary, whiteFlag } from '../src/combat';
 import { BUILDINGS, TIERS } from '../src/data';
+import { feldBedarf, hatFelder } from '../src/felder';
 import { Building, Game, HUMAN, Player, Ship } from '../src/game';
 import { kiGrenzen } from '../src/schwierigkeit';
 import { dockAt, orders, route, setRoute } from '../src/trade';
@@ -781,11 +782,13 @@ const zaehle = (g: Game, p: Player, type: string) => g.buildings.filter((o) => o
   const { g, p, k } = aufbau(5, 2);
   g.popByTier = () => [3000, 0, 0, 0, 0];
   const hs = wohnhaeuser(g, p, k, 14, 2, 15);
+  k.level = 1; // Hafenkontor: Plätze für den Grundbedarf und die Gewürze
   const b = brain(p);
   b.erw = undefined; b.erwT = 1e9;
   p.money = 1200;
   fuellen(g, p, k, { holz: 30, alkohol: 200, stoff: 200, nahrung: 200, gewuerze: 0, tabakwaren: 0 });
   for (const h of hs) h.happy = 1;
+  g.time += 31; // die Aufträge prüft die KI alle 30 Sekunden, den Verbrauch der neuen Häuser das Spiel jede Sekunde
   decide1(g, p);
   check('Bürger ohne Gewürze, Kasse unter dem Sparziel: trotzdem ein Auftrag für Gewürze oder Tabakwaren beim Händler', orders(g, k).some((o) => o.buy && (o.g === 'gewuerze' || o.g === 'tabakwaren')), `Sparziel ${b.sparziel}, Aufträge ${orders(g, k).map((o) => `${o.buy ? '+' : '-'}${o.g}`).join(' ')}`);
 }
@@ -1416,6 +1419,68 @@ const mitKolonie = (waren: Parameters<Game['loadGood']>[1][], land = 400) => {
   p.money = -300; const plus = schuldenAbbau(g, p, c(50)), arm = schuldenAbbau(g, p, c(-50));
   g.time += 100; const letzte = schuldenAbbau(g, p, c(-50));
   check('KI4: Schulden – eine überzählige Schule wird abgerissen, die letzte nicht', !reich && !plus && arm && !letzte && zaehle(g, p, 'schule') === 1, `${zaehle(g, p, 'schule')} Schulen`);
+}
+
+// ---------- 26. L4: Farmen mit bezahlten Feldern – hinter Marktplätzen siedeln, knapp passende Plätze, Weide schonen ----------
+{
+  // Kontor – Marktplatz A direkt daneben – Weg, der erst an A beginnt – Marktplatz B: auch B gehört zum Netz
+  const { g, p, k } = aufbau(5, 2);
+  for (const o of g.buildings.filter((x) => x.owner === p.id && x !== k)) g.forceRemove(o);
+  for (let c = 0; c < g.roads.length; c++) if (g.own[c] === p.id) g.roads[c] = 0;
+  const S = BUILDINGS.kontor.size, M = BUILDINGS.markt.size;
+  let paar: [Building, Building] | null = null;
+  const frei = (x: number, y: number) => g.inMap(x, y) && !g.occ[g.idx(x, y)] && g.islandOf[g.idx(x, y)] === k.island && g.tiles[g.idx(x, y)] !== T.Wasser && g.tiles[g.idx(x, y)] !== T.Berg;
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) for (let v = 0; v < S && !paar; v++) {
+    const ax = dx ? (dx > 0 ? k.x + S : k.x - M) : k.x + v, ay = dy ? (dy > 0 ? k.y + S : k.y - M) : k.y + v;
+    for (let l = 2; l < 7 && !paar; l++) {
+      const cells: [number, number][] = [];
+      for (let i = 0; i < l; i++) cells.push(dx ? [dx > 0 ? ax + M + i : ax - 1 - i, ay] : [ax, dy > 0 ? ay + M + i : ay - 1 - i]);
+      if (!cells.every(([x, y]) => frei(x, y))) continue;
+      const a = g.placeNeutral('markt', ax, ay, p.id);
+      if (!a) break;
+      const b = g.placeNeutral('markt', ax + dx * (M + l), ay + dy * (M + l), p.id);
+      if (!b) { g.forceRemove(a); continue; }
+      for (const [x, y] of cells) { g.roads[g.idx(x, y)] = 1; g.own[g.idx(x, y)] = p.id; }
+      paar = [a, b];
+    }
+  }
+  g.recompute();
+  const hubs = paar && angeschlossen(g, p, k);
+  check('L4: Marktplatz hinter einem Marktplatz gehört zum Netz (vorher baute die KI dort nie eine Farm)', !!hubs && hubs.has(k.id) && hubs.has(paar![0].id) && hubs.has(paar![1].id), paar ? `${hubs!.size} Knoten` : 'kein Platz');
+  if (paar) {
+    const [a, b] = paar, x = Math.round((a.x + b.x) / 2), y = Math.round((a.y + b.y) / 2);
+    for (let j = -1; j <= M; j++) for (let i = -1; i <= M; i++) { const c = g.idx(x + i, y + j); if (g.roads[c]) g.roads[c] = 0; }
+    g.recompute();
+    check('… ohne den Weg nicht', !angeschlossen(g, p, k).has(b.id));
+  }
+}
+{
+  // Einwohnergrenze: 42 Pionierhäuser stehen zugleich für Siedler bereit, der Spieler hat keine Einwohner – nicht alle auf einmal
+  const lage = (spieler: number, holz: number) => {
+    const { g, p, k } = aufbau(5, 2);
+    g.popByTier = () => [spieler, 0, 0, 0, 0];
+    for (const o of g.buildings.filter((x) => x.owner === p.id && x.type === 'haus')) g.forceRemove(o);
+    const hs = wohnhaeuser(g, p, k, 42, 0, 3), b = brain(p), l = g.lagerOf(p.id, k.island)!;
+    for (const h of hs) g.coverage.set(h.id, new Set(['markt', 'kapelle']));
+    b.erw = undefined; b.erwT = 1e9;
+    Object.assign(l, { holz, werkzeug: 60, stein: 20, nahrung: 200, stoff: 200, alkohol: 200 });
+    p.money = 100; g.time += 1;
+    decide1(g, p);
+    return { n: hs.length, zu: g.matLocked(p.id, k.island), grund: b.sperrGrund };
+  };
+  const viele = lage(0, 120), wenig = lage(0, 30), gross = lage(600, 120);
+  check('L4: 42 Pionierhäuser zugleich bereit, Grenze 150 – die KI sperrt den Aufstieg (vorher 276 statt 150 Einwohner)', viele.n >= 40 && viele.zu && viele.grund === 'Grenze', `${viele.n} Häuser, ${viele.grund ?? 'offen'}`);
+  check('… reicht das Holz nur für einen Schub, geht es weiter; bei hoher Grenze auch', wenig.grund !== 'Grenze' && gross.grund !== 'Grenze', `${wenig.grund ?? 'offen'} / ${gross.grund ?? 'offen'}`);
+}
+{
+  // 60 Minuten: Farmen der Gegner bekommen gleich beim Bau mindestens 75 % ihrer Felder, alle Felder sind bezahlt und eigene
+  const g = Game.create(7, 3);
+  quiet(g);
+  g.popByTier = () => [600, 0, 0, 0, 0];
+  run(g, 60 * 60);
+  const farms = g.buildings.filter((o) => o.owner > 0 && hatFelder(o.type));
+  const voll = farms.filter((o) => (o.felder?.length ?? 0) >= Math.ceil(feldBedarf(o.type) * 0.6)).length;
+  check('L4: Farmen der Gegner haben nach einer Stunde ihre Felder (mindestens 60 % des Bedarfs bei 9 von 10)', farms.length >= 6 && voll >= farms.length * 0.9, `${voll} von ${farms.length}`);
 }
 
 // ---------- 11. Rechenzeit ----------

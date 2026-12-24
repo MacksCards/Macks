@@ -10,7 +10,13 @@ import type * as THREE from 'three';
 import type { Game } from '../game';
 import type { TileRect } from './terrain';
 
-export interface CameraSpot { x: number; z: number; dist: number }
+export interface CameraSpot {
+  x: number; z: number; dist: number;
+  /** (L4) die Kamera selbst (Stand des vorigen Bilds) – zum Weglassen von allem außerhalb des Bildes */
+  kamera?: THREE.PerspectiveCamera;
+  /** (L4) sparsame Bildqualität: auch nah nur die mittlere Detailstufe */
+  sparsam?: boolean;
+}
 
 export interface RenderLayer {
   /** alles, was die Ebene zeichnet (wird einmal in die Szene gehängt) */
@@ -18,5 +24,7 @@ export interface RenderLayer {
   setGame(g: Game, height: (x: number, z: number) => number): void;
   rebuild?(r?: TileRect): void;
   update(t: number, gameDt: number, cam: CameraSpot): void;
+  /** für das Vorbereiten der Grafik-Programme: einmal etwas zeigen (unmittelbar vor einem Probebild) */
+  warm?(): void;
   dispose?(): void;
 }

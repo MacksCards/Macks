@@ -142,6 +142,7 @@ export class UI {
       changed: (b) => { v.changedBuilding(b); if (b.type === 'kontor' || b.type === 'markt') v.onTerritory(); },
       roads: () => v.onRoadsChanged(),
       trees: () => v.onTreesChanged(),
+      felder: () => v.onFieldsChanged(), // (L4)
       felled: (k) => { v.onFelled(k); if (this.g.seen[k]) sound.play('baum', { x: k % this.g.size, z: Math.floor(k / this.g.size) }); },
       seen: () => v.onSeen(),
       // Meldung aus dem Spiel, auf Wunsch mit Ort (für den Meldungsverlauf)
@@ -448,7 +449,7 @@ export class UI {
   selectUnits(list: Unit[]) {
     // ein offenes Bau-, Wege- oder Abriss-Werkzeug endet, sobald etwas gewählt wird (sonst ginge der nächste Tipp ans Werkzeug)
     const mk = this.mode.kind;
-    if (mk === 'build' || mk === 'road' || mk === 'demolish' || mk === 'field') this.build.setMode({ kind: 'none' });
+    if (mk === 'build' || mk === 'road' || mk === 'demolish' || mk === 'field' || mk === 'felder') this.build.setMode({ kind: 'none' });
     this.select(null);
     this.selUnits = list;
     this.view.units.selected = new Set(list.map((u) => u.id));
@@ -459,7 +460,7 @@ export class UI {
   selectShip(s: Ship | null) {
     // ein offenes Bau-, Wege- oder Abriss-Werkzeug endet, sobald etwas gewählt wird (sonst ginge der nächste Tipp ans Werkzeug)
     const mk = this.mode.kind;
-    if (mk === 'build' || mk === 'road' || mk === 'demolish' || mk === 'field') this.build.setMode({ kind: 'none' });
+    if (mk === 'build' || mk === 'road' || mk === 'demolish' || mk === 'field' || mk === 'felder') this.build.setMode({ kind: 'none' });
     this.select(null);
     this.selShip = s;
     this.view.ships.selected = s ? s.id : null;

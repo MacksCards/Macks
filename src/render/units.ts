@@ -6,6 +6,7 @@ import type { UnitType } from '../data';
 import type { Game, Unit } from '../game';
 import { Builder, M, Paint } from './kit';
 import { buildingMaterial } from './materials';
+import { FussSchatten } from './fussschatten';
 import { flushInstances } from './instances';
 import { FigurenEbene, Figur, ANGRIFF, SOLDATEN, schlagzeit } from './figuren';
 
@@ -294,7 +295,8 @@ function kanonier(): Kind {
 
 const KINDS: Record<UnitType, () => Kind> = { infanterie, reiter, musketier, kanonier };
 
-interface Track { x: number; y: number; ph: number; mv: number }
+/** sx, sz = wie weit ein Reiter gerade zur Seite ausweicht (nur im Bild) */
+interface Track { x: number; y: number; ph: number; mv: number; sx: number; sz: number }
 interface Dying { group: THREE.Group; t: number; mats: THREE.Material[]; axis: THREE.Vector3 }
 /** gefallener Soldat mit Skelett: fällt, bleibt kurz liegen und versinkt dann im Boden */
 interface Gefallen { type: UnitType; id: number; x: number; z: number; dir: number; color: number; t: number; dazu?: [number, number, number] }
@@ -304,6 +306,8 @@ const zufall = (n: number) => { const v = Math.sin(n * 78.233 + 2.17) * 43758.54
 /** höchstens um max drehen, auf dem kürzeren Weg */
 const wenden = (von: number, nach: number, max: number) => { let d = nach - von; d -= Math.round(d / (Math.PI * 2)) * Math.PI * 2; return Math.max(-max, Math.min(max, d)); };
 const LIEGT = 5, VERSINKT = 2.5;
+/** Reiter gegen Reiter: jeder reitet so weit links am Gegner vorbei (Felder) – der steht dann rechts vorn, wo der Säbel hinschlägt */
+const VORBEI = 0.24, VORBEI_AB = 3;
 /** Dauer eines Rechenschritts des Spiels (s, wie in main.ts) */
 const TICK = 0.25;
 
@@ -312,9 +316,11 @@ export class UnitLayer {
   /** ausgewählte eigene Soldaten */
   selected = new Set<number>();
   private kinds = new Map<UnitType, { def: Kind; meshes: THREE.InstancedMesh[] }>();
-  private mat = buildingMaterial();
+  private mat = buildingMaterial({ shadowSide: THREE.FrontSide }); // (L4) Schatten setzt direkt am Fuß an
   private metalMat = buildingMaterial({ metalness: 0.55, roughness: 0.38 });
   private rings: THREE.InstancedMesh;
+  /** (L4) weiche Flecken unter den Füßen */
+  private fuss = new FussSchatten(1200);
   private track = new Map<number, Track>();
   private dying: Dying[] = [];
   private lastT = 0;
@@ -328,6 +334,7 @@ export class UnitLayer {
   // je Bild wiederverwendet (kein neuer Speicher)
   private counts = new Map<UnitType, number>();
   private alive = new Set<number>();
+  private reiter = new Map<number, Unit>();
   private pz = { rx: 0, dz: 0 };
 
   private gefallen: Gefallen[] = [];
@@ -355,7 +362,7 @@ export class UnitLayer {
     this.rings.visible = false;
     this.rings.frustumCulled = false;
     this.rings.renderOrder = 3;
-    this.group.add(this.rings);
+    this.group.add(this.rings, this.fuss.mesh);
   }
 
   setGame(g: Game, height: (x: number, z: number) => number) {
@@ -385,6 +392,18 @@ export class UnitLayer {
     f.variante(zufall(u.id)).ort(x, z, dir).farbe(color);
     this.bewege(f, f.strecke > 1e-4, seit, bis);
     if (S2.dazu) { this.sattle(f, true); e.figur(S2.dazu, u.id)!.farbe(color).wie(f); }
+  }
+  /** Zwei Reiter gegeneinander: Die Pferde stehen nicht Kopf an Kopf ineinander, sondern reiten links aneinander vorbei */
+  private vorbei(u: Unit, tr: Track, x: number, z: number): [number, number] {
+    const o = u.target !== undefined ? this.reiter.get(u.target) : undefined;
+    let zx = 0, zz = 0;
+    if (o && o.ship === undefined) {
+      const [ox, oz] = this.g.ip(o), dx = ox - x, dz = oz - z, d = Math.hypot(dx, dz);
+      if (d < VORBEI_AB && d > 0.05) { zx = (dz / d) * VORBEI; zz = (-dx / d) * VORBEI; }
+    }
+    const wx = zx - tr.sx, wz = zz - tr.sz, w = Math.hypot(wx, wz), s = Math.min(1, ((this.figuren?.dt ?? 0) * 0.7) / Math.max(1e-6, w));
+    tr.sx += wx * s; tr.sz += wz * s;
+    return [x + tr.sx, z + tr.sz];
   }
   /** steht der Soldat so, dass er gleich wieder zuschlägt? (Ziel in Reichweite – sonst holt er schon beim Hinlaufen aus) */
   private zielt(u: Unit): boolean {
@@ -522,16 +541,20 @@ export class UnitLayer {
     const counts = this.counts;
     counts.clear();
     let rings = 0;
+    this.fuss.beginne();
     const alive = this.alive;
     alive.clear();
     this.shown.length = 0;
     const far = cam ? Math.max(40, cam.dist * 2.2) : 1e9;
+    this.reiter.clear();
+    for (const u of g.units) if (u.type === 'reiter') this.reiter.set(u.id, u);
     for (const u of g.units) {
       alive.add(u.id);
       // flüssige Position zwischen den Rechenschritten
-      const [ux, uy] = g.ip(u), udir = g.ipDir(u);
+      let [ux, uy] = g.ip(u);
+      const udir = g.ipDir(u);
       let tr = this.track.get(u.id);
-      if (!tr) { tr = { x: ux, y: uy, ph: Math.random() * 6, mv: 0 }; this.track.set(u.id, tr); }
+      if (!tr) { tr = { x: ux, y: uy, ph: Math.random() * 6, mv: 0, sx: 0, sz: 0 }; this.track.set(u.id, tr); }
       const moved = Math.hypot(ux - tr.x, uy - tr.y);
       tr.x = ux; tr.y = uy;
       // Beine bewegen sich, solange der Soldat einen Weg hat (nicht nur bei Positionsänderung im Bild)
@@ -539,6 +562,7 @@ export class UnitLayer {
       tr.mv += ((moving ? 1 : 0) - tr.mv) * Math.min(1, dt * 8);
       tr.ph += moved * (u.type === 'reiter' ? 7 : 13);
       const neu = this.modell(u.type); // (lädt schon, wenn es irgendwo so einen Soldaten gibt)
+      if (neu && u.type === 'reiter') { const v = this.vorbei(u, tr, ux, uy); ux = v[0]; uy = v[1]; }
       if (!this.visible(u)) continue;
       if (cam && Math.abs(ux - cam.x) > far && Math.abs(uy - cam.z) > far) continue;
       const k = this.kinds.get(u.type);
@@ -552,6 +576,7 @@ export class UnitLayer {
       counts.set(u.type, i + 1);
       const bob = Math.abs(Math.sin(tr.ph)) * 0.025 * tr.mv * (u.type === 'reiter' ? 2 : 1);
       tm.base.compose(tm.v.set(ux, gy + bob, uy), tm.q.setFromAxisAngle(tm.s.set(0, 1, 0), udir), tm.s.set(S, S, S));
+      if (u.type === 'reiter') this.fuss.setze(ux, gy, uy, udir, 0.17, 0.3); else this.fuss.setze(ux, gy, uy, udir, 0.15, 0.14);
       const atk = u.atk !== undefined ? g.time - u.atk : 99;
       const parts = k.def.parts;
       for (let pi = 0; pi < parts.length; pi++) {
@@ -579,6 +604,7 @@ export class UnitLayer {
       for (let mi = 0; mi < k.meshes.length; mi++) flushInstances(k.meshes[mi], n);
     }
     flushInstances(this.rings, rings);
+    this.fuss.fertig();
     for (const id of this.track.keys()) if (!alive.has(id)) { this.track.delete(id); this.leute.delete(id); }
     for (const id of this.selected) if (!alive.has(id)) this.selected.delete(id);
     this.animateDying(dt);

@@ -41,14 +41,14 @@ export class WildLeben {
   *alle(): Generator<Wild> { for (const r of this.rudel.values()) if (r.bild >= this.bild - 1) yield* r.tiere; }
   private rnd() { this.wuerfel = (this.wuerfel + 1) % 1e6; return zufall(this.wuerfel); }
 
-  /** Platz für ein Tier: kein Wasser, Berg, Weg oder Gebäude, Abstand zu Baumstämmen */
+  /** Platz für ein Tier: kein Wasser, Berg, Weg, Gebäude oder Acker, Abstand zu Baumstämmen */
   frei(x: number, z: number, stamm = 0.2, rand = 0.16): boolean {
     const g = this.g;
     for (const [i, j] of [[rand, rand], [-rand, rand], [rand, -rand], [-rand, -rand]]) {
       const kx = Math.floor(x + i), kz = Math.floor(z + j);
       if (!g.inMap(kx, kz)) return false;
       const k = g.idx(kx, kz);
-      if (g.tiles[k] === T.Wasser || g.tiles[k] === T.Berg || g.occ[k] || g.roads[k]) return false;
+      if (g.tiles[k] === T.Wasser || g.tiles[k] === T.Berg || g.occ[k] || g.roads[k] || g.feldVon[k]) return false;
     }
     if (stamm <= 0) return true;
     const kx = Math.floor(x), kz = Math.floor(z);
@@ -357,7 +357,10 @@ export class FischerLeben {
   private bild = 0;
   /** gezeichnete Boote (für den „Deckel“, der das Wasser im Boot verbirgt) */
   gezeigt: Figur[] = [];
+  /** Welle an einem Ort: danach neigt sich das Boot */
   wellen: (x: number, z: number) => number = () => 0;
+  /** Höhe der gezeichneten Wasserfläche: darauf schwimmt das Boot */
+  wasserstand: (x: number, z: number) => number = () => 0;
   netz: (x: number, z: number) => void = () => {};
   constructor(private g: Game, private e: FigurenEbene) {}
   setGame(g: Game) { this.g = g; this.boote.clear(); }
@@ -449,10 +452,10 @@ export class FischerLeben {
         else if (a.t > W.dauer + H.dauer + P) { a.t = 0; a.warf = false; if (++a.runde >= 3 || !auf) { a.tun = 'heim'; } }
       }
     }
-    // auf den Wellen schaukeln
-    const w0 = this.wellen(a.x, a.z), s = Math.sin(a.dir), c = Math.cos(a.dir), h = 0.35, M = boot.art.massstab;
+    // auf den Wellen schaukeln: Höhe von der gezeichneten Wasserfläche (sonst läuft es voll oder schwebt), Neigung von der Welle
+    const s = Math.sin(a.dir), c = Math.cos(a.dir), h = 0.35, M = boot.art.massstab;
     const bug = this.wellen(a.x + s * h, a.z + c * h), heck = this.wellen(a.x - s * h, a.z - c * h), li = this.wellen(a.x + c * h, a.z - s * h), re = this.wellen(a.x - c * h, a.z + s * h);
-    const y = (w0 + bug + heck + li + re) / 5 - (boot.art.meta.wasserlinie ?? 0.135) * M;
+    const y = this.wasserstand(a.x, a.z) - (boot.art.meta.wasserlinie ?? 0.135) * M;
     boot.ort(a.x, a.z, a.dir, y, true).wiege(Math.atan2(heck - bug, h * 2) * 0.8, Math.atan2(li - re, h * 2) * 0.8);
     if (tut === 'rudern') boot.tut('rudern', zeit, 0.4); else boot.tut('treiben', undefined, 0.6);
     for (const l of ['netz', 'koerbe']) boot.teil(l, true);

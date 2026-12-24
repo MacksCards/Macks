@@ -28,7 +28,7 @@ const TABS: [StatsTab, string, string][] = [
 /** kurz, warum ein Betrieb gerade nichts herstellt */
 const WHY: Partial<Record<Status, string>> = {
   keinWeg: 'kein Weg', rohstoff: 'wartet auf Lieferung', lagerVoll: 'Lager voll', zuWeit: 'zu weit vom Kontor',
-  aus: 'ruht', erschoepft: 'nichts mehr zu holen', keinWald: 'kein Wald', keinWasser: 'kein Wasser',
+  aus: 'ruht', reift: 'Felder reifen noch', erschoepft: 'nichts mehr zu holen', keinWald: 'kein Wald', keinWasser: 'kein Wasser',
 };
 
 /** Zahl mit Vorzeichen und Tausenderpunkt (+1.234 / −56) */

@@ -35,7 +35,7 @@
 //
 // Starten (im Projektordner):
 //   npx esbuild scripts/ki-sim.ts --bundle --platform=node --outfile=dist/ki-sim.cjs && node --expose-gc dist/ki-sim.cjs
-// Optionen: --welten 12   --minuten 120   --wdh 3 (Wiederholungen der Startmessung)   --stufe leicht|normal|schwer
+// Optionen: --welten 12   --ab 0 (erste Welt überspringen: große Messungen in Teilen nebeneinander)   --minuten 120   --wdh 3 (Wiederholungen der Startmessung)   --stufe leicht|normal|schwer
 //           --passiv (Spieler ohne Einwohner)   --schnell (4 Welten, 60 min)   --liste (jede KI einzeln)
 //           --hindernis (KI2f: je Zeitpunkt ab 90 min für jeden Gegner ohne Kaufleute, aber mit mindestens 10 Bürgerhäusern,
 //                        was dem nächsten Schritt fehlt – als Tabelle über alle Welten; dazu je Gegner eine Zeile)
@@ -71,6 +71,7 @@ const sarg = (name: string, def: string): string => {
 const flag = (name: string) => process.argv.includes(`--${name}`);
 const QUICK = flag('schnell');
 const WORLDS = arg('welten', QUICK ? 4 : 12);
+const AB = arg('ab', 0);
 const MINUTES = arg('minuten', QUICK ? 60 : 120);
 const REPS = Math.max(1, arg('wdh', 3));
 const LIST = flag('liste');
@@ -82,7 +83,7 @@ const DT = 0.25; // wie im Spiel: Sekunden Spielzeit je Rechenschritt
 const MARKS = [20, 60, 90, 120, 150, 180].filter((m) => m <= MINUTES);
 if (!MARKS.includes(MINUTES)) MARKS.push(MINUTES);
 const SEEDS = [1, 2, 3, 42, 99, 123, 777, 2024, 31337, 4711, 5555, 8080, 9999, 12345, 54321, 65432, 70000, 99999, 815657, 871090];
-const seedOf = (i: number) => (i < SEEDS.length ? SEEDS[i] : 1000003 + i * 7919);
+const seedOf = (i: number) => { i += AB; return i < SEEDS.length ? SEEDS[i] : 1000003 + i * 7919; };
 
 /** Einwohner eines zügigen Spielers (Minute → Einwohner), dazwischen gerade Linien */
 const SPIELER: [number, number][] = [[0, 0], [5, 0], [30, 150], [60, 400], [90, 700], [120, 1000]];
@@ -350,7 +351,7 @@ for (let w = 0; w < WORLDS; w++) {
         decisions++;
         if (world.g.kontor(p.id, (p.brain as Brain).island)?.matLock) locked++;
       }
-      if (d - recMs > 4) { slow.push({ ms: d - recMs, kind, min: world.g.time / 60, welt: w }); slow.sort((a, b) => b.ms - a.ms); slow.length = Math.min(slow.length, 8); }
+      if (d - recMs > 4) { slow.push({ ms: d - recMs, kind, min: world.g.time / 60, welt: w + AB }); slow.sort((a, b) => b.ms - a.ms); slow.length = Math.min(slow.length, 8); }
     });
     allMs.push(t.all); aiMs.push(t.ai);
     const g = world.g;
@@ -366,7 +367,7 @@ for (let w = 0; w < WORLDS; w++) {
     if (g.time >= minT) {
       minT += 60;
       for (const p of world.ais) {
-        const key = `Welt ${w} ${persoenlichkeit(p).titel}`;
+        const key = `Welt ${w + AB} ${persoenlichkeit(p).titel}`;
         let n = 0, tiers = 0, maxId = 0, homes = 0, hungry = 0;
         for (const b of g.buildings) if (b.owner === p.id) {
           n++; maxId = Math.max(maxId, b.id);
@@ -395,7 +396,7 @@ for (let w = 0; w < WORLDS; w++) {
         h.up.push(bs.filter((b) => b.type === 'haus' && b.tier >= 1).length);
         h.built.push(bs.length);
         h.money.push(p.money);
-        const key = `Welt ${w} ${persoenlichkeit(p).titel}`, n = h.up.length;
+        const key = `Welt ${w + AB} ${persoenlichkeit(p).titel}`, n = h.up.length;
         if (stuck.has(key)) continue;
         // (a) 30 min lang mehr als 30 % unter dem Höchststand davor (erst ab 10 Häusern ab Siedlern)
         if (n >= 4) {
@@ -417,7 +418,7 @@ for (let w = 0; w < WORLDS; w++) {
     }
     if (world.g.time >= MARKS[mark] * 60 - 1e-6) {
       for (const p of world.ais) {
-        const r = snapshot(world.g, w, p);
+        const r = snapshot(world.g, w + AB, p);
         rows.get(MARKS[mark])!.push(r);
         if (HINDERNIS && MARKS[mark] >= 60) {
           kassenbuch(world.g, p, MARKS[mark]);
@@ -431,7 +432,7 @@ for (let w = 0; w < WORLDS; w++) {
             const m = hindernisse.get(MARKS[mark]) ?? new Map<string, number>();
             hindernisse.set(MARKS[mark], m);
             m.set(h.grund, (m.get(h.grund) ?? 0) + 1);
-            console.log(`  HINDERNIS Welt ${w} nach ${MARKS[mark]} min ${persoenlichkeit(p).titel}: ${h.grund} – ${h.text}`);
+            console.log(`  HINDERNIS Welt ${w + AB} nach ${MARKS[mark]} min ${persoenlichkeit(p).titel}: ${h.grund} – ${h.text}`);
           }
         }
         if (MARKS[mark] >= 60) maxOver = Math.max(maxOver, r.einw / r.grenze - 1);
@@ -446,7 +447,7 @@ for (let w = 0; w < WORLDS; w++) {
     if (!warn.has(k)) warn.set(k, []);
     warn.get(k)!.push(first.get(p.id) ?? Infinity);
   }
-  if (LIST) for (const m of MARKS) for (const r of rows.get(m)!.filter((y) => y.welt === w)) {
+  if (LIST) for (const m of MARKS) for (const r of rows.get(m)!.filter((y) => y.welt === w + AB)) {
     console.log(`  Welt ${r.welt} nach ${m} min ${r.name.padEnd(18)} ${r.art.padEnd(10)} Geld ${Math.round(r.geld).toString().padStart(6)} · Einw ${r.einw}/${Math.round(r.grenze)} · Häuser ${r.haeuser} [${r.stufen.join('/')}] · Kontore ${r.kontore} · Soldaten ${r.soldaten} · Kriegsschiffe ${r.kriegsschiffe} · Schiffe ${r.schiffe} · Betriebe ${r.betriebe}/${r.angeschl}/${r.arbeiten} · Hunger ${r.hunger}`);
   }
 }

@@ -97,8 +97,8 @@ Licht, Wiese und alte Figuren kommen direkt aus `src/render/`. Liegt `<id>-fern.
 - **Haut unter Kleidung löschen,** sonst sticht sie beim Gehen durch.
 - **Farben:** Im Spiel-Licht wirkt alles heller und blasser. `backen` gleicht das aus (`hell`, `satt`).
 - **Falten im Relief:** kleiner als etwa 2 Bildpunkte sieht man nicht; Stoffmuster lieber etwas zu groß.
-- **Schatten im Spiel** liegt etwa 0,1 Felder neben den Füßen (Einstellung `bias` in `scene.ts`); dadurch wirken Figuren in der
-  Spielansicht leicht schwebend. Das liegt nicht am Modell.
+- **Schatten im Spiel** setzt direkt an den Füßen an; dünne Beine verschwimmen darin, deshalb legt das Spiel zusätzlich einen weichen Fleck
+  unter jede Figur (`fuss` je Art in `src/render/figuren.ts`, bei neuen Tieren und Fahrzeugen dort eintragen).
 
 ## Proben
 
@@ -163,6 +163,9 @@ Karrenzieher, Jäger und Fischer haben Körper und Skelett des Arbeiters, aber e
   - Boot: der Fischer sitzt bei `plaetze` auf der Bank; `rudern` läuft bei beiden im selben Takt (gleich lang, gleichzeitig starten). Beim Netzwerfen
     und Einholen spielt das Boot `treiben` (Riemen eingezogen). `wasser` nennt die Höhe des Wasserspiegels am Rumpf.
   - In `stehen` ruht der Karren auf seinen Stützen; der Karrenzieher steht dann frei davor und hält ihn nicht.
+- **Ladungen in der Fern-Fassung:** Alle Ladungen liegen am selben Platz, zu sehen ist immer nur eine. Beim Backen darf deshalb auf jede nur der
+  Karren Schatten werfen (`schatten_von` in `lib/backen.py`), sonst werden Pritsche und Ladung fast schwarz. Das Protokoll nennt den Mittelwert des
+  Schattenbilds: nah und fern etwa gleich (rund 0,7).
 - **Nur Bewegungen oder Fern-Fassung neu:** `karren.py fertig` und `fischerboot.py fertig` nehmen die vorhandenen Nah-Bilder aus dem Lager (rund 1 Minute).
 - **Kniffe:** `drehmitte` (in `bewegungen.py`) legt fest, um welche Mitte sich der Unterarm dreht, damit er nicht umklappt. `unsichtbar(f, von, bis)` hält ein
   verstecktes Teil still, solange es nicht zu sehen ist. `fern_nach` rückt Teile der Fern-Fassung nach (der Umhang ist dort ein eigenes grobes Teil, `umhang_weit`; mit der Haut verschmolzen bekäme das dünne Tuch Löcher). `rollt=True` sagt dem
