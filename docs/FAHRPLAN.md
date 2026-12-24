@@ -33,8 +33,8 @@ Akt 2 und 3 werden **erst nach Akt 1** gebaut. Vorher gibt es dafür ein eigenes
 | Test auf dem iPhone des Nutzers | offen |
 
 ### Reihenfolge
-1. ✅ Große Inseln (Version 11), Gegner (Version 12).
-2. Figuren-Probe ist gezeigt; nach Freigabe alle Figuren, Soldaten und Tiere, dann die 16 fehlenden Gebäude.
+1. ✅ Große Inseln (Version 11), Gegner (Version 12), Felder und Weiden (Version 13).
+2. 🔧 Figuren-Probe freigegeben, Welle 1 in Arbeit: alle Figuren, Soldaten und Tiere, dann die 16 fehlenden Gebäude.
 3. ✅ Felder und Weiden (L4); offen: Leben in der Stadt (G3b).
 4. Ureinwohner (S4), Kampf-Feinheiten (M2).
 5. Prestigebauten, Plätze, Flüsse und Brücken (L3/L5).

@@ -290,6 +290,8 @@ check(ms < 15, `Neu-Rechnen beim Ziehen schnell genug (${ms.toFixed(1)} ms)`);
     // Start dieses Strichs = Ende des vorigen (schon gebaut)
     var lastStart = await page.evaluate(() => window.__ui.build.roadStart);
     const pf = await scr(...f);
+    // Liegt der alte Plan zufällig ganz auf dem schon gebauten Weg, ist ✓ zu Recht grau: dann zuerst das Ziel wirken lassen
+    if (await page.evaluate(() => document.querySelector('#hintOk').disabled)) { console.log('(Hinweis: ✓ war grau, alter Plan liegt auf dem gebauten Weg – ✓ erst nach dem Tipp)'); await tap(pf); }
     await page.evaluate(([x, y]) => {
       const c = document.querySelector('#c');
       for (const type of ['pointerdown', 'pointerup']) c.dispatchEvent(new PointerEvent(type, { pointerId: 9, clientX: x, clientY: y, bubbles: true, pointerType: 'touch', isPrimary: true, button: 0 }));
