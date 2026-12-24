@@ -70,6 +70,8 @@ export interface NativeVillage {
   gives: GoodId[];
   /** nach einem Angriff des Spielers: nie wieder Handel mit ihm */
   hostile: boolean;
+  /** der Spieler hat dieses Dorf selbst angegriffen (beim nächsten friedlichen Dorf wird wieder gefragt) */
+  angegriffen?: boolean;
   /** Ergiebigkeit 0,4 … 1 (magere Insel = weniger Vorrat) */
   kraft: number;
   /** Vorrat der gegebenen Ware (t) */
@@ -307,17 +309,26 @@ export function open(g: Game, chief: Building): NativeOffer | null {
 /** Sind die Ureinwohner nach einem Angriff des Spielers verfeindet? */
 export function verfeindet(g: Game): boolean { return st(g).villages.some((v) => v.hostile); }
 
+/** Muss vor einem Angriff auf das Dorf dieser Insel gefragt werden? Je Dorf einmal: solange es der Spieler noch nicht
+ *  angegriffen hat – auch wenn die anderen Dörfer schon verfeindet sind (das Gold geht je Insel einzeln verloren). */
+export function angriffFragen(g: Game, island: number): boolean {
+  const v = village(g, island);
+  return v ? !v.angegriffen : !verfeindet(g);
+}
+
 /** Folgen eines Angriffs in einfachen Worten (Rückfrage vor dem Angriff); island = Insel des angegriffenen Dorfs.
- *  Das Gold steht nur da, wo es auch welches gibt. */
+ *  Das Gold steht nur da, wo es auch welches gibt; Handel und Fluch nur, solange sie noch nicht verloren bzw. da sind. */
 export function angriffsFolgen(g: Game, island: number): string {
-  const gold = g.islands[island]?.gold ? ' Zerstörst du das Dorf, versiegt das Gold dieser Insel.' : '';
-  return `<b>Kein Dorf der ${VOLK} handelt je wieder mit dir.</b> Etwa 20 Minuten liegt ein Fluch über deinen Inseln${g.opts.ereignisse === 'aus' ? '' : ': Feuer, Pest und Dürre kommen dann öfter'}.${gold} Das lässt sich nicht rückgängig machen.`;
+  const gold = g.islands[island]?.gold ? 'Zerstörst du das Dorf, versiegt das Gold dieser Insel. ' : '';
+  if (verfeindet(g)) return `${gold ? `<b>${gold.trim()}</b> ` : ''}Dieses Dorf hast du noch nicht angegriffen. Die ${VOLK} handeln schon nicht mehr mit dir, aber sie leben hier in Frieden. Zerstörte Hütten kommen nicht wieder.`;
+  return `<b>Kein Dorf der ${VOLK} handelt je wieder mit dir.</b> Etwa 20 Minuten liegt ein Fluch über deinen Inseln${g.opts.ereignisse === 'aus' ? '' : ': Feuer, Pest und Dürre kommen dann öfter'}. ${gold}Das lässt sich nicht rückgängig machen.`;
 }
 
 /** Ein Dorfgebäude wird getroffen (combat.ts, vor dem Schaden). false = kein Schaden (nur der Spieler kann Dörfer angreifen) */
 export function dorfGetroffen(g: Game, b: Building, from: number): boolean {
   if (from !== HUMAN) return false;
   const v = dorfVon(g, b);
+  if (v) v.angegriffen = true;
   if (!v || v.hostile) return true;
   for (const o of st(g).villages) o.hostile = true;
   curse(g, HUMAN, FLUCH);

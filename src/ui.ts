@@ -39,7 +39,7 @@ import { NativesWindow } from './ui/natives';
 // (L5) Inselkarte beim Anfahren und Antippen einer Insel
 import { Inselkarte } from './ui/inselkarte';
 import { inselAmPunkt } from './erkunden';
-import { amDorf, angriffsFolgen, dorfLand, dorfRadius, dorfVon, verfeindet } from './natives'; // (S4)
+import { amDorf, angriffFragen, angriffsFolgen, dorfLand, dorfRadius, dorfVon } from './natives'; // (S4)
 import { dockAt } from './trade';
 
 export { costText };
@@ -454,7 +454,7 @@ export class UI {
     if (atWar(g, HUMAN, owner)) { go(); return; }
     // Ureinwohner: nur auf ausdrücklichen Befehl nach deutlicher Rückfrage, kein Krieg
     if (p.natives) {
-      if (verfeindet(g)) { go(); return; } // (S4) die Folgen sind schon da
+      if (!angriffFragen(g, island)) { go(); return; } // (S4) dieses Dorf greift er schon an, die Folgen sind bekannt
       this.ask('🪶 Wirklich die Ureinwohner angreifen?', angriffsFolgen(g, island), '⚔️ Trotzdem angreifen', go);
       return;
     }

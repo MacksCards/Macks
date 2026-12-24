@@ -844,8 +844,16 @@ export class Game {
     return id ? this.byId.get(id) : undefined;
   }
   kontor(owner = HUMAN, island = -1): Building | undefined {
-    return this.buildings.find((b) => b.type === 'kontor' && b.owner === owner && (island < 0 || b.island === island));
+    // nur die Kontore durchsehen (dieselbe Reihenfolge wie in buildings): Jedes Haus fragt in jedem Spielschritt danach,
+    // und die Hütten der Ureinwohner (S4) stehen in der Liste vor allen anderen Gebäuden.
+    // Gebäude kommen hinten dazu; beim Abreißen entsteht eine neue Liste – dann wird neu gesammelt.
+    const bs = this.buildings, m = this.kontorListe;
+    if (m.von !== bs || m.n > bs.length || (m.n && bs[m.n - 1] !== m.letztes)) { m.von = bs; m.n = 0; m.l = []; }
+    for (; m.n < bs.length; m.n++) { const b = m.letztes = bs[m.n]; if (b.type === 'kontor') m.l.push(b); }
+    return m.l.find((b) => b.owner === owner && (island < 0 || b.island === island));
   }
+  /** gemerkte Kontore für kontor(): aus welcher Liste, wie weit gelesen */
+  private kontorListe: { von: Building[] | null; n: number; letztes?: Building; l: Building[] } = { von: null, n: 0, l: [] };
   myShips() { return this.ships.filter((s) => s.owner === HUMAN); }
 
   private stamp(b: Building, val: number) {
@@ -2645,6 +2653,7 @@ export class Game {
     tickCombat(this, dt);
     for (const p of this.players) if (p.ai && p.brain) thinkAI(this, p, dt);
     for (const p of this.players) {
+      if (p.natives) continue; // (S4) keine Taler, keine Steuern: spart das Durchzählen aller Gebäude je Spielschritt
       const { tax, upkeep } = this.incomePerMinute(p.id);
       p.money += ((tax - upkeep) / 60) * dt;
       this.tickDebt(p, dt);
@@ -2656,6 +2665,19 @@ export class Game {
   }
 
   private regrow(dt: number) {
+    this.landRegrow(dt);
+    // (L4) Felder: nur die angelegten; auf wenig fruchtbaren Inseln wachsen sie langsamer (so wie dort auch gearbeitet wird)
+    for (const b of this.buildings) if (b.felder?.length) {
+      const rl = REGEN.feld * dt * this.fertility(b.type, b.x, b.y);
+      for (const k of b.felder) if (this.feld[k] < 1) this.feld[k] = Math.min(1, this.feld[k] + rl);
+    }
+    pflegeWald(this, dt);
+  }
+
+  /** Nachwachsen auf Land und Fischgründen. Bewusst für sich, ohne Gebäude: Der Browser verwirft den schnellen Code einer
+   *  Funktion, sobald ein neu gebautes Gebäude anders aussieht als die bisherigen – stand beides zusammen, lief diese
+   *  lange Schleife danach jedes Mal eine Weile langsam (Rechentest: hunderte Male in 60 Minuten). */
+  private landRegrow(dt: number) {
     const rb = REGEN.baum * dt, rf = REGEN.fisch * dt, rw = REGEN.wild * dt, rg = REGEN.weide * dt;
     // nur Felder, auf denen etwas nachwachsen kann: Land und Fischgründe (das tiefe Meer – in großen Welten der
     // größte Teil – wird übersprungen). Land bleibt Land und Wasser Wasser, die Liste gilt also das ganze Spiel.
@@ -2678,12 +2700,6 @@ export class Game {
         if (this.weide[k] < 1) this.weide[k] = Math.min(1, this.weide[k] + rg);
       }
     }
-    // (L4) Felder: nur die angelegten; auf wenig fruchtbaren Inseln wachsen sie langsamer (so wie dort auch gearbeitet wird)
-    for (const b of this.buildings) if (b.felder?.length) {
-      const rl = REGEN.feld * dt * this.fertility(b.type, b.x, b.y);
-      for (const k of b.felder) if (this.feld[k] < 1) this.feld[k] = Math.min(1, this.feld[k] + rl);
-    }
-    pflegeWald(this, dt);
   }
 
   /** Arbeitsgang beginnen: Ziel wählen (reifer Baum / ergiebigstes Feld). false = nichts mehr da */

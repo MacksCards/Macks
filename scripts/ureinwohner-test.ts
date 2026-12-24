@@ -8,7 +8,7 @@ import { cursed, ignite } from '../src/events';
 import { markErkundet, inselInfo } from '../src/erkunden';
 import { Game, HUMAN, type Building, type SaveData, type Ship } from '../src/game';
 import {
-  angriffsFolgen, soldatenImDorf,
+  angriffFragen, angriffsFolgen, soldatenImDorf,
   BEDARF_JE_MIN, KURS, VORRAT_JE_MIN, amDorf, bedarf, bekannt, bekanntesDorf, dorfAm, dorfLand, dorfZahl, open, quellen, tauschen, vorrat, village,
   villages, wunsch, type NativeVillage,
 } from '../src/natives';
@@ -266,6 +266,8 @@ function kontorBei(g: Game, island: number, owner = HUMAN): Building | null {
   check('Angriff: kein Dorf handelt mehr, Fluch', v.hostile && andere.every((x) => x.hostile) && !fluchVorher && cursed(g, HUMAN) && msg.some((t) => /handeln nie wieder/.test(t)));
   check('Gold bleibt, solange das Dorf steht', g.islands[v.island].gold === gold && gold > 0);
   const f0 = g.time;
+  // je Dorf einmal fragen: das angegriffene nicht noch einmal, die anderen schon – mit ihrem eigenen Gold
+  check('Rückfrage je Dorf: das angegriffene Dorf nicht noch einmal, die friedlichen schon', !angriffFragen(g, v.island) && andere.length > 0 && andere.every((x) => angriffFragen(g, x.island)));
   check('Rückfrage: das Gold steht nur da, wo es welches gibt', /versiegt das Gold/.test(angriffsFolgen(g, v.island)) && g.islands.every((i) => /Gold/.test(angriffsFolgen(g, i.id)) === i.gold > 0));
   // eigenes Kontor mit laufender Goldmine (mit Weg) auf derselben Insel: sie muss mit dem Dorf stillstehen
   const kontor = (() => { const i = g.islands[v.island]; for (let y = i.y0; y <= i.y1; y++) for (let x = i.x0; x <= i.x1; x++) if (g.canPlace('kontor', x, y, HUMAN, true).ok) return g.placeNeutral('kontor', x, y, HUMAN); return null; })()!;
@@ -299,6 +301,23 @@ function kontorBei(g: Game, island: number, owner = HUMAN): Building | null {
   // Spielstand mit zerstörtem und verfeindetem Dorf
   const h = Game.fromSave(JSON.parse(JSON.stringify(g.serialize())) as SaveData);
   check('Feindschaft und Zerstörung überstehen das Laden', villages(h).every((x) => x.hostile) && village(h, v.island) === null && h.islands[v.island].gold === 0);
+}
+
+// ---------- 7b. Zweites Dorf mit Gold, nachdem ein Dorf ohne Gold angegriffen wurde ----------
+{
+  let seed = 1, g = Game.create(seed, 3, { weltgroesse: 448 });
+  const gold = (x: { island: number }) => g.islands[x.island].gold > 0;
+  while (!(villages(g).some(gold) && villages(g).some((x) => !gold(x)))) g = Game.create(++seed, 3, { weltgroesse: 448 });
+  const a = villages(g).find((x) => !gold(x))!, b = villages(g).find(gold)!;
+  g.players[HUMAN].money = 1e6; g.seen.fill(1); run(g, 2); g.time = 4000;
+  check('vor dem ersten Angriff: Rückfrage bei beiden, Gold nur beim zweiten', angriffFragen(g, a.island) && angriffFragen(g, b.island) && !/Gold/.test(angriffsFolgen(g, a.island)) && /Gold/.test(angriffsFolgen(g, b.island)), `Welt ${seed}`);
+  const us = [0, 1, 2].map((i) => spawnUnit(g, 'infanterie', HUMAN, a.platz[0] + i - 1, a.platz[1]));
+  orderAttack(g, us, a.huts[0]);
+  for (let i = 0; i < 240 && !a.hostile; i++) g.tick(0.25);
+  const text = angriffsFolgen(g, b.island);
+  check('zweites Dorf mit Gold: es wird wieder gefragt, das Gold steht vorn', a.hostile && b.hostile && !angriffFragen(g, a.island) && angriffFragen(g, b.island) && /^<b>Zerstörst du das Dorf, versiegt das Gold/.test(text), text);
+  const h = Game.fromSave(JSON.parse(JSON.stringify(g.serialize())) as SaveData);
+  check('… auch nach dem Laden', !angriffFragen(h, a.island) && angriffFragen(h, b.island));
 }
 
 // ---------- 8. Spielstand ----------

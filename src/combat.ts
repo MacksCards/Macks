@@ -814,7 +814,7 @@ function acquire(g: Game, owner: number, x: number, y: number, r: number, opts: 
   }
   if (opts.buildings && !best) {
     for (const b of g.buildings) {
-      if (!atWar(g, owner, b.owner) || (isl !== undefined && b.island !== isl) || safe(b)) continue;
+      if ((isl !== undefined && b.island !== isl) || !atWar(g, owner, b.owner) || safe(b)) continue;
       const t: Target = { kind: 'bau', b, owner: b.owner };
       const d = dist(g, x, y, t) + (BUILDINGS[b.type].tower ? 0 : BUILDINGS[b.type].paint ? 3 : 1.5);
       if (d < bd) { bd = d; best = t; }

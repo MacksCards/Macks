@@ -215,6 +215,39 @@ for (const [w, h] of [[852, 393], [667, 375]]) {
   check(`${w}: die Warnung verschwindet, wenn sie nicht mehr gilt`, await page.evaluate(() => !document.querySelector('#logToasts')?.textContent.includes('Nicht angreifen')));
   check(`${w}: nach dem Angriff kein Handel mehr`, /nie wieder/.test(await page.locator('.box.natives').textContent()));
   await tipp('.box.natives .dx');
+  // 10b) zweites, noch friedliches Dorf: ein Tipp auf eine Hütte fragt wieder; danach beim selben Dorf nicht mehr
+  p = await page.evaluate(() => {
+    const g = window.__game(), ui = window.__ui, { c } = window.__dorf(), c2 = g.buildings.find((b) => b.type === 'haeuptling' && b !== c);
+    if (!c2) return null;
+    window.__c2 = c2; g.islands[c2.island].gold = Math.max(1, g.islands[c2.island].gold); g.seen.fill(1);
+    const huts = g.buildings.filter((b) => b.type === 'huette' && b.island === c2.island);
+    const m = huts.reduce((a, b) => [a[0] + b.x / huts.length, a[1] + b.y / huts.length], [0.5, 0.5]);
+    window.__m = m;
+    window.__alt = window.__soldaten.map((u) => [u.x, u.y]);
+    window.__soldaten.forEach((u, i) => { u.x = m[0] + i * 0.7; u.y = m[1]; u.path = []; u.target = undefined; u.goal = undefined; u.hp = 60; });
+    ui.selectUnits(window.__soldaten); window.__schau({ x: m[0] + 3, y: m[1] }, 24);
+    window.__frei = () => { for (const h of huts) { if (!g.byId.has(h.id)) continue; const q = window.__px(h, 1), t = window.__view.pick(q[0], q[1], true), e = document.elementFromPoint(q[0], q[1]); if (e?.id === 'c' && t && t[0] === h.x && t[1] === h.y) return q; } return null; };
+    return window.__frei();
+  });
+  await page.waitForTimeout(900);
+  p = p && await page.evaluate(() => window.__frei());
+  await page.touchscreen.tap(p?.[0] ?? 5, p?.[1] ?? 5);
+  await page.waitForTimeout(500);
+  await foto('zweites-dorf');
+  const frage2 = await page.evaluate(() => document.querySelector('.box.ask')?.textContent ?? '');
+  check(`${w}: zweites Dorf mit Gold: Rückfrage nennt das Gold, niemand greift vorher an`, /versiegt das Gold/.test(frage2) && !/Fluch/.test(frage2) && await page.evaluate(() => window.__soldaten.every((u) => u.target === undefined)), frage2.replace(/\s+/g, ' ').trim());
+  check(`${w}: die zweite Rückfrage passt ins Bild`, (await passt('.box.ask')) === '', await passt('.box.ask'));
+  await tipp('#askYes');
+  await page.evaluate(() => { const g = window.__game(); for (let i = 0; i < 160; i++) g.tick(0.25); window.__ui.updateHud(); });
+  await page.waitForTimeout(400);
+  // zurück auf den Platz: ein Soldat direkt an der Hütte bekäme sonst den Tipp ab
+  p = await page.evaluate(() => { const ui = window.__ui; window.__soldaten.forEach((u, i) => { u.x = window.__m[0] + i * 0.7; u.y = window.__m[1]; u.target = undefined; u.goal = undefined; u.path = []; }); ui.inselkarte.hide(); ui.selectUnits(window.__soldaten); window.__schau({ x: window.__m[0] + 3, y: window.__m[1] }, 24); return window.__frei(); });
+  const vorTipp = await page.evaluate(() => window.__soldaten.map((u) => u.target ?? '-').join());
+  await page.waitForTimeout(700);
+  await page.touchscreen.tap(p[0], p[1]);
+  await page.waitForTimeout(400);
+  check(`${w}: beim schon angegriffenen Dorf kommt die Frage nicht noch einmal`, await page.evaluate(() => !document.querySelector('.box.ask') || document.querySelector('#modal').classList.contains('hidden')) && await page.evaluate(() => window.__soldaten.some((u) => u.target !== undefined)), await page.evaluate((v) => `Ziele vorher ${v}, jetzt ${window.__soldaten.map((u) => u.target ?? '-').join()}, Fenster ${document.querySelector('.box.ask') ? 'da' : 'keins'}`, vorTipp));
+  await page.evaluate(() => { window.__soldaten.forEach((u, i) => { [u.x, u.y] = window.__alt[i]; u.target = undefined; u.path = []; u.goal = undefined; }); window.__ui.selectUnits([]); });
   // 11) Dorf ganz zerstören: auch die Grenzlinie verschwindet; vorher kein Wild im Dorf
   const grenze = () => page.evaluate(() => {
     const a = window.__feld, q = window.__view.border.geometry.attributes.position; let n = 0;

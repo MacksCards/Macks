@@ -7,7 +7,8 @@ g0.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
 import { orderMove, spawnUnit } from '../src/combat';
 import { Game, HUMAN } from '../src/game';
 import { villages } from '../src/natives';
-import { beruehrt, dorfAnlagen, dorfRichtung, dorfSperre, GRUNDRISS, kahl, modellStufe, type DorfTeil } from '../src/render/dorfplan';
+import { beruehrt, dorfAnlagen, dorfRichtung, dorfSperre, grasfrei, GRUNDRISS, kahl, modellStufe, type DorfTeil } from '../src/render/dorfplan';
+import { bodenAn } from '../src/landhoehe';
 import { Terrain } from '../src/render/terrain';
 import { T, WORLD_SIZES } from '../src/world';
 
@@ -68,6 +69,27 @@ check('Plan schnell gerechnet', zeit < 250, `höchstens ${zeit.toFixed(0)} ms je
   const g = Game.create(3, 2), terr = new Terrain(g), h = (x: number, z: number) => terr.heightAt(x, z), n = dorfAnlagen(g, h).length;
   villages(g)[0].weg = true;
   check('zerstörtes Dorf: Pfade und Hausrat verschwinden', dorfAnlagen(g, h).length === n - 1);
+}
+{
+  // echte Umrisse: kein Boot, Netz oder Speicher steckt in einer Hütte oder unter ihrem Dach, kein Gras in den Podesten
+  let n = 0, drin = 0, gras = 0, boote = 0, ohne = 0;
+  const wo: string[] = [];
+  for (let seed = 1; seed <= 80; seed++) {
+    const g = Game.create(seed, 2);
+    for (const a of dorfAnlagen(g, (x, z) => bodenAn(g, x, z))) {
+      n++;
+      const b = a.teile.filter((t) => t.was === 'boot').length;
+      boote += b; if (!b) ohne++;
+      for (const h of a.bauten) {
+        for (const t of a.teile) if (beruehrt(t, { ...h, was: `${h.was}-dach` })) { drin++; wo.push(`${seed} ${t.was} in ${h.was}`); }
+        const [x0, x1, z0, z1] = GRUNDRISS[h.was], c = Math.cos(h.rot), s = Math.sin(h.rot);
+        for (let i = 0; i <= 12; i++) for (let j = 0; j <= 12; j++) { const p = x0 + ((x1 - x0) * i) / 12, q = z0 + ((z1 - z0) * j) / 12; if (!grasfrei(a, h.x + p * c + q * s, h.z - p * s + q * c)) gras++; }
+      }
+    }
+  }
+  check('80 Welten: Boote, Netze und Speicher stecken in keiner Hütte und unter keinem Dach', n > 120 && drin === 0, `${n} Dörfer, ${boote} Boote${wo.length ? `, ${wo.slice(0, 5).join(', ')}` : ''}`);
+  check('… und trotzdem hat jedes Dorf Boote', ohne === 0 && boote >= n * 2.5);
+  check('kein Gras wächst durch die Podeste der Hütten', gras === 0, `${gras} Stellen`);
 }
 {
   // Regel 19: Soldaten bleiben nicht im Feuer, im Speicher, in Booten oder in einem Podest stehen und laufen darum herum
