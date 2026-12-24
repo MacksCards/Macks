@@ -203,3 +203,26 @@ cd ../kanone && $BLENDER_PY bauen.py [fein] [leicht] [backen] [figur]     # Ausg
 - **Hut fällt ab:** Beim `fallen` löst sich der Hut (Knochen `hut`) vom Kopf; darunter sitzt deshalb vollständiges Haar.
 - **`luft` in der JSON-Datei** heißt: Rutschen und Schweben werden für diese Bewegung nicht bewertet (Sturz, Rennen, rollende Räder).
 - **Fläschchen am Riemen** nur dort anbringen, wo sie frei hängen: Was halb in der Leibbinde steckt, sieht wie ein Splitter aus.
+
+## Pferd, Schwein, Rotwild (`tiere/`)
+
+`$BLENDER_PY tools/modelle/tiere/bauen.py <pferd|schwein|hirsch> <arbeitsordner>` baut alles; einzelne Stufen anhängen
+(`fein ansehen leicht backen fern gewichte bewegung`). Der Arbeitsordner behält jede Stufe, auch fertige Formen (`lager/`).
+
+- **Aufbau je Tier:** `<tier>.py` = Form in cm (Spanten für Leib und Schädel, Muskelstränge, Beine mit Sehnen), `<tier>_fein.py` = Fell,
+  Farben, Haare, `<tier>_leicht.py` = leichte Teile, Gewichte, Angaben fürs Spiel, `<tier>_gang.py` = Bewegungen.
+- **Gemeinsam:** `formbau.py` (Spanten, Stränge, Ohren, Zwischenlager), `malen.py` und `stoffe.py` (Bemalung, Stoffe), `paarhufer.py` (Klauen),
+  `leichtbau.py` (leichte Haut, Lider, Skelett, Gewichte), `gangwerk.py` (Beine, Tritte, Atem, Blinzeln, Kopf auf Bodenhöhe).
+- **Vorschau der Rohform:** `sehen.py <tier> <ordner> [cm] [ganz|kopf|beine]`.
+- **Farbvarianten:** `varianten` in der JSON-Datei; `tiere/tierfarben.ts` stellt ein Material darauf ein (`farbkanaele: "tier"`).
+  `COLOR_0`: Rot = Besitzerfarbe (Satteldecke), Grün = Fell, Blau = Langhaar und dunkle Abzeichen. Blau-Kanal des Rauheitsbilds = bleibt wie
+  gebacken (Augen, Hufe, Leder, Blesse). Schwein: Deckkraft 0,6 = Fleck, 1 = Grundfarbe. Ohne `tierfarben.ts` zeichnet three.js grelle Farben!
+- **Mähne, Schopf, Schweif, Borstenkamm** haben ausgeschnittene Ränder (`alphaMode MASK`, Grenze 0,5) – kein Sortieren nötig.
+- **Reiter:** `pferd.json` → `sattel`: Sitzpunkt, Steigbügel, Zügelpunkt in Ruhelage und je Bewegung `punkt` (x, y, z), `drehung` (Quaternion) und
+  `neigung` (Grad, + = vorn tiefer) für jedes Bild (30 je Sekunde), in den Achsen der GLB-Datei. Alles hängt am Knochen `ruecken`:
+  Wer den Reiter dort anhängt, braucht die Bahn nicht. `galoppieren` passt genau zu 2,4 Feldern je Sekunde.
+- **Hirsch und Hirschkuh** haben denselben Körper; das Geweih ist ein eigenes Teil (`geweih`, in der Fern-Fassung fest dabei).
+- **Schwein liegt** in drei Teilen: `hinlegen` → `liegen` (Schleife) → `aufstehen`; `wuehlen` und `aesen` lassen sich beliebig wiederholen.
+- **Gelernt:** `WEICH['kopf_tief']` setzen, sonst hängt die Brust am Unterkiefer und schlägt beim Äsen nach hinten. Haarwände bekommen mit
+  `NORMALEN` die Helligkeit der Haut darunter (sonst dunkle Linie auf dem Rücken). Nach `fein` immer erst `leicht`, dann `backen`.
+  Reichen die Beine nicht bis zum Boden, senkt sich das Becken von selbst („Becken gesenkt“ im Protokoll) – dann Schrittweite kürzen.
