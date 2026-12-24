@@ -150,6 +150,11 @@ Karrenzieher, Jäger und Fischer haben Körper und Skelett des Arbeiters, aber e
     weit, wie der Mann geht), zu `stehen` gehört `stehen`. Ladung (`saecke`, `kiste`, `fass`) einzeln ein- und ausblenden.
   - Boot: der Fischer sitzt bei `plaetze` auf der Bank; `rudern` läuft bei beiden im selben Takt (gleich lang, gleichzeitig starten). Beim Netzwerfen
     und Einholen spielt das Boot `treiben` (Riemen eingezogen). `wasser` nennt die Höhe des Wasserspiegels am Rumpf.
+  - In `stehen` ruht der Karren auf seinen Stützen; der Karrenzieher steht dann frei davor und hält ihn nicht.
+- **Nur Bewegungen oder Fern-Fassung neu:** `karren.py fertig` und `fischerboot.py fertig` nehmen die vorhandenen Nah-Bilder aus dem Lager (rund 1 Minute).
+- **Kniffe:** `drehmitte` (in `bewegungen.py`) legt fest, um welche Mitte sich der Unterarm dreht, damit er nicht umklappt. `unsichtbar(f, von, bis)` hält ein
+  verstecktes Teil still, solange es nicht zu sehen ist. `fern_nach` rückt Teile der Fern-Fassung nach (Umhang vor dem Wams). `rollt=True` sagt dem
+  Prüfer, dass sich hier ein Rad dreht und kein Fuß aufsetzt.
 
 ## Schaf (`schaf/`)
 

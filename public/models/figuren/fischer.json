@@ -1,0 +1,85 @@
+{
+ "id": "fischer",
+ "datei": "fischer.glb",
+ "fern": "fischer-fern.glb",
+ "hoehe": 1.0,
+ "besitzerfarbe": false,
+ "bewegungen": [
+  {
+   "name": "rudern",
+   "dauer": 2.4,
+   "weg": 1.35,
+   "schleife": true,
+   "luft": true,
+   "sitzt": true
+  },
+  {
+   "name": "netz_werfen",
+   "dauer": 3.8,
+   "weg": 0.0,
+   "schleife": true,
+   "treffer": 2.432,
+   "trefferpunkt": [
+    0.05,
+    0.057,
+    1.18
+   ]
+  },
+  {
+   "name": "netz_einholen",
+   "dauer": 4.4,
+   "weg": 0.0,
+   "schleife": true
+  },
+  {
+   "name": "gehen",
+   "dauer": 1.1333,
+   "weg": 0.74,
+   "schleife": true
+  },
+  {
+   "name": "stehen",
+   "dauer": 7.2,
+   "weg": 0.0,
+   "schleife": true
+  }
+ ],
+ "massstab": 0.5,
+ "teile": {
+  "buendel": [
+   "netz_werfen"
+  ],
+  "wurfnetz": [
+   "netz_werfen"
+  ],
+  "leine": [
+   "netz_werfen",
+   "netz_einholen"
+  ],
+  "fang": [
+   "netz_einholen"
+  ]
+ },
+ "wasser": 0.057,
+ "dollen": {
+  "links": [
+   0.425,
+   0.33,
+   0.29
+  ],
+  "rechts": [
+   -0.425,
+   0.33,
+   0.29
+  ]
+ },
+ "boot": {
+  "modell": "fischerboot",
+  "bewegungen": {
+   "rudern": "rudern",
+   "netz_werfen": "treiben",
+   "netz_einholen": "treiben",
+   "stehen": "treiben"
+  }
+ }
+}

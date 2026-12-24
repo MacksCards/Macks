@@ -37,6 +37,24 @@ class Frei(be.Bew):
         return aus
 
 
+def unsichtbar(f, von, bis):
+    """Zwischen von und bis ist das Teil nicht zu sehen: es wandert ruhig in seine Anfangslage zurück, statt dort umzuspringen."""
+    from scipy.spatial.transform import Rotation, Slerp
+    merk = {}
+
+    def g(ph, D, H, r):
+        S, X = f(ph, D, H, r)
+        if ph <= 0:
+            merk['an'] = (np.array(S), np.array(X))
+        if ph <= von:
+            merk['ab'] = (np.array(S), np.array(X))
+            return S, X
+        q = min((ph - von) / (bis - von), 1.0)
+        a, e = merk['ab'], merk['an']
+        return Slerp([0, 1], Rotation.from_matrix([a[0], e[0]]))(q).as_matrix(), a[1] * (1 - q) + e[1] * q
+    return g
+
+
 def neu(G):
     def f(*a, **k):
         b = Frei(*a, **k)

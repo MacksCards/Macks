@@ -13,7 +13,7 @@ Y0, Y1 = -1.16, 1.20
 T_ = 0.0080                                           # Dicke einer Planke
 KANTEN = [0.0, 0.22, 0.40, 0.56, 0.71, 0.855, 1.0]
 _w = PchipInterpolator([0, 0.03, 0.09, 0.20, 0.35, 0.50, 0.62, 0.80, 1.0], [0.012, 0.062, 0.152, 0.275, 0.378, 0.424, 0.432, 0.392, 0.292])
-_k = PchipInterpolator([0, 0.05, 0.12, 0.25, 0.50, 0.75, 0.90, 1.0], [0.215, 0.118, 0.062, 0.034, 0.028, 0.036, 0.062, 0.095])
+_k = PchipInterpolator([0, 0.05, 0.12, 0.25, 0.50, 0.75, 0.90, 1.0], [0.135, 0.076, 0.047, 0.034, 0.028, 0.034, 0.050, 0.068])
 _s = PchipInterpolator([0, 0.15, 0.35, 0.60, 0.80, 1.0], [0.530, 0.455, 0.396, 0.372, 0.386, 0.425])
 _a = PchipInterpolator([0, 0.20, 0.50, 0.80, 1.0], [1.20, 0.92, 0.60, 0.70, 0.88])
 
@@ -106,7 +106,7 @@ def planke(b, i, seite):
     if i < 2:
         zeilen.insert(-1, rumpf(sl, (q0 + q1) / 2, aus(0.5) + 0.0006, seite))
     le = flaeche(zeilen, seite < 0)
-    fe = flaeche([rumpf(sl[::2 if i else 2], q, 1.5 * T_, seite) for q in (KANTEN[2 * i], KANTEN[2 * i + 2])], seite < 0) if i < 3 else False
+    fe = flaeche([rumpf(sl, q, 1.6 * T_, seite) for q in (KANTEN[i], KANTEN[i + 1])], seite < 0)
     b.dazu(le, f, 'boot', muster=lambda o: np.zeros(len(szene.dreiecke(o)), int), kaefig=0.006, fern=fe)
 
 
@@ -121,13 +121,13 @@ def flaeche(zeilen, drehen=False, name='haut'):
 
 
 def innenhaut(b, seite):
-    sl = np.array([0.02, 0.07, 0.14, 0.24, 0.37, 0.50, 0.64, 0.80, 0.90, 0.99])
+    sl = np.array([0.02, 0.07, 0.14, 0.24, 0.37, 0.50, 0.64, 0.80, 0.90, 1.0])
     z = []
-    for q in (0.30, 0.45, 0.62, 0.80, 1.0):
+    for q in (0.08, 0.30, 0.45, 0.62, 0.80, 1.0):
         z.append(rumpf(sl, q, -0.0006, seite))
     le = flaeche(z, seite > 0)
     le.data.shade_smooth()
-    fe = flaeche([rumpf(sl[1::2], q, 0.0, seite) for q in (0.40, 1.0)], seite > 0)
+    fe = flaeche([rumpf(sl, q, 0.0, seite) for q in (0.36, 0.66, 1.0)], seite > 0)
     b.dazu(le, [], 'boot', muster=lambda o: np.zeros(len(szene.dreiecke(o)), int), kaefig=0.0061, fern=fe, bild=0.75)
 
 

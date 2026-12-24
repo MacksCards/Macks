@@ -65,12 +65,13 @@ def pullover_fein():
     man = sk.weich(a, 1.62, 1.66) * (1 - ru)
     passe = sk.weich(P[:, 2], 0.765, 0.772) * ru
     rumpf_ = strick(w * 0.118, P[:, 2], 0.0072, 0.0060)
-    arm_h = strick(wa * 0.040, la, 0.0070, 0.0060)
+    arm_h = strick(wa * 0.040, la, 0.0070, 0.0060) * sk.weich(la, 0.010, 0.040)      # auf der Schulterkugel läuft das Muster aus
     rip_r, rip_a = 0.0019 * np.cos(w * 0.118 * 2 * np.pi / 0.0105), 0.0019 * np.cos(wa * 0.040 * 2 * np.pi / 0.0100)
     zopf = 0.0024 * np.abs(np.sin(P[:, 2] * np.pi / 0.021 + np.sign(np.sin(w * 26)) * 1.57)) * (np.abs(((np.abs(P[:, 0]) + 0.0) - 0.040)) < 0.009) * (P[:, 1] < 0) * (1 - bund) * (1 - passe) * ru
     h = ru * ((1 - np.maximum(bund, passe)) * rumpf_ + np.maximum(bund, passe) * rip_r) + (1 - ru) * ((1 - man) * arm_h + man * rip_a) + zopf
     h += -0.0016 * np.exp(-((P[:, 2] - 0.767) / 0.0015) ** 2) * ru
     h += sk.knitter(P, 13, 0.0016, 44) + 0.0008 * sk.rauschen(P, 34, 2, 12)
+    h += kl.naht_flach(P)
     rd = rand_abstand(o)
     h += np.where((P[:, 2] < 0.60) | (a > 1.5), 0.0012 * np.exp(-((rd - 0.003) / 0.0025) ** 2), 0)
     sk.verschieben(o, h)
@@ -174,7 +175,7 @@ def aermel():
 
 BAUEN.append('aermel')
 EXTRA = dict(hut=70, buendel=18, wurfnetz=70, fang=30, leine=6)
-FERN = 990
+FERN = 925
 LOSE = ('buendel', 'wurfnetz', 'fang', 'leine')
 SCHICHT = [('pullover', 'kopf', 0.005), ('rollkragen', 'kopf', 0.003), ('pullover', 'hose', 0.006), ('stulpen', 'hose', 0.004), ('stulpen', 'stiefel', 0.002), ('aermel_l', 'hand_l', 0.003), ('aermel_r', 'hand_r', 0.003)]
 
@@ -281,7 +282,7 @@ def bewegungen(arm, so):
         if ph > 0.64:
             X = e_ - [0, 0, 0.16 * min((ph - 0.64) / 0.10, 1)]
         return dreh(55 * (1 - q) ** 1.5 * (ph < 0.64), 110 * q + 20, 0), X
-    b.frei('last', flug)
+    b.frei('last', ab.unsichtbar(flug, 0.76, 0.97))
 
     def leine(ph, D, H, r, b=b):
         a = r.punkt(D, H, 'werkzeug_r', G['r'][0])
@@ -292,11 +293,11 @@ def bewegungen(arm, so):
         b._laenge[round(ph * b.bilder)] = b._l
         return _lang_nach(d), a
     b._laenge = {}
-    b.frei('gehaenge', leine)
+    b.frei('gehaenge', ab.unsichtbar(leine, 0.76, 0.97))
     sicht = ab.stufe((0, 0.001), (LOS + 0.01, 0.001), (LOS + 0.02, 1), (0.735, 1), (0.75, 0.001), (1, 0.001))
     b.groesse = {'werkzeug_r': ab.stufe((0, 1), (LOS - 0.004, 1), (LOS + 0.012, 0.001), (0.825, 0.001), (0.85, 1), (1, 1)),
                  'last': ab.stufe((0, 0.001), (LOS - 0.004, 0.001), (LOS + 0.006, 0.12), (0.47, 0.45), (0.54, 0.88), (0.60, 1.0), (0.735, 1.0), (0.75, 0.001), (1, 0.001)),
-                 'gehaenge': lambda ph, b=b: np.array([sicht(ph), sicht(ph), sicht(ph) * b._laenge.get(round(ph * b.bilder), 1.0)])}
+                 'gehaenge': lambda ph, b=b: np.array([sicht(ph), sicht(ph), sicht(ph) * b._laenge.get(round(ph * b.bilder) % b.bilder, 1.0)])}
     B.append(b)
     # --- netz_einholen: Hand über Hand die Leine herein, dann den vollen Beutel über die Bordwand heben und abstellen ---
     b = Neu(rig, 'netz_einholen', 4.4)
@@ -368,10 +369,10 @@ def bewegungen(arm, so):
         b._laenge[round(ph * b.bilder)] = l
         return _lang_nach(d), a
     b._laenge = {}
-    b.frei('gehaenge', leine2)
+    b.frei('gehaenge', ab.unsichtbar(leine2, 0.48, 0.98))
     s2 = ab.stufe((0, 1), (0.46, 1), (0.475, 0.001), (0.985, 0.001), (1, 1))
     b.groesse = {'schild_l': ab.stufe((0, 1), (0.975, 1), (0.980, 0.001), (0.990, 0.001), (0.992, 1), (1, 1)),
-                 'gehaenge': lambda ph, b=b: np.array([s2(ph), s2(ph), s2(ph) * b._laenge.get(round(ph * b.bilder), 1.0)])}
+                 'gehaenge': lambda ph, b=b: np.array([s2(ph), s2(ph), s2(ph) * b._laenge.get(round(ph * b.bilder) % b.bilder, 1.0)])}
     fang_ = fang
 
     def unten(ph, D, H, r):                    # leer und unsichtbar zurück ins Wasser
@@ -403,7 +404,7 @@ def bewegungen(arm, so):
     b.werkzeug('l', {0.0: be.HUEFTHAND}, pol=(1.0, 0.8, 0.0), ruhe=G['l'], an='huefte')
     b.faust('l', {0.0: 20})
     b.weich = False
-    ruht = ((-0.196, -0.040, 0.560), (0.10, -0.98, 0.10), (-0.02, -0.10, -1))
+    ruht = ((-0.170, -0.030, 0.492), (0.10, -0.98, 0.10), (0.02, -0.12, -1))
     # flache Hand als Schirm über den Augen: Daumenseite an der Stirn, Handfläche nach unten
     schirm = ((-0.058, -0.168, 0.930), (0.10, 0.92, -0.10), (0.97, -0.14, 0.08))
     b.werkzeug('r', {0.0: ruht, 0.20: ruht, 0.28: ((-0.215, -0.190, 0.740), (0.30, -0.60, 0.70), (0.45, -0.45, 0.40)), 0.36: schirm, 0.64: schirm, 0.71: ((-0.225, -0.185, 0.740), (0.30, -0.60, 0.70), (0.35, -0.55, 0.10)), 0.80: ruht}, pol=(1.0, 0.25, -0.55), ruhe=G['r'])

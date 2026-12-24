@@ -352,6 +352,12 @@ class Bau:
                     o.data.shade_smooth()
                     netz.abwickeln(o, None, t['stuecke'])
                     self._masstab(o, t['bild'])
+            for i, (o, _) in enumerate(l):       # jedes Teil an einen eigenen Platz, sonst gelten gleiche Stellen beim Packen als ein Stück
+                d = o.data.uv_layers.active.data
+                U = np.zeros(len(d) * 2, np.float32)
+                d.foreach_get('uv', U)
+                U = U.reshape(-1, 2)
+                d.foreach_set('uv', (U - U.min(0) + [4.0 * i, 0]).astype(np.float32).ravel())
             fern[g] = binden([(o, t['knochen']) for o, t in l], g or self.id)
         netz.packen(list(fern.values()), bild=256, rand=2)
         paare = [(fern[g], [o for o, _ in nah[g]], 0.012) for g in fern]

@@ -1,0 +1,66 @@
+{
+ "id": "fischerboot",
+ "datei": "fischerboot.glb",
+ "fern": "fischerboot-fern.glb",
+ "hoehe": 1.0,
+ "besitzerfarbe": false,
+ "bewegungen": [
+  {
+   "name": "rudern",
+   "dauer": 2.4,
+   "weg": 1.35,
+   "schleife": true,
+   "luft": true,
+   "schwimmt": true
+  },
+  {
+   "name": "treiben",
+   "dauer": 1.0,
+   "weg": 0.0,
+   "schleife": true,
+   "luft": true,
+   "schwimmt": true
+  }
+ ],
+ "massstab": 0.5,
+ "teile": {
+  "netz": [
+   "rudern",
+   "treiben"
+  ],
+  "koerbe": [
+   "rudern",
+   "treiben"
+  ],
+  "fische": [
+   "rudern",
+   "treiben"
+  ]
+ },
+ "ladung": [
+  "netz",
+  "koerbe",
+  "fische"
+ ],
+ "wasserlinie": 0.135,
+ "plaetze": {
+  "rudern": {
+   "figur": "fischer",
+   "versatz": [
+    0.0,
+    0.078,
+    0.06
+   ],
+   "drehung": 180
+  },
+  "fischen": {
+   "figur": "fischer",
+   "versatz": [
+    0.0,
+    0.078,
+    0.4
+   ],
+   "drehung": 90
+  }
+ }
+}
