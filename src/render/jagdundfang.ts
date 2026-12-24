@@ -79,9 +79,11 @@ export class WildLeben {
   /** Freier Platz im Revier. wald = im Wald; sonst der offenste von mehreren: Rehe treten zum Äsen auf Wiesen und Lichtungen heraus */
   private platz(r: Rudel, weit: number, wald = false): [number, number] | null {
     let best: [number, number] | null = null, bv = 1e9, gut = 0;
+    const leute = this.g.units.filter((u) => u.ship === undefined && Math.abs(u.x - r.x) < weit + 2 && Math.abs(u.y - r.z) < weit + 2);
     for (let v = 0; v < 40 && gut < 6; v++) {
       const w = this.rnd() * 6.283, l = Math.sqrt(this.rnd()) * weit, x = r.x + Math.sin(w) * l, z = r.z + Math.cos(w) * l;
       if (!this.frei(x, z, 0.3, 0.24) || (wald && this.g.tiles[this.g.idx(Math.floor(x), Math.floor(z))] !== T.Wald)) continue;
+      if (leute.some((u) => Math.hypot(u.x - x, u.y - z) < 1.6)) continue;
       if (!r.tiere.every((o) => o.tun === 'fort' || Math.hypot(o.x - x, o.z - z) > 0.6)) continue;
       if (wald) return [x, z];
       const d = this.deckung(x, z) + this.rnd() * 1.5; gut++;
@@ -119,10 +121,10 @@ export class WildLeben {
     // erlegte Tiere ersetzt der Wald nach einer Weile: ein neues tritt zwischen den Bäumen hervor
     r.tiere = r.tiere.filter((t) => t.tun !== 'fort');
     if (r.tiere.length < soll) { if ((r.nach += E.dt) > 40) { const p = this.platz(r, REVIER + 1.6, true); r.nach = 0; if (p) { const t = this.neu(r, k, p); this.gehe(r, t); } } } else r.nach = 0;
-    // Soldaten in der Nähe schrecken das Rudel auf
+    // Soldaten in der Nähe schrecken das Rudel auf (stehende nur, wenn sie fast daneben stehen)
     if ((r.wacht -= E.dt) < 0) {
       r.wacht = 0.4;
-      for (const u of this.g.units) if (u.ship === undefined && u.path.length && Math.abs(u.x - x) < 5 && Math.abs(u.y - z) < 5) this.schreck(u.x, u.y, 2.2, r);
+      for (const u of this.g.units) if (u.ship === undefined && Math.abs(u.x - r.x) < 6 && Math.abs(u.y - r.z) < 6) this.schreck(u.x, u.y, u.path.length ? 2.2 : 1.3, r);
     }
     for (const t of r.tiere) {
       const f = E.figur(t.art, t.key);
