@@ -127,6 +127,30 @@ Mit `ab=backen` oder `ab=figur` geht es schneller, wenn nur Farben oder Bewegung
 - **Umschalten auf die Fern-Fassung** erst ab etwa Kameraabstand 18, vorher sieht man die gröberen Gesichter.
 - **Relief:** `ausgabe.RELIEF_SAUBER = True` sorgt dafür, dass auch nach dem Packen kein Bildpunkt nach innen zeigt.
 
+## Leute des Alltags und ihre Fahrzeuge (`mensch/alltag.py`, `fahrzeuge/`)
+
+Karrenzieher, Jäger und Fischer haben Körper und Skelett des Arbeiters, aber eigenes Gesicht, eigene Kleidung und eigene Bewegungen.
+
+- **Bauen:** `cd tools/modelle/mensch; $BLENDER_PY alltag.py karrenzieher|jaeger|fischer [stufen] [ziel=<ordner>]`.
+  Stufen: `koerper kleider kopf form fern backen backen_fern figur` (ohne Angabe: alle). `kleider:umhang+muetze` baut nur diese Stücke,
+  `backen nur=hut+kopf` backt nur diese Teile, `probe` backt schnell und grob. Das Lager braucht die Vorlagen von Arbeiter und Soldat.
+- **Dateien:** je Figur eine (`karrenzieher.py`, `jaeger.py`, `fischer.py`: Stoffe, Schnitt, Teileliste, Bewegungen, Angaben für die JSON-Datei);
+  gemeinsam sind `alltag_kleider.py` (Kittel, Rock, Seil, Strick, Hüte), `alltag_kopf.py` (Gesichter, Bärte), `alltag_netz.py` (Netze, Fische)
+  und `alltag_bewegung.py`.
+- **Freie Teile:** `alltag_bewegung.Frei` bewegt einzelne Knochen frei im Raum (Bolzen, Wurfnetz, Fang, Leine) und lässt Teile wachsen oder
+  verschwinden. Der Umhang hängt über `haengend(…)` immer lotrecht von den Schultern, auch wenn der Jäger sich duckt.
+- **Ein- und ausschalten:** `teile` in der JSON-Datei sagt, bei welcher Bewegung ein Zusatzteil zu sehen ist (Jäger: `armbrust`, `bolzen`, `reh`;
+  Fischer: `buendel`, `wurfnetz`, `leine`, `fang`). Deshalb darf der Jäger etwas mehr Dreiecke haben (`grenze_dreiecke`): nie ist alles zugleich zu sehen.
+- **Treffer:** `zielen_schiessen` (Bolzen löst sich) und `netz_werfen` (Netz berührt das Wasser) tragen `treffer` und `trefferpunkt`.
+- **Karren und Boot:** `cd tools/modelle/fahrzeuge; $BLENDER_PY karren.py ziel=<ordner>` und `fischerboot.py ziel=<ordner>`
+  (`nurbild bild=<datei>` zeigt nur die feine Vorlage). `holzbau.py` baut Balken und Bretter mit Maserung, Nägeln und abgenutzten Kanten.
+- **Passt zusammen:** `fahrzeuge/masse.py` ist die eine Quelle für alles Gemeinsame – Höhe der Deichselgriffe, Radumfang und Schrittlänge, Ruderbank,
+  Riemenschlag. Wer dort etwas ändert, baut Mensch **und** Fahrzeug neu.
+  - Karren: steht `versatz` hinter dem Karrenzieher; zu `ziehen` gehört `rollen_schwer`, zu `ziehen_leer` gehört `rollen` (die Räder drehen sich genau so
+    weit, wie der Mann geht), zu `stehen` gehört `stehen`. Ladung (`saecke`, `kiste`, `fass`) einzeln ein- und ausblenden.
+  - Boot: der Fischer sitzt bei `plaetze` auf der Bank; `rudern` läuft bei beiden im selben Takt (gleich lang, gleichzeitig starten). Beim Netzwerfen
+    und Einholen spielt das Boot `treiben` (Riemen eingezogen). `wasser` nennt die Höhe des Wasserspiegels am Rumpf.
+
 ## Schaf (`schaf/`)
 
 `$BLENDER_PY tools/modelle/schaf/bauen.py <arbeitsordner>` baut alles; einzelne Stufen anhängen, um Zeit zu sparen
@@ -152,3 +176,30 @@ Mit `ab=backen` oder `ab=figur` geht es schneller, wenn nur Farben oder Bewegung
 - **Farben schnell nachstellen:** `SCHAF_ROH=1` vor dem Aufruf nimmt die gebackenen Rohbilder vom letzten Mal und mischt nur Farbe,
   Schatten und Relief neu (Stufe `backen`; nur gültig, solange `leicht` nicht neu lief).
 - **Größe im Spiel:** `massstab` in `schaf.json` (0,55; etwas größer als lebensecht, damit man es auf dem Handy gut erkennt).
+
+## Musketier, Kanonier und Geschütz (`mensch/schuetzen.py`, `kanone/`)
+
+Beide Schützen haben Körper, Skelett und Werkzeuge vom Schwertkämpfer, aber eigenes Gesicht, eigene Kleidung und eigenes Gerät.
+Vorher müssen im Lager (`FIGUREN_LAGER`) die Teile von Holzfäller und Schwertkämpfer liegen (`bauen.py … bis=fein`).
+
+```bash
+cd tools/modelle/mensch
+$BLENDER_PY schuetzen.py musketier                      # alles, etwa 25 Minuten auf einem Kern
+$BLENDER_PY schuetzen.py kanonier kleider:weste+binde   # nur einzelne Kleidungsstücke neu
+$BLENDER_PY schuetzen.py kanonier figur ziel=<ordner>   # nur Bewegungen und Ausgabe neu (unter 1 Minute)
+cd ../kanone && $BLENDER_PY bauen.py [fein] [leicht] [backen] [figur]     # Ausgabeordner: ZIEL=<ordner>
+```
+
+- **Dateien:** `musketier.py`, `kanonier.py` (Kleidung und Teileliste), `schuetzen_kleider.py` (gemeinsame Schnitte: Leibbinde, Seil,
+  Knöpfe …), `schuetzen_bewegungen.py` (alle Bewegungen), `kanone/form.py` (Geschütz fein), `kanone/bauen.py` (leicht, backen, bewegen).
+- **Besitzerfarbe:** Musketier Hutfeder, Leibbinde, Hose · Kanonier Kopftuch, Leibbinde. In der Fern-Fassung trennt `fernmaske`
+  die Hose an der Farbgrenze ab, damit nichts auf Strümpfe und Wams überläuft.
+- **Schuss:** `treffer` ist der Augenblick des Schusses in Sekunden. `muendung` steht in `musketier.json` bei `schiessen` und in
+  `kanone.json` (Maß des Modells). Zusätzlich gibt es Ankerknochen: `muendung` (Muskete, Rohr), `glut` (Luntenstock).
+- **Kanonier und Geschütz sind zwei Modelle.** `kanonier.json` nennt unter `geschuetz` je Bewegung, wo das Geschütz neben der Figur
+  steht, und unter `passend`, welche Bewegung des Geschützes dazu läuft (`gehen` → `rollen`, `laden_feuern` → `rueckstoss`).
+  `laden_feuern` und `rueckstoss` dauern gleich lang (4,5 s) und schießen im selben Augenblick (0,5 s).
+- **Räder:** `rollen` hat `weg` = eine Radumdrehung; Tempo im Spiel danach richten, dann rutscht nichts.
+- **Hut fällt ab:** Beim `fallen` löst sich der Hut (Knochen `hut`) vom Kopf; darunter sitzt deshalb vollständiges Haar.
+- **`luft` in der JSON-Datei** heißt: Rutschen und Schweben werden für diese Bewegung nicht bewertet (Sturz, Rennen, rollende Räder).
+- **Fläschchen am Riemen** nur dort anbringen, wo sie frei hängen: Was halb in der Leibbinde steckt, sieht wie ein Splitter aus.
