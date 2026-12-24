@@ -316,8 +316,9 @@ def strick(kz, lagen, farbe='#a98f62', z=TA - 0.002, r=0.0056, unten=0.105):
     sichern(f'{kz}_strick', o)
 
 
-def hose_schmaler(quelle, ziel, staerke=0.20):
-    """Weite Kniehose enger machen: jedes Bein zieht sich zu seiner Achse hin zusammen, bleibt aber über der Haut."""
+def hose_schmaler(quelle, ziel, staerke=0.20, bund=0.0, schaft=0.236):
+    """Weite Kniehose enger machen: jedes Bein zieht sich zu seiner Achse hin zusammen, bleibt aber über der Haut.
+    bund: so stark ist sie unter dem Knie gerafft (steckt dann im Stiefelschaft, der bis „schaft“ reicht, und bauscht sich darüber)."""
     L = holen(quelle)
     ko = holen('koerper')['koerper']
     ko.modifiers.clear()
@@ -330,6 +331,8 @@ def hose_schmaler(quelle, ziel, staerke=0.20):
         s = np.where(P[:, 0] > 0, 1, -1)
         A = np.stack([s * np.interp(P[:, 2], [0.24, 0.50], [0.100, 0.070]), np.interp(P[:, 2], [0.24, 0.50], [-0.004, -0.012])], 1)
         k = staerke * sk.maske_band(P[:, 2], 0.275, 0.475, 0.060)
+        if bund:
+            k = np.maximum(k, staerke + (bund - staerke) * sk.weich(P[:, 2], schaft + 0.069, schaft)) * sk.weich(P[:, 2], 0.535, 0.440)
         P[:, :2] = A + (P[:, :2] - A) * (1 - k)[:, None]
         szene.setze_punkte(o, P)
         sk.anlegen(o, ko, 0.0035)

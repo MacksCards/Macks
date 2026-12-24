@@ -22,6 +22,8 @@ def anmelden(wer):
     m = importlib.import_module(wer)
     T.KUERZEL[wer], T.EXTRA[wer], T.FERN[wer], T.SCHICHT[wer], T.TEILE[wer] = m.KZ, m.EXTRA, m.FERN, m.SCHICHT, m.TEILE()
     werk.KOERPER[0] = f'koerper_{m.KZ}'
+    if hasattr(m, 'fern_nach'):
+        T.__dict__.setdefault('FERN_NACH', {})[wer] = m.fern_nach
     return m
 
 
@@ -94,9 +96,13 @@ def groesse_eintragen(b):
     ob.animation_data.action = b.aktion
     for k in alle:
         pb = ob.pose.bones[k]
+        M = np.abs(np.array(pb.bone.matrix_local.to_3x3()))
+        achse = M.argmax(0)                                                  # welche Figur-Achse zu welcher Knochen-Achse gehört
+        if M.max(0).min() < 0.999:                                           # schräger Knochen: (quer, quer, längs) zählt entlang des Knochens
+            achse = np.array([0, 2, 1])
         for j in range(b.bilder + 1):
             g = np.ones(3) * b.groesse[k](j / b.bilder)                    # Zahl oder (x, y, z) in Figur-Achsen
-            pb.scale = tuple(np.abs(np.array(pb.bone.matrix_local.to_3x3()).T) @ g)
+            pb.scale = tuple(g[achse])
             pb.keyframe_insert('scale', frame=j)
         pb.scale = (1, 1, 1)
     ob.animation_data.action = None

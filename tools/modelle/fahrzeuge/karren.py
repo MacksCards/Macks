@@ -4,7 +4,10 @@ Aufruf:  $BLENDER_PY karren.py [bild=<datei.png>] [probe] [nurbild] [ziel=<ordne
 Lage: Der Ursprung liegt am Boden mitten unter der Achse; vorn ist −y (im GLB +z). Der Karrenzieher steht ACHSE davor.
 """
 from holzbau import *
+import masse
 from masse import R, SPUR, HOLM, GRIFF_Z, GRIFF_Y, ACHSE, nicken
+
+STUETZE = (-0.372, 0.072)      # Fuß der Stützen (y, z), solange die Holme waagerecht getragen werden
 
 BODEN = 0.3665               # Oberkante der Pritsche
 ACHSBOCK = np.array([0, 0, R])
@@ -199,7 +202,7 @@ def gestell(b):
             b.dazu(q.leicht, f, 'wagen', muster=streifen, bild=0.8, fern=False)
     # Stützen vorn: hängen an den Holmen, tragen den Karren im Stand
     for s in (1, -1):
-        q = Balken([(s * 0.150, -0.352, 0.338), (s * 0.150, -0.300, 0.185)], 0.0170, 0.0130, oben=(1, 0, 0), kante=0.0030, name='stuetze', saat=170 + s, mat=ei)
+        q = Balken([(s * 0.150, -0.352, 0.338), (s * 0.150, *STUETZE)], 0.0170, 0.0130, oben=(1, 0, 0), kante=0.0030, name='stuetze', saat=170 + s, mat=ei)
         bo = nagel((s * 0.1585, -0.345, 0.317), (s, 0, 0), 0.0050, 0.0022)
         material.zuweisen(bo, em)
         b.dazu(q.leicht, [q.fein, bo], 'wagen', muster=streifen, bild=0.6, fern=False)
@@ -412,6 +415,14 @@ def fass(b):
 
 
 # --- Bewegung ---
+def abgestellt():
+    """Neigung (Grad), bei der der Karren vorn auf seinen Stützen steht."""
+    y, z = STUETZE[0], STUETZE[1] - R
+    w = np.linspace(0, 25, 2501)
+    r = np.radians(w)
+    return float(w[np.argmax(y * np.sin(r) + z * np.cos(r) < -R + 0.0015)])
+
+
 KNOCHEN = [('wurzel', None, (0, 0, 0), (0, 0, 0.1)), ('wagen', 'wurzel', (0, 0, R), (0, 0, R + 0.1)),
            ('rad_l', 'wurzel', (SPUR, 0, R), (SPUR + 0.08, 0, R)), ('rad_r', 'wurzel', (-SPUR, 0, R), (-SPUR - 0.08, 0, R))]
 
@@ -423,6 +434,7 @@ def bewegungen(rig):
         dauer = masse.ZIEHEN[wer]['dauer'] * schritte
         weg = 2 * np.pi * R * umdrehungen
         b = bw.Bewegung(rig, name, dauer, weg)
+        b.extra = dict(rollt=True)
 
         def dreh_(ph, R_, t, name=name, schritte=schritte, u=umdrehungen):
             for s in 'lr':
@@ -430,7 +442,11 @@ def bewegungen(rig):
             R_[rig.nr['wagen']] = formen.drehung('x', -nicken(name, ph, schritte)) @ formen.drehung('y', 0.35 * np.sin(2 * np.pi * ph) + 0.25 * np.sin(2 * np.pi * ph * 3 + 1))
         b.zusatz.append(dreh_)
         B.append(b)
-    b = bw.Bewegung(rig, 'stehen', 1.0, 0.0)
+    b = bw.Bewegung(rig, 'stehen', 4.0, 0.0)
+
+    def ruht(ph, R_, t):                         # abgestellt: der Karren kippt nach vorn auf seine Stützen und gibt kaum sichtbar nach
+        R_[rig.nr['wagen']] = formen.drehung('x', abgestellt() + 0.04 * np.sin(2 * np.pi * ph))
+    b.zusatz.append(ruht)
     B.append(b)
     return B
 
@@ -451,7 +467,8 @@ if __name__ == '__main__':
         schau(opt['leicht'], b.leichte(), strahlen=6, ziel=(0, -0.1, 0.28), abstand=2.3, hoehe=22)
     if 'nurbild' not in sys.argv:
         b.abwickeln()
-        b.backen(ueber=1 if 'probe' in sys.argv else 2, ao=6 if 'probe' in sys.argv else 16)
+        if 'fertig' not in sys.argv:            # „fertig“: vorhandene Bilder aus dem Lager nehmen
+            b.backen(ueber=1 if 'probe' in sys.argv else 2, ao=6 if 'probe' in sys.argv else 16)
         ok = b.fertig(KNOCHEN, bewegungen, opt.get('ziel'), teile={k: ['stehen', 'rollen_schwer'] for k in ('saecke', 'kiste', 'fass')},
                       ladung=['saecke', 'kiste', 'fass'], zieher=dict(figur='karrenzieher', versatz=[0, 0, ACHSE]), griffe=[[HOLM, GRIFF_Z, -GRIFF_Y], [-HOLM, GRIFF_Z, -GRIFF_Y]])
         sys.exit(0 if ok else 1)

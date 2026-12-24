@@ -540,7 +540,8 @@ if __name__ == '__main__':
         schau(opt['leicht'], b.leichte(), winkel=(35, 145, 90, 0), strahlen=5, ziel=(0, 0, 0.25), abstand=4.2, hoehe=28, groesse=(900, 620))
     if 'nurbild' not in sys.argv:
         b.abwickeln()
-        b.backen(ueber=1 if 'probe' in sys.argv else 2, ao=6 if 'probe' in sys.argv else 16, weite=0.14)
+        if 'fertig' not in sys.argv:            # „fertig“: vorhandene Bilder aus dem Lager nehmen
+            b.backen(ueber=1 if 'probe' in sys.argv else 2, ao=6 if 'probe' in sys.argv else 16, weite=0.14)
         r = lambda *v: [round(float(q), 3) for q in v]  # noqa: E731
         ok = b.fertig(KNOCHEN, bewegungen, opt.get('ziel'), teile={k: ['rudern', 'treiben'] for k in ('netz', 'koerbe', 'fische')}, ladung=['netz', 'koerbe', 'fische'], wasserlinie=WASSER,
                       plaetze=dict(rudern=dict(figur='fischer', versatz=r(0, PLANKE, -SITZ_Y), drehung=180), fischen=dict(figur='fischer', versatz=r(0, PLANKE, -STAND_Y), drehung=90)))

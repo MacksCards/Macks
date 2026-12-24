@@ -368,6 +368,8 @@ def fernform(wer):
     k = huelle([szene.kopie(o, 'v') for o in ganz] + [Q['koerper'], Q['auge_l'], Q['auge_r']])
     k.name = 'figur_fern'
     netz.verkleinern(k, T.FERN[wer], wichtig=0.7 * sk.weich(szene.punkte(k)[:, 2], 0.82, 0.86), staerke=1.6)
+    if wer in getattr(T, 'FERN_NACH', {}):      # eigene Nacharbeit einer Figur an ihrer Fern-Haut
+        T.FERN_NACH[wer](k, {T.kurz(n): o for n, o in L.items()})
     skelett.uebertragen(vor, k, arm, W0, glatt=0)
     c = szene.punkte(k)[szene.dreiecke(k)].mean(1)
     g = 1 + 5.0 * sk.maske_kugel(c, (0, -0.10, 0.915), (0.055, 0.075, 0.060), 0.6)      # das Gesicht bekommt mehr Bildfläche

@@ -111,8 +111,8 @@ def rollkragen():
 
 
 def beinkleid():
-    kl.hose_schmaler('s_hose_roh', 'f_hose_roh', 0.24)
-    kl.hose_schmaler('s_hose', 'f_hose', 0.24)
+    kl.hose_schmaler('s_hose_roh', 'f_hose_roh', 0.26, 0.48, 0.268)
+    kl.hose_schmaler('s_hose', 'f_hose', 0.26, 0.48, 0.268)
     umfaerben('f_hose', 'f_hose', {'hose': material.wolle(FARBE['hose'], 'segeltuch', schmutz=0.5)})
 
 
@@ -131,7 +131,7 @@ def geraet():
     sichern('f_buendel_form', f1, f2)
     sichern('f_buendel', q)
     kn = holen('koerper')['skelett'].data.bones
-    for name, knochen, bau in (('wurfnetz', 'last', an.wurfnetz), ('fang', 'schild_l', an.beutel), ('leine', 'gehaenge', lambda: an.leine(np.zeros(3), np.array([0, 0, -1.0])))):
+    for name, knochen, bau in (('wurfnetz', 'last', an.wurfnetz), ('fang', 'schild_l', an.beutel), ('leine', 'gehaenge', lambda: an.leine(np.zeros(3), LEINE))):
         q, f1, f2 = bau()                              # freie Teile: Mitte = Kopf ihres Knochens
         for o in (q, f1, f2):
             szene.setze_punkte(o, szene.punkte(o) + np.array(kn[knochen].head_local))
@@ -141,6 +141,16 @@ def geraet():
 
 
 _G = {}
+LEINE = np.array([0.0, 0.042, -0.070]) / np.hypot(0.042, 0.070)      # Richtung der Leine in Ruhelage = Richtung ihres Knochens (sie wächst nur längs)
+
+
+def _lang_nach(d):
+    """Drehlage, die die Leine aus der Ruhelage in Richtung d legt."""
+    def rahmen(v, h):
+        x = np.cross(v, h)
+        x /= np.linalg.norm(x)
+        return np.stack([x, np.cross(v, x), v], 1)
+    return rahmen(d, [0.3, 1.0, 0.1]) @ rahmen(LEINE, [1.0, 0.0, 0.0]).T
 
 
 def _griff():
@@ -194,7 +204,7 @@ def TEILE():
         dict(name='buendel', fertig=True, form=[('f_buendel_form', 'buendel_nah')], fein=[('f_buendel', 'buendel')], nah=130, stuecke=3, knochen='werkzeug_r', kaefig=0.008, bild=0.7, umgebung=[]),
         dict(name='wurfnetz', fertig=True, form=[('f_wurfnetz_form', 'wurfnetz_nah')], fein=[('f_wurfnetz', 'wurfnetz')], nah=512, stuecke=60, knochen='last', kaefig=0.006, bild=0.35, umgebung=[], schnittmuster=lambda o: np.arange(len(szene.dreiecke(o))) // 2),
         dict(name='fang', fertig=True, form=[('f_fang_form', 'fang_nah')], fein=[('f_fang', 'fang')], nah=170, stuecke=4, knochen='schild_l', kaefig=0.012, bild=0.8, umgebung=[]),
-        dict(name='leine', fertig=True, form=[('f_leine_form', 'leine_nah')], fein=[('f_leine', 'leine')], nah=12, stuecke=2, knochen='gehaenge', kaefig=0.004, bild=0.15, umgebung=[]),
+        dict(name='leine', fertig=True, form=[('f_leine_form', 'leine_nah')], fein=[('f_leine', 'seil')], nah=12, stuecke=2, knochen='gehaenge', kaefig=0.004, bild=0.15, umgebung=[]),
     ]
 
 
@@ -279,10 +289,8 @@ def bewegungen(arm, so):
         d = n - a
         b._l = float(np.linalg.norm(d))
         d /= b._l
-        x = np.cross(-d, [0.3, 1.0, 0.1])
-        x /= np.linalg.norm(x)
         b._laenge[round(ph * b.bilder)] = b._l
-        return np.stack([x, np.cross(-d, x), -d], 1), a
+        return _lang_nach(d), a
     b._laenge = {}
     b.frei('gehaenge', leine)
     sicht = ab.stufe((0, 0.001), (LOS + 0.01, 0.001), (LOS + 0.02, 1), (0.735, 1), (0.75, 0.001), (1, 0.001))
@@ -357,10 +365,8 @@ def bewegungen(arm, so):
         d = n - a
         l = float(max(np.linalg.norm(d), 0.004))
         d = d / l if l > 0.02 else np.array([0, 0, -1.0])
-        x = np.cross(-d, [0.3, 1.0, 0.1])
-        x /= np.linalg.norm(x)
         b._laenge[round(ph * b.bilder)] = l
-        return np.stack([x, np.cross(-d, x), -d], 1), a
+        return _lang_nach(d), a
     b._laenge = {}
     b.frei('gehaenge', leine2)
     s2 = ab.stufe((0, 1), (0.46, 1), (0.475, 0.001), (0.985, 0.001), (1, 1))

@@ -256,6 +256,23 @@ class Bau:
         summe = {k: np.zeros((groesse, groesse, 3), np.uint8) for k in ('farbe', 'normal', 'orm')}
         nr = np.zeros((groesse, groesse), int)
         gr = list(paare)
+        fein = {q: list(dict.fromkeys(f for t in paare[q] for f in t['fein'])) for q in gr}
+        oft = [f for q in gr for f in fein[q]]
+        for q in gr:                             # viele einzelne Teile backen quälend langsam: je Gruppe zu einem Stück verbinden
+            F = [f for f in fein[q] if oft.count(f) == 1]
+            if len(F) > 1:
+                rest = [f for f in fein[q] if f not in F]
+                v = szene.verbinden(F)
+                fein[q] = [v, *rest]
+                erst = True
+                for t in self.teile:
+                    if any(f in F for f in t['fein']):
+                        t['fein'] = [f for f in t['fein'] if f not in F] + ([v] if erst else [])
+                        erst = False
+        for q in gr:                             # Teile, die ihr Bild von den Nachbarn mitnehmen
+            if not fein[q]:
+                melde('ohne eigene Feinfassung:', q, [t['name'] for t in paare[q]])
+                fein[q] = [f for p in gr if p[:2] == q[:2] for f in fein[p]] or [f for p in gr if p[1] == q[1] for f in fein[p]]
         for i, (g, k, kf) in enumerate(gr):
             T_ = paare[(g, k, kf)]
             L = szene.verbinden([szene.kopie(t['leicht'], 'backteil') for t in T_])
@@ -264,7 +281,7 @@ class Bau:
             for t in netz._uv(L.data).reshape(-1, 3, 2):
                 d.polygon([(x * groesse * 2, (1 - y) * groesse * 2) for x, y in t], fill=255)
             nr[np.asarray(m.resize((groesse, groesse), Image.BOX)) > 0] = i + 1
-            F = [f for t in T_ for f in t['fein']]
+            F = fein[(g, k, kf)]
             um = [f for t in self.teile for f in t['fein'] if t['gruppe'] is None and t['schatten'] and f not in F and (t['knochen'] == k or g is not None)]
             backen.backen([(L, F, kf)], LAGER, f'{self.kz}-teil', groesse=groesse, ueber=ueber, umgebung=um, protokoll=False, ao_weite=weite, ao_in_farbe=0.22, strahlen_ao=ao)
             for a in summe:
@@ -339,6 +356,8 @@ class Bau:
         netz.packen(list(fern.values()), bild=256, rand=2)
         paare = [(fern[g], [o for o, _ in nah[g]], 0.012) for g in fern]
         backen.backen(paare, LAGER, f'{self.kz}-fern', groesse=256, ueber=2, protokoll=False, ao_in_farbe=0.0, hell=1.0, satt=1.0, strahlen_ao=16, ao_weite=0.10)
+        for g, o in fern.items():                # Namen freihalten: in jeder Datei heißen die Teile gleich
+            o.name = o.data.name = f'{g or self.id}_fern'
         haupt = binden(nah[None], self.id)
         extra = [(binden(nah[g], g), an[g]) for g in gruppen]
         rig = bw.Rig(arm)
@@ -352,7 +371,8 @@ class Bau:
         ok1, _ = pruefer.pruefe(p)
         szene.loeschen(haupt, *[o for o, _ in extra])
         mf = ausgabe.material_mit_bildern(f'{self.id}-fern', self.bilder('fern'), True)
-        for o in fern.values():
+        for g, o in fern.items():
+            o.name = o.data.name = g or self.id
             o.hide_set(False)
             material.zuweisen(o, mf)
         p = p.replace('.glb', '-fern.glb')

@@ -203,8 +203,8 @@ def koecher(L, Ri):
 
 
 def beinkleid():
-    kl.hose_schmaler('s_hose_roh', 'j_hose_roh', 0.14)
-    kl.hose_schmaler('s_hose', 'j_hose', 0.14)
+    kl.hose_schmaler('s_hose_roh', 'j_hose_roh', 0.24, 0.52)
+    kl.hose_schmaler('s_hose', 'j_hose', 0.24, 0.52)
     umfaerben('j_hose', 'j_hose', {'hose': material.wolle(FARBE['hose'], 'jagdhose', schmutz=0.45)})
 
 
@@ -565,9 +565,38 @@ def aermel():
 
 BAUEN.append('aermel')
 EXTRA = dict(hut=60, armbrust=40, reh=130)
-FERN = 900
+FERN = 850
 LOSE = ('armbrust', 'bolzen', 'reh')
 SCHICHT = [('guertel', 'wams', 0.0025), ('guertel', 'schoss', 0.0025), ('wams', 'kopf', 0.006), ('schoss', 'hose', 0.005), ('kragen', 'kopf', 0.003), ('stulpen', 'hose', 0.004), ('stulpen', 'stiefel', 0.002), ('aermel_l', 'hand_l', 0.003), ('aermel_r', 'hand_r', 0.003)]
+
+
+def umhang_luftig(P, rd=None):
+    """Auf Schultern und Rücken etwas mehr Abstand zum Wams – beim Vorbeugen sticht sonst die Schulter durch."""
+    k = sk.weich(P[:, 2], 0.70, 0.77)
+    P[:, 1] += 0.0045 * k
+    P[:, 1] += 0.0075 * sk.maske_band(P[:, 2], 0.56, 0.68, 0.06) * sk.weich(P[:, 1], 0.03, 0.07)      # über dem Gürtel
+    P[:, 2] += 0.0050 * k * sk.weich(np.abs(P[:, 0]), 0.050, 0.085)
+    P[:, 0] += np.sign(P[:, 0]) * 0.0040 * k * sk.weich(np.abs(P[:, 0]), 0.08, 0.12)
+    return P
+
+
+def fern_nach(k, L):
+    """Fern-Haut am Rücken bis auf den Umhang heben – sonst liegt sie stellenweise auf dem Wams und der Umhang bekommt Löcher."""
+    from mathutils.bvhtree import BVHTree
+    from mathutils import Vector
+    U = L['umhang']
+    baum = BVHTree.FromPolygons(szene.punkte(U).tolist(), szene.dreiecke(U).tolist())
+    P, N = szene.punkte(k), szene.normalen(k)
+    zahl = 0
+    for i, p in enumerate(P):
+        if N[i][1] < 0.15 or not 0.38 < p[2] < 0.80 or p[1] < -0.01:
+            continue
+        t = baum.ray_cast(Vector((p[0], 0.6, p[2])), Vector((0, -1, 0)), 0.7)
+        if t[0] is not None and p[1] < t[0][1] + 0.002 < p[1] + 0.09:
+            P[i][1] = t[0][1] + 0.002
+            zahl += 1
+    szene.setze_punkte(k, P)
+    melde('Umhang fern angehoben', zahl, 'Punkte')
 
 
 def umhang_gewichte(P, W, namen):
@@ -595,10 +624,10 @@ def TEILE():
         dict(name='schoss', fertig=True, form=[('j_schoss_form', 'schoss')], fein=[('j_wams', 'schoss')], nah=390, stuecke=4, weit=0.03, kaefig=0.010, gewichte=kl.rock_gewichte, umgebung=['guertel', 'koecher']),
         dict(name='guertel', fertig=True, form=[('j_guertel_form', 'guertel')], fein=[('j_guertel', 'guertel')], nah=210, stuecke=4, weit=0.03, kaefig=0.005, gewichte=T.nur_taille),
         dict(name='koecher', fertig=True, form=[('j_koecher_form', 'koecher')], fein=[('j_koecher', 'koecher')], nah=170, stuecke=6, knochen='huefte', kaefig=0.006, umgebung=[]),
-        dict(name='hose', form=kl.schmale_hose('j_hose_roh'), fein=[('j_hose', 'hose')], nah=300, anpassen=lambda P, rd=None: kl.schlank_unter_rock(P, rd, 0.488, 0.515), stuecke=5, unter=['schoss'], weg=lambda c: c[:, 2] > 0.555, umgebung=['schoss', 'stulpen'], tiefe=0.03, rand=6, weit=0.03, kaefig=0.012, gewichte=T.hose_gewichte),
+        dict(name='hose', form=kl.schmale_hose('j_hose_roh'), fein=[('j_hose', 'hose')], nah=300, anpassen=lambda P, rd=None: kl.schlank_unter_rock(P, rd, 0.488, 0.515), stuecke=5, unter=['schoss'], weg=lambda c: c[:, 2] > 0.555, umgebung=['schoss', 'stulpen'], tiefe=0.03, rand=6, weit=0.03, kaefig=0.012, gewichte=lambda P, W, namen: kl.hose_unter_rock(P, T.hose_gewichte(P, W, namen), namen)),
         dict(name='stiefel', form=T.gefuellt([('j_stiefel', n) for n in ('stiefel_l', 'sohle_l', 'stiefel_r', 'sohle_r')]), fein=[('j_stiefel', n) for n in ('stiefel_l', 'sohle_l', 'stiefel_r', 'sohle_r')], nah=392, wichtig=T.schuh_wichtig, stuecke=8, bild=0.8, kaefig=0.010, weit=0.02),
         dict(name='stulpen', fertig=True, form=[('j_stiefel_form', 'stulpen')], fein=[('j_stiefel', 'stulpe_l'), ('j_stiefel', 'stulpe_r')], nah=208, stuecke=4, bild=0.9, gewichte=T.nur_schienbein, kaefig=0.006),
-        dict(name='umhang', fertig=True, form=[('j_umhang_form', 'umhang')], fein=[('j_umhang', 'umhang')], nah=290, stuecke=3, kaefig=0.012, gewichte=umhang_gewichte, umgebung=['pelz']),
+        dict(name='umhang', fertig=True, form=[('j_umhang_form', 'umhang')], fein=[('j_umhang', 'umhang')], nah=290, stuecke=3, kaefig=0.016, anpassen=umhang_luftig, gewichte=umhang_gewichte, umgebung=['pelz']),
         dict(name='pelz', fertig=True, form=[('j_umhang_form', 'pelz')], fein=[('j_umhang', 'pelz')], nah=150, stuecke=3, kaefig=0.010, knochen='brust', umgebung=[]),
         dict(name='armbrust', fertig=True, form=[('j_armbrust_form', 'armbrust')], fein=[('j_armbrust', 'armbrust')], nah=260, stuecke=8, knochen='werkzeug_r', kaefig=0.005, bild=0.9, umgebung=[]),
         dict(name='bolzen', fertig=True, form=[('j_armbrust_form', 'bolzen_nah')], fein=[('j_bolzen', 'bolzen')], nah=26, stuecke=4, knochen='werkzeug_l', kaefig=0.004, bild=0.8, umgebung=[]),
@@ -648,7 +677,7 @@ def bewegungen(arm, so):
     b.werkzeug('l', {0.0: be.HUEFTHAND}, pol=(1.0, 0.8, 0.0), ruhe=G['l'], an='huefte')
     b.faust('l', {0.0: 14})
     be.beine(b, rig, bw.standbahn(rig, 'l', dx=-0.030, dy=-0.050, aussen=18), bw.standbahn(rig, 'r', dx=-0.064, dy=0.018, aussen=10))
-    mantel(b, lambda ph: 3.0 + 1.2 * np.sin(2 * np.pi * ph * 2))
+    mantel(b, lambda ph: 5.0 + 1.2 * np.sin(2 * np.pi * ph * 2))
     b.frei('werkzeug_l', bolzen_auf)
     B.append(b)
     # --- pirschen: geduckt, Knie gebeugt, jeder Fuß setzt erst mit dem Ballen tastend auf; Armbrust schussbereit ---
@@ -674,6 +703,7 @@ def bewegungen(arm, so):
     SCHUSS = 0.46
     b = Neu(rig, 'zielen_schiessen', 3.6)
     b.extra = dict(treffer=round(SCHUSS * b.dauer, 3))
+    b.drehmitte = dict(r=110, l=-90)
     b.weich = False
     fertig_ = zeigen((0.30, -0.90, -0.30), (0.05, -0.30, 0.95))
     ziel = zeigen((0.02, -1.0, 0.015), (0.0, 0.0, 1.0))
@@ -710,7 +740,7 @@ def bewegungen(arm, so):
     b.faust('l', {0.0: 6, 0.64: 6, 0.69: 26, 0.75: 2, 0.82: 2, 0.85: 24, 0.92: 6})
     b.faust('r', {0.0: 0, 0.40: 0, SCHUSS: -8, 0.52: 0})
     be.beine(b, rig, bw.standbahn(rig, 'l', dx=-0.030, dy=-0.105, aussen=6), bw.standbahn(rig, 'r', dx=-0.020, dy=0.095, aussen=42))
-    mantel(b, lambda ph: 4.0 + 3.5 * np.exp(-((ph - SCHUSS - 0.05) / 0.03) ** 2) - 2.0 * np.exp(-((ph - 0.24) / 0.05) ** 2), 0.7)
+    mantel(b, lambda ph: 6.5 + 3.5 * np.exp(-((ph - SCHUSS - 0.05) / 0.03) ** 2) - 2.0 * np.exp(-((ph - 0.24) / 0.05) ** 2), 0.7)
 
     def bolzen_flug(ph, D, H, r):
         i = r.nr['werkzeug_l']
@@ -726,7 +756,7 @@ def bewegungen(arm, so):
             X = X + (w - m) * (1 - be.bw_weich(ph, 0.80, 0.832))
         return S, X
     b.frei('werkzeug_l', bolzen_flug)
-    b.groesse = {'werkzeug_l': ab.stufe((0, 1), (SCHUSS + 0.066, 1), (SCHUSS + 0.075, 0.001), (0.735, 0.001), (0.76, 1), (1, 1))}
+    b.groesse = {'werkzeug_l': ab.stufe((0, 1), (SCHUSS + 0.066, 1), (SCHUSS + 0.075, 0.001), (0.742, 0.001), (0.748, 1), (1, 1))}      # wächst in einem Bild, sonst wandert er dabei
     R, t = b.rechne()[round(SCHUSS * b.bilder)]
     D, H = rig.rechne(R, t)
     q = rig.punkt(D, H, 'werkzeug_r', in_die_hand(np.array([[0, 0.24, 0.020]]))[0])

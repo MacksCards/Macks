@@ -133,6 +133,9 @@ class Bew(bw.Bewegung):
         self._setze(R, D, o, _rahmen(M - H[o], n) @ _rahmen(a0, n0).T)
         Du = _rahmen(C - M, n) @ _rahmen(b0, n0).T
         w = drehwinkel(Du.T @ Dk, e(b0))
+        if seite in getattr(self, 'drehmitte', {}):      # Verdrehung um einen Mittelwert (Grad) zählen, damit sie bei ±180° nicht umspringt
+            m = np.radians(self.drehmitte[seite])
+            w = (w - m + np.pi) % (2 * np.pi) - np.pi + m
         rest = um_achse(b0, w).T @ (Du.T @ Dk)
         knick = np.degrees(np.arccos(np.clip((np.trace(rest) - 1) / 2, -1, 1)))
         self.protokoll = getattr(self, 'protokoll', []) + [(round(ph, 3), seite, round(np.degrees(w)), round(knick), round(float(np.linalg.norm(C - hg)), 3))]

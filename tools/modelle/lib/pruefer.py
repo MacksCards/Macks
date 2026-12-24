@@ -163,12 +163,13 @@ class Figur:
         return np.einsum('ij,ijkl,il->ik', W, A[J], h)
 
 
-def fusspruefung(f, clip, weg, dauer, schleife=True, nah=0.004, hz=120, sohle=0.02):
+def fusspruefung(f, clip, weg, dauer, schleife=True, nah=0.004, hz=120, sohle=0.02, rollt=False):
     """Rutschen, Einsinken, Schweben. Der Boden läuft mit weg/dauer nach hinten (−z); ein Punkt, der den Boden berührt
     (tiefer als „nah“), muss mitlaufen. Gemessen wird die Abweichung je Berührung vom Aufsetzen bis zum Abheben."""
     n = max(8, int(round(dauer * hz)))
     zeit = np.arange(n + (0 if schleife else 1)) * dauer / n
-    kand = np.nonzero(f.P[:, 1] < f.P[:, 1].min() + sohle)[0]
+    unten = (f.P[:f.anzahl_haupt] if f.extra else f.P)[:, 1].min()     # eigene Knoten (Netz, Leine) dürfen tiefer hängen als die Füße
+    kand = np.nonzero(f.P[:, 1] < unten + (9 if rollt else sohle))[0]      # Räder: jeder Punkt kommt einmal unten an
     kand = kand[kand < f.anzahl_haupt] if f.extra else kand
     X = np.stack([f.punkte(clip, t, kand) for t in zeit])  # Zeit × Punkte × 3
     tief = X[:, :, 1].min(1)
@@ -265,7 +266,7 @@ def pruefe(pfad, grenze_dreiecke=None, still=False):
             zeile(np.abs(a - e).max() < 2e-3, f'   nahtlos (Sprung {np.abs(a - e).max():.5f})')
         z, wer, wann = zucken(f, k)
         zeile(z < GRENZEN['zucken'], f'   kein Umklappen (schnellste Drehung {z:.0f}° je Bild: {wer} bei {wann} s)')
-        m = fusspruefung(f, k, b.get('weg', 0.0), d, b.get('schleife', True))
+        m = fusspruefung(f, k, b.get('weg', 0.0), d, b.get('schleife', True), rollt=b.get('rollt', False))
         h = meta.get('hoehe', hi[1] - lo[1])
         boden = not b.get('luft', False)
         hoch = 0.07 if b.get('schwebephase') else 0.01   # Trab und Galopp: kurz sind alle Hufe in der Luft

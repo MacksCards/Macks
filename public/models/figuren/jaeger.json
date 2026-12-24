@@ -1,0 +1,56 @@
+{
+ "id": "jaeger",
+ "datei": "jaeger.glb",
+ "fern": "jaeger-fern.glb",
+ "hoehe": 1.0,
+ "besitzerfarbe": false,
+ "bewegungen": [
+  {
+   "name": "stehen",
+   "dauer": 6.4,
+   "weg": 0.0,
+   "schleife": true
+  },
+  {
+   "name": "pirschen",
+   "dauer": 1.8,
+   "weg": 0.5,
+   "schleife": true
+  },
+  {
+   "name": "zielen_schiessen",
+   "dauer": 3.6,
+   "weg": 0.0,
+   "schleife": true,
+   "treffer": 1.656,
+   "trefferpunkt": [
+    -0.059,
+    0.869,
+    0.405
+   ]
+  },
+  {
+   "name": "tragen",
+   "dauer": 1.2333,
+   "weg": 0.66,
+   "schleife": true
+  }
+ ],
+ "massstab": 0.5,
+ "grenze_dreiecke": 6500,
+ "teile": {
+  "armbrust": [
+   "stehen",
+   "pirschen",
+   "zielen_schiessen"
+  ],
+  "bolzen": [
+   "stehen",
+   "pirschen",
+   "zielen_schiessen"
+  ],
+  "reh": [
+   "tragen"
+  ]
+ }
+}
