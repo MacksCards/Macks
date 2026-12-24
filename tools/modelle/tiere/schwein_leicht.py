@@ -31,31 +31,40 @@ def kiefer_gewicht(q):
     return weich(q[:, 2] - li, 0.6, -0.8) * weich(u, 11, 26) * weich(u, 44.4, 42.8)
 
 
-NAH = dict(grob=0.45, rumpf=1360, auge=(4, 4), ohr=(6, 8), ecken=8, stuecke=7, mitte=1.0)
+NAH = dict(grob=0.45, rumpf=1248, auge=(4, 4), ohr=(10, 10), ecken=8, stuecke=7, mitte=1.0)
 FERN = dict(grob=0.7, rumpf=330, ohr=(3, 6), ecken=5, stuecke=3, mitte=2.2, nur_v=[0, 1, 3, 5, 7], nur_h=[0, 1, 3, 5, 7, 8], ruhe=0)
 BACKEN = dict(haut_leicht=(['haut_fein', 'kopf_fein', 'huf_fein', 'ohr_l'], 1.1), auge_leicht=(['auge_l'], 0.4), kamm_leicht=(['kamm_fein'], 1.6), schwanz_leicht=(['schwanz_fein'], 0.8), klaue_leicht=(['huf_fein'], 1.2))
-OHNE_SCHATTEN = ('kamm_fein',)
+OHNE_SCHATTEN = ('kamm_fein', 'ohr_l', 'ohr_r')
+OHR_REIHEN, OHR_SPITZE = 0.68, 58                     # mehr Ringe zur Spitze hin: runder Ohrrand
+OHR_EIGEN = True                                     # die Hängeohren liegen dicht über dem Auge: getrennt backen, sonst klebt ihr Bild im Gesicht
 HAAR = ('kamm_leicht',)
 NORMALEN = dict(kamm_leicht=lambda P: np.stack([0.3 * np.sign(P[:, 0]), 0 * P[:, 0], 1 + 0 * P[:, 0]], 1))
 FERN_STATT = {}
 
 
 def kamm_leicht(leib, nah=True):
-    """Zwei leicht geneigte Haarwände auf dem Rücken; der Rand franst durchsichtig aus."""
-    n = 13 if nah else 5
-    y = np.linspace(-61, 45, n)
+    """Kurze Haarbüschel, versetzt in mehreren Reihen auf dem Rücken: vorn und hinten laufen sie auf null aus, der Rand franst durchsichtig."""
+    if not nah:
+        G = [[(0.02, a - 0.4, oben_auf(leib, 0.0, a, 95, 40) - 1.7), (0.02, a + 0.7 * float(kamm_hoehe(a)), oben_auf(leib, 0.0, a, 95, 40) + 0.85 * float(kamm_hoehe(a)))] for a in np.linspace(-61, 45, 5)]
+        o = flaeche('kamm_leicht', np.array(G))
+        return massstab(o, 1.5)
+    rng = np.random.default_rng(8)
     aus = []
-    for s in ((1, -1) if nah else (0.01,)):
+    for i in range(15):
+        m = -56 + i * 6.7 + rng.uniform(-1.5, 1.5)
+        x = (-1.9, 0.7, -0.6, 2.0)[i % 4] + rng.uniform(-0.3, 0.3)
+        l = rng.uniform(8.5, 11.5)
         G = []
-        for a in y:
-            z = oben_auf(leib, 1.1 * s, a, 95, 40)
-            h = float(kamm_hoehe(a)) * 1.05
-            R = [(2.0 * s, a - 0.4, z - 1.7), (1.5 * s, a + h * 0.80, z + h * 0.98)]
-            G.append(R[::-1] if s > 0 else R)                          # beide Wände zeigen nach außen
-        aus.append(flaeche(f'kamm{s}', np.array(G)))
-    o = aus[0] if len(aus) == 1 else szene.verbinden(aus, 'kamm_leicht')
+        for q, h in ((-1, 0.0), (-0.45, 0.85), (0.35, 1.0), (1, 0.0)):
+            a, b = m + q * l, x * (1 + 0.12 * q)
+            z = oben_auf(leib, b, a, 95, 40)
+            h = h * float(kamm_hoehe(a)) * 0.95
+            n = 1 if x > 0 else -1                       # die Büschel fallen nach links und rechts auseinander, sonst sieht man von oben nur Striche
+            R = [(b - 0.3 * n, a - 0.3, z - 0.8), (b + n * (0.15 + 0.85 * h), a + h * 0.95, z + h * 0.52 - (0.4 if h == 0 else 0))]
+            G.append(R[::-1] if x > 0 else R)
+        aus.append(flaeche(f'kamm{i}', np.array(G)))
+    o = szene.verbinden(aus, 'kamm_leicht')
     o.name = 'kamm_leicht'
-    # Schattierung wie die Haut darunter: Rücken und Vorderseite gleich hell
     return massstab(o, 1.5)
 
 

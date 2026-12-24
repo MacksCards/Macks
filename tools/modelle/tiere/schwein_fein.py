@@ -30,6 +30,7 @@ def _malen(o, kopf_teil=False):
     A = A * (1 + 0.13 * st)[:, None]
     # spärliche helle Borsten als feine Striche, am Rücken dichter
     bo = np.clip(sk.rauschen(FA, (1.5, 1.5, 0.16), 2, 13) * 2.4 - 0.55, 0, 1)
+    bo = bo * (1 - 0.9 * weich(x, 4.5, 2.5) * weich(y, -38, -46))                          # im Nacken stünden sonst gespiegelte Strichpaare
     A = misch(A, bo * (0.35 + 0.4 * weich(z, 60, 78)), BORSTE)
     h2 = np.clip(sk.rauschen(FA + 40, (1.6, 1.6, 0.18), 2, 14) * 2.4 - 0.7, 0, 1)
     A = misch(A, 0.25 * h2, ROT * 0.7)
@@ -105,8 +106,8 @@ def haare():
     z = np.array([oben_auf(leib, a, b, 95, 40) for a, b in zip(x, y)])
     l = kamm_hoehe(y) * rng.uniform(0.55, 1.05, n)
     s = np.linspace(0, 1, 6)
-    C = np.stack([x[:, None] * (1 + 0.5 * s) + rng.normal(0, 0.45, (n, 1)) * s, y[:, None] + l[:, None] * 0.75 * s ** 1.3 + rng.normal(0, 0.35, (n, 1)) * s, z[:, None] - 0.3 + l[:, None] * 0.80 * s], -1)
-    o = straehnen('kamm_fein', C, rng.uniform(0.11, 0.19, n), BORSTE[None] * rng.uniform(0.75, 1.1, n)[:, None], ecken=3, flach=0.9)
+    C = np.stack([x[:, None] * (1 + 0.5 * s) + np.where(x > 0, 0.55, -0.55)[:, None] * l[:, None] * s + rng.normal(0, 0.45, (n, 1)) * s, y[:, None] + l[:, None] * 0.75 * s ** 1.3 + rng.normal(0, 0.35, (n, 1)) * s, z[:, None] - 0.3 + l[:, None] * 0.66 * s], -1)
+    o = straehnen('kamm_fein', C, rng.uniform(0.11, 0.19, n), ((HAUT * 0.38 + BORSTE * 0.62) * 1.02)[None] * rng.uniform(0.82, 1.1, n)[:, None], ecken=3, flach=0.9)
     # Schwanz: Kringel mit Quaste
     q = np.linspace(0, 1, 90)
     o = schlauch_netz('schwanz_fein', schwanz_mitte(q), schwanz_dick(q), 24)
