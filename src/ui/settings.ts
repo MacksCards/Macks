@@ -229,11 +229,13 @@ export class SettingsWindow implements Part {
     const ui = this.ui;
     let text = '';
     try { text = await saves.exportText(ui.g); } catch { ui.toast('Weitergeben nicht möglich', 'bad'); return; }
+    // Eingebettet (Vorschau-Seite auf claude.ai) sperrt die Seite das Herunterladen: Der Knopf „Als Datei“ täte dort nichts
+    const datei = window.self === window.top;
     ui.dialog({
       title: '📤 Spiel weitergeben', cls: 'settings io',
-      body: `<p class="sub">Dein jetziges Spiel als Text. Kopiere ihn (z. B. in die Notizen) oder sichere ihn als Datei. Mit „Einlesen“ wird daraus wieder dein Spiel – auch auf einem anderen Gerät.</p>
+      body: `<p class="sub">Dein jetziges Spiel als Text. Kopiere ihn (z. B. in die Notizen)${datei ? ' oder sichere ihn als Datei' : ''}. Mit „Einlesen“ wird daraus wieder dein Spiel – auch auf einem anderen Gerät.</p>
         <textarea id="ioText" readonly rows="3" aria-label="Spielstand als Text"></textarea>`,
-      foot: `<div class="row3"><button class="btn" id="ioBack">Zurück</button><button class="btn ok" id="ioCopy">📋 Kopieren</button><button class="btn" id="ioFile">📄 Als Datei</button></div>`,
+      foot: `<div class="row3"><button class="btn" id="ioBack">Zurück</button><button class="btn ok" id="ioCopy">📋 Kopieren</button>${datei ? '<button class="btn" id="ioFile">📄 Als Datei</button>' : ''}</div>`,
     });
     const ta = $<HTMLTextAreaElement>('#ioText');
     ta.value = text;
@@ -245,7 +247,7 @@ export class SettingsWindow implements Part {
       }
       ui.toast(ok ? '📋 Kopiert ✔' : 'Kopieren nicht möglich – bitte den Text lange antippen und kopieren.', ok ? 'good' : 'bad');
     });
-    $('#ioFile').addEventListener('click', () => {
+    document.querySelector('#ioFile')?.addEventListener('click', () => {
       const d = new Date();
       const name = `neue-ufer-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.txt`;
       const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
