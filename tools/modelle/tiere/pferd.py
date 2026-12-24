@@ -301,12 +301,13 @@ def gurt_form(leib):
     return _schicht(leib, 0.1, 0.95, _flach((-28.5, 90.0), (5.2, 26.0), 1.0), ((-34, -36, 70), (34, -22, 116)))
 
 
-def riemen_weg(leib):
-    """Mittellinie des Bügelriemens: liegt auf dem Blatt und hängt darunter senkrecht."""
+def riemen_weg(leib, lose=False):
+    """Mittellinie des Bügelriemens: liegt auf dem Blatt; mit Reiter unten vom Fuß ausgestellt, ohne (lose) hängt er senkrecht."""
     z = np.linspace(140, 91, 26)
     x = aussen(leib, z * 0 - 18.5, z) + 3.4
     x = np.maximum.accumulate(x)
-    x = np.maximum(x, np.interp(z, [91, 112], [BUEGEL[0], 0]))
+    if not lose:
+        x = np.maximum(x, np.interp(z, [91, 112], [BUEGEL[0], 0]))
     return np.stack([x, np.interp(z, [91, 140], [-20.0, -17.0]), z], 1)
 
 
@@ -389,12 +390,32 @@ class Maehne:
         return np.stack([x, y, z], -1)
 
 
+SCHWEIF = [(0, 63.0, 139.5), (0, 72.5, 139.5), (0, 80.5, 133.5), (0, 86.0, 120.0), (0, 88.5, 100.0), (0, 88.0, 72.0), (0, 84.5, 36.0)]
+
+
 def schweif_mitte(t):
-    L = f.kurve([(0, 71.0, 141.0), (0, 80.0, 137.5), (0, 86.0, 122.0), (0, 88.0, 100.0), (0, 87.5, 72.0), (0, 85.0, 40.0)], 200)
+    L = f.kurve(SCHWEIF, 200)
     q = np.asarray(t) * 199
     i = np.clip(q.astype(int), 0, 198)
     return L[i] + (L[i + 1] - L[i]) * (q - i)[..., None]
 
 
+def schweif_quer(t):
+    """Querrichtung des Schweifs (y, z), senkrecht zur Mittellinie: oben nach oben, unten nach hinten."""
+    t = np.asarray(t, float)
+    d = schweif_mitte(np.clip(t + 0.02, 0, 1.08)) - schweif_mitte(np.clip(t - 0.02, 0, 1.06))
+    q = np.stack([0 * t, -d[..., 2], d[..., 1]], -1)
+    return q / np.linalg.norm(q, axis=-1)[..., None]
+
+
 def schweif_dick(t):
-    return np.interp(t, [0, 0.10, 0.25, 0.45, 0.7, 0.88, 1.0], [2.8, 3.8, 5.6, 7.6, 7.4, 5.0, 1.6])
+    """Halbmesser: schmale Schweifrübe, unten voll."""
+    return np.interp(t, [0, 0.10, 0.20, 0.36, 0.54, 0.72, 0.88, 1.0], [3.4, 3.3, 3.8, 5.4, 7.4, 8.4, 7.8, 5.8])
+
+
+def schweif_locken(n=30):
+    """Haarlocken des Schweifs: Winkel, Abstand von der Mitte (0..1), Ende (Anteil der Länge). Ungleich lang, außen kürzer."""
+    rng = np.random.default_rng(23)
+    w = np.arange(n) * 2.39996 + rng.normal(0, 0.12, n)
+    r = np.sqrt(np.linspace(0.06, 0.92, n))
+    return w, r, np.clip(rng.uniform(0.84, 1.10, n) - 0.10 * r, 0.76, 1.08)

@@ -116,9 +116,11 @@ def _anpassen():
         return leuchten(mats, was)
 
     def r(leicht_, fein_, bild_, art, *a):
-        e = lauf(leicht_, fein_, bild_, art, *a)
         n, k = leicht_.name, bild_.size[0] / 2048
         haar = n[:-5] + '_leicht' in STAND['haar']
+        if n[:-5] + '_leicht' in STAND.get('weit', {}):
+            a = (*a[:-1], a[-2] * STAND['weit'][n[:-5] + '_leicht'])
+        e = lauf(leicht_, fein_, bild_, art, *a)
         if art == 'EMIT' and STAND['was'] == 'treffer' and haar:
             STAND['treffer'] = np.maximum(STAND.get('treffer', 0), e[:, :, 0])
         if art == 'NORMAL':
@@ -145,12 +147,26 @@ backen.RAND_SAUBER = True
 ausgabe.RELIEF_SAUBER = True
 
 
+def _ohr_ab(b):
+    """Backnetz der Haut in Haut und Ohr teilen: Alle Ohrpunkte liegen genau auf der Ohrform."""
+    from scipy.spatial import cKDTree
+    import leichtbau as lb
+    P, T, U = szene.punkte(b), szene.dreiecke(b), lb.uv(b)
+    ohr = cKDTree(teil('leicht').ohr_punkte(60, 64).reshape(-1, 3) * CM).query(P)[0] < 0.03 * CM
+    m = ohr[T].all(1)
+    q = szene.kopie(b, 'ohr_back')
+    lb.neu(q, P, T[m], U[m])
+    lb.neu(b, P, T[~m], U[~m])
+    sag('Ohr getrennt:', int(m.sum()), 'von', len(m), 'Dreiecken')
+    return b, q
+
+
 def _backen(name, groesse, m, **kw):
     s = bpy.context.scene
     s.render.engine = 'CYCLES'
     s.render.threads_mode, s.render.threads = 'FIXED', szene.KERNE
     STAND.clear()
-    STAND['haar'] = m.HAAR
+    STAND['haar'], STAND['weit'] = m.HAAR, getattr(m, 'HAAR_WEIT', {})
     paare, vor = [], []
     fern_ = name.endswith('-fern')
     for n, (fe, kf) in m.BACKEN.items():
@@ -161,7 +177,12 @@ def _backen(name, groesse, m, **kw):
         fe = list(fe)
         if fern_:                                        # zusammengelegte Teile: alles Feine, was sonst kein eigenes leichtes Teil hat
             fe += [q for x, (y, _) in m.BACKEN.items() if x not in bpy.data.objects and n in m.FERN_STATT.get(x, ()) for q in y]
-        paare.append((b, [O(q) for q in fe if q in bpy.data.objects], kf * CM * (1.8 if fern_ else 1)))
+        kf = kf * CM * (1.8 if fern_ else 1)
+        if n == 'haut_leicht' and getattr(m, 'OHR_EIGEN', False):
+            b, ohr = _ohr_ab(b)
+            fe.remove('ohr_l')
+            paare.append((ohr, [O('ohr_l')], kf))
+        paare.append((b, [O(q) for q in fe if q in bpy.data.objects], kf))
         vor.append(b)
     for o in _leichte():
         o.hide_render = True
@@ -173,6 +194,8 @@ def _backen(name, groesse, m, **kw):
     _muster_schaerfen(name)
     if m.HAAR:
         _durchsichtig(name, groesse, m)
+    if fern_ and hasattr(m, 'nachmalen'):
+        _nachmalen(name, groesse, m)
     sag('gebacken', name, b['belegt'])
 
 
@@ -188,20 +211,12 @@ def _muster_schaerfen(name):
 
 
 def _durchsichtig(name, groesse, m):
-    from PIL import Image, ImageDraw
+    from PIL import Image
     from scipy import ndimage
-    import leichtbau as lb
     t = (np.asarray(STAND['treffer']) > 0.5).astype(np.float32)
     k = t.shape[0] // groesse
     a = ndimage.gaussian_filter(ndimage.grey_closing(t.reshape(groesse, k, groesse, k).mean((1, 3)), 3), 0.7)
-    im = Image.new('L', (groesse, groesse), 0)
-    d = ImageDraw.Draw(im)
-    for n in m.HAAR:
-        if n in bpy.data.objects:
-            for q in lb.uv(O(n)) * groesse:
-                d.polygon([tuple(x) for x in q], fill=1, outline=1)
-    feld = ndimage.binary_dilation(np.asarray(im) > 0, iterations=3)
-    voll = np.where(feld, np.clip(a * 1.2, 0, 1), 1.0)
+    voll = _haarrand(groesse, m, np.clip(a * 1.2, 0, 1))
     if hasattr(m, 'flecken'):                            # Flecken stehen in derselben Deckkraft: 0,6 = Fleck, 1 = Grundfarbe
         X, da = _lagebild(groesse)
         w = np.ones((groesse, groesse))
@@ -211,12 +226,45 @@ def _durchsichtig(name, groesse, m):
     Image.fromarray((voll[::-1] * 255 + 0.5).astype(np.uint8)).save(f'{AUS}/{name}-alpha.png')
 
 
-def _lagebild(n):
+def _haarrand(groesse, m, a):
+    """Deckkraft nur auf den Haarblättern, sonst 1. Um die Blätter herum geht ihr eigener Rand weiter: Sonst blitzt an den
+    durchsichtigen Kanten eine dünne Linie auf."""
+    from PIL import Image, ImageDraw
+    from scipy import ndimage
+    import leichtbau as lb
+    im = Image.new('L', (groesse, groesse), 0)
+    d = ImageDraw.Draw(im)
+    for n in m.HAAR:
+        if n in bpy.data.objects:
+            for q in lb.uv(O(n)) * groesse:
+                d.polygon([tuple(x) for x in q], fill=1, outline=1)
+    haar = np.asarray(im) > 0
+    ab, i = ndimage.distance_transform_edt(~haar, return_indices=True)
+    _, da = _lagebild(groesse)
+    andere = ndimage.distance_transform_edt(~(da & ~ndimage.binary_dilation(haar, iterations=2)))
+    return np.where(ab < np.minimum(andere, groesse / 32), a[tuple(i)], 1.0)
+
+
+def _nachmalen(name, groesse, m):
+    from PIL import Image
+    from scipy import ndimage
+    F_, R_ = (np.asarray(Image.open(f'{AUS}/{name}-{k}.png').convert('RGB'))[::-1].astype(float) for k in ('farbe', 'orm'))
+    alt = [F_.copy(), R_.copy()]
+    neu_ = m.nachmalen(F_.copy(), R_.copy(), lambda n: _lagebild(groesse, n))
+    da = np.any(neu_[0] != alt[0], axis=2) | np.any(neu_[1] != alt[1], axis=2)
+    ab, i = ndimage.distance_transform_edt(~da, return_indices=True)          # Rand mit nach außen ziehen
+    _, frei = _lagebild(groesse)
+    for k, a, b in zip(('farbe', 'orm'), alt, neu_):
+        q = np.where(((ab < 6) & ~frei)[:, :, None], b[tuple(i)], b)
+        Image.fromarray(np.clip(q[::-1] + 0.5, 0, 255).astype(np.uint8)).save(f'{AUS}/{name}-{k}.png')
+
+
+def _lagebild(n, nur=None):
     """Welcher Punkt des Körpers (cm) liegt auf welchem Bildpunkt? (Zeile 0 = unten)"""
     import leichtbau as lb
     X, da = np.zeros((n, n, 3)), np.zeros((n, n), bool)
     for o in bpy.context.scene.objects:
-        if not o.name.endswith('_back'):
+        if not o.name.endswith('_back') or (nur and o.name != nur):
             continue
         for q, p in zip(lb.uv(o) * n, szene.punkte(o)[szene.dreiecke(o)] / CM):
             lo, hi = np.floor(q.min(0) - 0.5).astype(int), np.ceil(q.max(0) + 0.5).astype(int)
@@ -258,6 +306,8 @@ def gewichte():
 # --- ausgeben ---
 def _ausgeben(p, name, arm, m, akt=None, extra=()):
     """Teile verbinden, GLB schreiben, danach Maske für die Farbvarianten (COLOR_0) und durchsichtigen Rand eintragen."""
+    if hasattr(m, 'vor_ausgabe'):
+        m.vor_ausgabe()
     mat = ausgabe.material_mit_bildern(name, {k: f'{AUS}/{name}-{k}.png' for k in ('farbe', 'normal', 'orm')})
     ex = [(O(n), k) for n, k in extra if n in bpy.data.objects]
     obs = [o for o in _leichte() if o not in [x for x, _ in ex]]
@@ -290,7 +340,7 @@ def _nacharbeit(p, name, F_, m, ex):
         best, aus = np.full(len(P), np.inf), np.zeros((len(P), 4))
         for Q, w in F_.values():
             d, i = cKDTree(Q).query(P)
-            q = d < best
+            q = d < best - 1e-7
             best[q], aus[q] = d[q], w[i[q]]
         if best.max() > 1e-3 and not ex:
             print('Maske: größter Abstand', best.max())
@@ -333,17 +383,26 @@ def _kurz(p):
     open(p, 'w').write(s)
 
 
+def _umformen(m, a):
+    """Zweite Gestalt aus demselben Netz (Hirschkuh): Punkte vor der Ausgabe verschieben; Gewichte und Bilder bleiben."""
+    if 'form' in a:
+        for o in _leichte():
+            szene.setze_punkte(o, m.form(o.name, szene.punkte(o) / CM, a['form']) * CM)
+
+
 def bewegungen():
     m, g = teil('leicht'), teil('gang')
     for a in getattr(m, 'AUSGABEN', [dict(id=TIER, extra=())]):
         p = os.path.join(ZIEL, a['id'] + '.glb')
         if os.path.exists(AUS + '/fern.blend'):
             szene.laden(AUS + '/fern.blend')
+            _umformen(m, a)
             for n in a.get('ohne', ()):
                 if n in bpy.data.objects:
                     bpy.data.objects.remove(O(n))
             _ausgeben(p[:-4] + '-fern.glb', TIER + '-fern', O('skelett'), m, extra=())
         szene.laden(AUS + '/leicht.blend')
+        _umformen(m, a)
         for n in a.get('ohne', ()):
             if n in bpy.data.objects:
                 bpy.data.objects.remove(O(n))

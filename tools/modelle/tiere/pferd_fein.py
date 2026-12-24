@@ -219,18 +219,26 @@ def haare(leib):
     X = x0[:, None] + (x1 - x0)[:, None] * t[None] ** 0.8
     C = K.welt(np.stack([X, U, Wt], -1).reshape(-1, 3)).reshape(n, 16, 3)
     straehnen('schopf_fein', C, rng.uniform(0.22, 0.42, n), F('#c4bdb2')[None] * rng.uniform(0.75, 1.08, n)[:, None])
-    # Schweif
-    n = 2400
-    w, r = rng.random(n) * 2 * np.pi, np.sqrt(rng.uniform(0.30, 1.0, n))
-    bw = np.round(w / (2 * np.pi) * 19 + rng.normal(0, 0.35, n)) / 19 * 2 * np.pi
-    t0, t1 = rng.uniform(0, 0.36, n) ** 1.1, rng.uniform(0.70, 1.0, n)
-    q = np.linspace(0, 1, 18)
+    # Schweif: Locken, die sich zur Spitze hin zusammenziehen und verschieden lang auslaufen
+    n = 3600
+    lw, lr, le = schweif_locken()
+    k = rng.integers(0, len(lw), n)
+    t0, t1 = rng.uniform(0, 0.34, n) ** 1.1, le[k] * rng.uniform(0.80, 1.0, n)
+    q = np.linspace(0, 1, 20)
     T = t0[:, None] + (t1 - t0)[:, None] * q[None]
-    W = w[:, None] + (bw - w)[:, None] * 0.75 * q[None] + 0.15 * np.sin(5 * q[None] + rng.random((n, 1)) * 6)
-    R = schweif_dick(T) * r[:, None] * np.clip(0.35 + q[None] * 4, 0, 1)
-    R = R * (1 + 0.06 * np.cos(19 * W))
-    C = schweif_mitte(T) + np.stack([np.cos(W) * R, 0.72 * np.sin(W) * R, 0 * R], -1)
-    straehnen('schweif_fein', C, rng.uniform(0.20, 0.46, n), F('#c4bdb2')[None] * (rng.uniform(0.70, 1.08, n) * (0.92 + 0.08 * np.cos(19 * bw)))[:, None])
+    R = schweif_dick(T)
+    eng = np.interp(T / le[k][:, None], [0, 0.45, 0.75, 1.0], [0.46, 0.36, 0.20, 0.05])       # Streuung um die Lockenmitte
+    v = rng.normal(0, 1, (n, 2)) * 0.75
+    v /= np.maximum(np.linalg.norm(v, axis=1) / 1.25, 1)[:, None]
+    X = lr[k][:, None] * np.cos(lw[k])[:, None] + v[:, :1] * eng
+    Y = lr[k][:, None] * np.sin(lw[k])[:, None] + v[:, 1:] * eng
+    g = np.maximum(np.hypot(X, Y), 1.0)
+    welle = np.sin(5.5 * T + lw[k][:, None] * 3) * 0.9 * weich(T, 0.35, 0.9)
+    auf = np.clip(0.55 + q * 3, 0, 1)[None, :]
+    C = schweif_mitte(T) + schweif_quer(T) * ((0.74 * Y / g * R + 0.5 * welle) * auf)[..., None]
+    C[..., 0] += (X / g * R + welle) * auf
+    ton = rng.uniform(0.62, 1.10, n) * (0.80 + 0.22 * np.sin(lw[k] * 7))
+    straehnen('schweif_fein', C, rng.uniform(0.18, 0.40, n), F('#c4bdb2')[None] * ton[:, None])
 
 
 def bauen(fein=0.36, sag=print):

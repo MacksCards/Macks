@@ -475,8 +475,8 @@ def augapfel(t):
 
 def ohr_leicht(t, nl, nb):
     R = t.ohr_punkte(60, 64)
-    il = np.round(np.linspace(0, 1, nl) * 59).astype(int)
-    il[-1] = 57
+    il = np.round(np.linspace(0, 1, nl) ** getattr(t, 'OHR_REIHEN', 1.0) * 59).astype(int)
+    il[-1] = getattr(t, 'OHR_SPITZE', 57)
     h = nb // 2
     ib = np.round(np.linspace(0, 31, h)).astype(int)
     ib = np.r_[ib, 63 - ib[::-1]]
@@ -664,7 +664,7 @@ def gewichte_punkte(t, P, namen, beine=True):
                 gr = []
                 for i in range(o + 1):
                     d, _ = _strecke(Y, Z[i], Z[i + 1])
-                    gr.append(bz['stark'][i] * weich(d, bz['weit'][i], bz['weit'][i] * 0.35) * seite)
+                    gr.append(bz['stark'][i] * weich(d, bz['weit'][i], bz['weit'][i] * bz.get('innen', 0.35)) * seite)
                 # freies Bein ab der Grenze
                 n = np.asarray(bz['grenze'][1], float)
                 n = n / np.linalg.norm(n)
@@ -673,6 +673,11 @@ def gewichte_punkte(t, P, namen, beine=True):
                 frei = frei * weich(achs, bz['dick'] * 1.35, bz['dick']) * weich(X, 0.5, 3.0)
                 if 'ab' in bz:
                     frei = frei * np.maximum(weich(P[:, 1], *bz['ab']), weich(P[:, 2], 76, 66))
+                if 'bauch' in bz:                                            # Bauchhaut vor dem Knie bleibt am Rumpf
+                    b1, b2, b3, b4 = bz['bauch']                             # außen von b1 bis b2, unten und innen erst ab b3 bis b4 (cm)
+                    aussen_ = np.maximum(weich(X, 14.0, 18.5), weich(P[:, 2], 78.0, 88.0))
+                    b0 = np.maximum(weich(P[:, 1], b3, b4), aussen_ * weich(P[:, 1], b1, b2))
+                    frei, gr = frei * b0, [q_ * (0.15 + 0.85 * b0) for q_ in gr]
                 W = np.zeros((len(P), len(nam)))
                 for i in range(o + 1):
                     W[:, i] = gr[i] * (1 - frei)
