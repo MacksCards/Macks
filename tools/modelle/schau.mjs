@@ -70,7 +70,7 @@ try {
   if (nur.includes('spiel')) {
     const h = opt.haus ?? 'haus-1';
     const e = JSON.parse(readFileSync(join(PROJEKT, 'public/models/manifest.json'), 'utf8'))[h] ?? {};
-    const alt = opt.alt ?? (/schaf/.test(id) ? 'schaf' : /musk/.test(id) ? 'musketier' : /soldat|schwert|infant/.test(id) ? 'infanterie' : 'arbeiter');
+    const alt = opt.alt ?? (/schaf/.test(id) ? 'schaf' : /schwein/.test(id) ? 'schwein' : /hirsch/.test(id) ? 'hirsch' : /pferd/.test(id) ? 'reiter' : /musk/.test(id) ? 'musketier' : /soldat|schwert|infant/.test(id) ? 'infanterie' : 'arbeiter');
     const [a, b] = await ruf('spiel', { haus: `/models/${e.file ?? `${h}.glb`}`, groesse: e.size ?? 2, alt, farbe });
     ablegen(`${id}-spiel.png`, a);
     ablegen(`${id}-vergleich.png`, b);

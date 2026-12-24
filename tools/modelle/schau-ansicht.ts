@@ -18,10 +18,11 @@ import { KINDS } from '../../src/render/units';
 import { sheepDef, pigDef, deerDef, workerGeo, legGeo, WORKER_LEG } from '../../src/render/life';
 import { besitzerfarbe } from './besitzerfarbe';
 import { schaffarben, type SchafVariante } from './schaf/schaffarben';
+import { tierfarben, type TierVariante } from './tiere/tierfarben';
 
 const LAND_Y = 0.3; // Bodenhöhe im Spiel
 interface Bew { name: string; dauer: number; weg: number; schleife?: boolean }
-interface Meta { id?: string; hoehe?: number; massstab?: number; bewegungen?: Bew[]; varianten?: SchafVariante[]; teile?: Record<string, string[]> }
+interface Meta { id?: string; hoehe?: number; massstab?: number; bewegungen?: Bew[]; varianten?: SchafVariante[]; teile?: Record<string, string[]>; farbkanaele?: string }
 
 let r: THREE.WebGLRenderer, scene: THREE.Scene, sun: THREE.DirectionalLight, gras: THREE.InstancedMesh;
 const sunDir = new THREE.Vector3();
@@ -37,6 +38,9 @@ function gewichtet(nr: number): SchafVariante | undefined {
   let r = ((nr * 0.618034 + 0.15) % 1) * l.reduce((a, v) => a + v.haeufig, 0);
   return l.find((v) => (r -= v.haeufig) < 0) ?? l[0];
 }
+/** Farben einer Variante einsetzen: Schaf mit eigener Maske, alle anderen Tiere über tierfarben.ts */
+let besitzer = new THREE.Color('#a8322a');
+const einfaerben = (mat: THREE.MeshStandardMaterial, v: SchafVariante) => (meta.farbkanaele === 'tier' ? tierfarben(mat, v as unknown as TierVariante, besitzer) : schaffarben(mat, v));
 let variante = 0; // Farbvariante (Tiere mit „varianten“ in der Meta-Datei)
 const blatt = document.createElement('canvas');
 
@@ -139,7 +143,7 @@ function vorbereiten(o: THREE.Object3D, farbe: THREE.Color) {
     m.frustumCulled = false;
     const mat = m.material as THREE.MeshStandardMaterial;
     for (const t of [mat.map, mat.normalMap, mat.roughnessMap]) if (t) t.anisotropy = 4;
-    if (meta.varianten) schaffarben(mat, meta.varianten[variante] ?? meta.varianten[0]);
+    if (meta.varianten) einfaerben(mat, meta.varianten[variante] ?? meta.varianten[0]);
     else if (m.geometry.getAttribute('color')) besitzerfarbe(mat, farbe);
   });
 }
@@ -151,7 +155,7 @@ class Darsteller {
   constructor(v: THREE.Object3D, art?: number) {
     this.o = skelettKopie(v);
     const w = art === undefined ? undefined : gewichtet(art);
-    if (w) this.o.traverse((k) => { const m = k as THREE.SkinnedMesh; if (m.isMesh) m.material = schaffarben((m.material as THREE.MeshStandardMaterial).clone(), w); });
+    if (w) this.o.traverse((k) => { const m = k as THREE.SkinnedMesh; if (m.isMesh) m.material = einfaerben((m.material as THREE.MeshStandardMaterial).clone(), w); });
     this.g.add(this.o);
     this.g.scale.setScalar(M);
     this.g.position.y = LAND_Y;
@@ -237,7 +241,7 @@ function alteFigur(art: string, farbe: THREE.Color): THREE.Group {
 const api = {
   async lade(o: { url: string; fern?: string; meta: Meta; farbe: string; variante?: string }) {
     szene();
-    const farbe = new THREE.Color(o.farbe);
+    const farbe = besitzer = new THREE.Color(o.farbe);
     const g = await lade(o.url);
     vorlage = g.scene; clips = g.animations; meta = o.meta ?? {};
     variante = Math.max(0, meta.varianten?.findIndex((v) => v.name === o.variante) ?? 0);

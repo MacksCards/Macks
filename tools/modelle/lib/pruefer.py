@@ -268,8 +268,9 @@ def pruefe(pfad, grenze_dreiecke=None, still=False):
         m = fusspruefung(f, k, b.get('weg', 0.0), d, b.get('schleife', True))
         h = meta.get('hoehe', hi[1] - lo[1])
         boden = not b.get('luft', False)
+        hoch = 0.07 if b.get('schwebephase') else 0.01   # Trab und Galopp: kurz sind alle Hufe in der Luft
         zeile(m['rutschen'] < GRENZEN['rutschen'] * h or not boden, f'   Fuß-Rutschen höchstens {m["rutschen"] / h * 100:.2f} % (Mittel {m["rutschen_mittel"] / h * 100:.2f} %) der Körpergröße, bei {m["wo"]}')
-        zeile((m['einsinken'] < 0.01 * h and m['schweben'] < 0.01 * h) or not boden, f'   Einsinken {m["einsinken"] / h * 100:.2f} %, Schweben {m["schweben"] / h * 100:.2f} %')
+        zeile((m['einsinken'] < 0.01 * h and m['schweben'] < hoch * h) or not boden, f'   Einsinken {m["einsinken"] / h * 100:.2f} %, Schweben {m["schweben"] / h * 100:.2f} %')
     t = f'{os.path.basename(pfad)}: ' + ('ALLES IN ORDNUNG' if ok else 'NICHT IN ORDNUNG') + '\n  ' + '\n  '.join(aus)
     if not still:
         print(t, flush=True)
