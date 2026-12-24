@@ -77,7 +77,7 @@ Ablage im Spiel: `public/models/figuren/<id>.glb`, `<id>-fern.glb`, `<id>.json` 
 ```bash
 node tools/modelle/schau.mjs datei.glb zielordner [--nur rundum,nah,bogen,spiel,film] [--bewegung gehen]
      [--alt arbeiter|infanterie|musketier|reiter|kanonier|schaf|schwein|hirsch] [--haus haus-1]
-     [--farbe '#a8322a'] [--pose stehen] [--sekunden 4]
+     [--farbe '#a8322a'] [--pose stehen] [--sekunden 4] [--reittier ja]
 ```
 
 `rundum` = 8 Ansichten · `nah` = Kopf und Oberkörper · `bogen` = 8 Bilder je Bewegung (Seite und schräg) ·
@@ -204,10 +204,30 @@ cd ../kanone && $BLENDER_PY bauen.py [fein] [leicht] [backen] [figur]     # Ausg
 - **Kanonier und Geschütz sind zwei Modelle.** `kanonier.json` nennt unter `geschuetz` je Bewegung, wo das Geschütz neben der Figur
   steht, und unter `passend`, welche Bewegung des Geschützes dazu läuft (`gehen` → `rollen`, `laden_feuern` → `rueckstoss`).
   `laden_feuern` und `rueckstoss` dauern gleich lang (4,5 s) und schießen im selben Augenblick (0,5 s).
+- **Kanonier ohne Geschütz:** `marsch` (Ladestock als Wanderstab). `gehen` und `laufen` schieben das Geschütz. Er feuert neben dem Rad stehend
+  (`KANONE['stehen']` in `schuetzen_bewegungen.py`; Abstand nie von Hand im Spiel setzen, sondern aus `geschuetz` lesen).
+- **Werkzeug loslassen:** `b.werkzeug_steht('l', von, bis)` lässt es genau dort stehen, wo es war (der Luntenstock steckt beim Laden im Boden).
+  Ein Werkzeug durch die Hand gleiten lassen (Muskete beim Laden): `werkzeug_r` in `b.zusatz` längs des Stiels verschieben.
 - **Räder:** `rollen` hat `weg` = eine Radumdrehung; Tempo im Spiel danach richten, dann rutscht nichts.
 - **Hut fällt ab:** Beim `fallen` löst sich der Hut (Knochen `hut`) vom Kopf; darunter sitzt deshalb vollständiges Haar.
 - **`luft` in der JSON-Datei** heißt: Rutschen und Schweben werden für diese Bewegung nicht bewertet (Sturz, Rennen, rollende Räder).
 - **Fläschchen am Riemen** nur dort anbringen, wo sie frei hängen: Was halb in der Leibbinde steckt, sieht wie ein Splitter aus.
+
+## Reiter (`mensch/reiter.py`, `mensch/reiter_bewegungen.py`)
+
+Der Kavallerist ist eine eigene Figur ohne Pferd: `$BLENDER_PY schuetzen.py reiter` (Ablauf wie Musketier). Das Pferd ist `pferd.glb`.
+
+- **Zusammensetzen:** `reiter.glb` und `pferd.glb` an denselben Ort, gleiche Drehung, gleicher `massstab`, die gleichnamige Bewegung bei beiden
+  zur selben Zeit starten. Der Sattel ist schon eingerechnet, nichts anhängen oder verschieben. `reiter.json` → `reittier` nennt die Datei und
+  welche Steigbügel zu zeigen sind.
+- **Bewegungen** (Namen, Dauer und Bildzahl vom Pferd): `stehen`, `gehen`, `traben`, `galoppieren` (Säbel vorgestreckt), `angreifen` (Hieb nach
+  rechts vorn; `treffer` und `trefferpunkt`), `aufbaeumen`, `fallen` (das Pferd bricht nach links zusammen, er liegt daneben).
+- **Nach jeder Änderung an Sattel oder Gang des Pferdes** `$BLENDER_PY schuetzen.py reiter figur` laufen lassen (liest `pferd.json`, andere Datei
+  über `PFERD_JSON`).
+- **Haltungen sind zum Sattel angegeben** (Klasse `Ritt`): Hüfte im Sattel, Fußballen im Bügel, linke Faust am Zügel. `frei` löst ihn beim Sturz,
+  `auf_boden` legt Scheide und Feder auf den Boden, `pol_arm` lässt den Ellbogen wandern.
+- **Hieb:** Die Klinge kreist in einer Ebene rechts neben dem Pferd (`hiebebene`), so trifft sie nie Hals oder Ohren.
+- **Anschauen mit Pferd:** `node schau.mjs …/reiter.glb <ordner> --reittier ja [--variante rappe]`.
 
 ## Pferd, Schwein, Rotwild (`tiere/`)
 

@@ -116,7 +116,7 @@ def wege(rig, seite, tritte, hub=0.045):
     return bahn
 
 
-def huelle(kz, teile):
+def huelle(kz, teile, knochen=('huefte', 'bauch', 'brust', 'hals', 'kopf')):
     """Punkte des Rumpfs mit Gewichten: sie dürfen beim Sturz nicht in den Boden sinken."""
     from stoffe import holen, szene
     from lib import skelett
@@ -127,7 +127,7 @@ def huelle(kz, teile):
     for n, o in L.items():
         if n.split('_nah')[0] in teile:
             p, w = szene.punkte(o), skelett.lesen(o, sk2)
-            q = w[:, [N.index(k) for k in ('huefte', 'bauch', 'brust', 'hals', 'kopf')]].sum(1) > 0.7
+            q = w[:, [N.index(k) for k in knochen]].sum(1) > 0.7
             P.append(p[q])
             W.append(w[q])
     for o in L.values():

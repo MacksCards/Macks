@@ -1,6 +1,6 @@
-"""Baut Musketier und Kanonier: gleicher Körper, gleiches Skelett und gleiche Werkzeuge wie der Schwertkämpfer, eigenes Gesicht, eigene Kleidung.
+"""Baut Musketier, Kanonier und Reiter: gleicher Körper, gleiches Skelett und gleiche Werkzeuge wie der Schwertkämpfer, eigenes Gesicht, eigene Kleidung.
 
-Aufruf:  $BLENDER_PY schuetzen.py musketier|kanonier [stufe …] [nur=teil+teil] [probe] [ziel=<ordner>]
+Aufruf:  $BLENDER_PY schuetzen.py musketier|kanonier|reiter [stufe …] [nur=teil+teil] [probe] [ziel=<ordner>]
 Stufen:  koerper kopf kleider form fern backen backen_fern figur   (ohne Angabe: alle; „kleider:hut+binde“ baut nur diese)
 Vorher müssen die Teile des Holzfällers und des Schwertkämpfers im Zwischenlager liegen (bauen.py bis=fein).
 Es läuft immer nur ein Programm; Dauer etwa 25 Minuten je Figur auf einem Kern. Das Geschütz baut ../kanone/bauen.py.
@@ -16,12 +16,13 @@ import alltag_kopf
 from alltag import anmelden, backen
 from lib import ausgabe, pruefer, bewegung as bw
 
-LEUTE = dict(musketier='m', kanonier='n')
+LEUTE = dict(musketier='m', kanonier='n', reiter='r')
 STUFEN = ['koerper', 'kopf', 'kleider', 'form', 'fern', 'backen', 'backen_fern', 'figur']
 
 alltag_kopf.ART.update(
     m=dict(haut='#b08160', haar='#6d4a2c', grau=0.03, alt=0.95, bart=0.0030, bart_n=5200, schnurr='schmal', haare=0.088, roete=0.75, iris=(0.045, 0.060, 0.050), saat=51),
-    n=dict(haut='#a5714f', haar='#5e2f1a', grau=0.10, alt=1.45, bart=0.0118, bart_n=19000, schnurr='voll', haare=0.022, roete=1.15, iris=(0.050, 0.070, 0.085), saat=67))
+    n=dict(haut='#a5714f', haar='#5e2f1a', grau=0.10, alt=1.45, bart=0.0118, bart_n=19000, schnurr='voll', haare=0.022, roete=1.15, iris=(0.050, 0.070, 0.085), saat=67),
+    r=dict(haut='#b88768', haar='#33261c', grau=0.22, alt=1.25, bart=0.0026, bart_n=5200, schnurr='voll', haare=0.050, roete=0.70, iris=(0.040, 0.055, 0.070), saat=83))
 
 
 def form_m(z):
@@ -50,7 +51,18 @@ def form_n(z):
     z((0.034, 0.010, 0.850), (0.030, 0.040, 0.030), (0.0050, 0.0010, 0))
 
 
-alltag_kopf.FORMEN.update(m=form_m, n=form_n)
+def form_r(z):
+    """Reiter: langes, hageres Gesicht, Adlernase, tiefe Wangen, kräftiges Kinn."""
+    z((0.0, -0.103, 0.9260), (0.0085, 0.014, 0.012), (0, -0.0046, 0.0006))             # Höcker
+    z((0.0, -0.111, 0.9080), (0.0105, 0.020, 0.011), (0, -0.0012, -0.0016))            # Spitze zieht nach unten
+    z((0.0090, -0.095, 0.9065), (0.0085, 0.013, 0.0085), (-0.0006, 0, 0))
+    z((0.036, -0.072, 0.9140), (0.016, 0.022, 0.011), (0.0026, -0.0022, 0.0006))
+    z((0.034, -0.062, 0.8940), (0.019, 0.028, 0.019), (-0.0042, 0.0026, 0))
+    z((0.0, -0.090, 0.8620), (0.022, 0.026, 0.016), (0, -0.0030, -0.0030))
+    z((0.020, -0.096, 0.9430), (0.023, 0.020, 0.0110), (0, -0.0022, -0.0012))
+
+
+alltag_kopf.FORMEN.update(m=form_m, n=form_n, r=form_r)
 
 
 def knochen_anpassen(kz):
@@ -67,7 +79,7 @@ def knochen_anpassen(kz):
         neu['schild_l'] = ('muendung', 'werkzeug_r', a, a + R @ np.array([0, 0, 0.05]))
         c = m._hut_c()
         neu['last'] = ('hut', 'kopf', c, c + [0, 0, 0.05])
-    else:
+    elif kz == 'n':
         R, p = in_die_hand([], 'l')
         a = R @ np.array(m.GLUT) + p
         neu['schild_l'] = ('glut', 'werkzeug_l', a, a + R @ np.array([0, 0, 0.05]))
@@ -232,6 +244,8 @@ if __name__ == '__main__':
             if hasattr(m, 'haare_ordnen'):
                 m.stirn_frei(L['haare'])
                 szene.setze_punkte(L['haare'], m.haare_ordnen(szene.punkte(L['haare'])))
+            if hasattr(m, 'scheitel'):
+                m.scheitel(L)
             for q in 'lr':
                 augen_heller(L[f'augapfel_{q}'], alltag_kopf.ART[kz]['iris'])
             sichern(f'{kz}_kopf', *L.values())

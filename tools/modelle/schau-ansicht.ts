@@ -238,8 +238,25 @@ function alteFigur(art: string, farbe: THREE.Color): THREE.Group {
   return g;
 }
 
+type Reittier = { url: string; fern?: string; meta: Meta; zeigen: string[]; ausblenden: string[]; variante?: string };
+/** Reittier unter den Reiter stellen: beide stehen am selben Ort, gleichnamige Bewegungen laufen als eine. */
+async function aufsitzen(reiter: THREE.Object3D, url: string, t: Reittier, farbe: THREE.Color, bewegungen?: THREE.AnimationClip[]) {
+  const g = await lade(url), eigen = meta, alteVariante = variante;
+  meta = t.meta; variante = Math.max(0, meta.varianten?.findIndex((v) => v.name === t.variante) ?? 0);
+  vorbereiten(g.scene, farbe);
+  meta = eigen; variante = alteVariante;
+  const teile = new Set([...t.zeigen, ...t.ausblenden]);
+  g.scene.traverse((k) => { if (teile.has(k.name)) k.visible = t.zeigen.includes(k.name); });
+  // Namen des Tiers umtaufen, damit sich die Knochen beider Figuren nicht verwechseln
+  g.scene.traverse((k) => { if (k.name) k.name = `tier_${k.name}`; });
+  for (const c of g.animations) { const r_ = bewegungen?.find((k) => k.name === c.name); if (r_) for (const s of c.tracks) { s.name = `tier_${s.name}`; r_.tracks.push(s); } }
+  const beide = new THREE.Group();
+  beide.add(reiter, g.scene);
+  return beide;
+}
+
 const api = {
-  async lade(o: { url: string; fern?: string; meta: Meta; farbe: string; variante?: string }) {
+  async lade(o: { url: string; fern?: string; meta: Meta; farbe: string; variante?: string; mit?: Reittier }) {
     szene();
     const farbe = besitzer = new THREE.Color(o.farbe);
     const g = await lade(o.url);
@@ -247,6 +264,10 @@ const api = {
     variante = Math.max(0, meta.varianten?.findIndex((v) => v.name === o.variante) ?? 0);
     vorbereiten(vorlage, farbe);
     if (o.fern) { fernVorlage = (await lade(o.fern)).scene; vorbereiten(fernVorlage, farbe); }
+    if (o.mit) {
+      vorlage = await aufsitzen(vorlage, o.mit.url, o.mit, farbe, clips);
+      if (fernVorlage && o.mit.fern) fernVorlage = await aufsitzen(fernVorlage, o.mit.fern, o.mit, farbe);
+    }
     M = meta.massstab ?? 0.5;
     const b = vektor(vorlage);
     hoehe = Math.max(b.max.y, 0.05);

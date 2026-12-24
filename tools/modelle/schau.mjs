@@ -8,6 +8,7 @@
 //   --farbe #a8322a                     Besitzerfarbe (wirkt nur, wo COLOR_0 weiß ist)
 //   --pose stehen                       Bewegung für rundum/nah (erstes Bild; sonst Ruhelage)
 //   --variante dunkelkopf               Farbvariante (Tiere mit „varianten“ in der Meta-Datei)
+//   --reittier ja                       Reiter samt Reittier zeigen (Angaben „reittier“ in der Meta-Datei; Variante mit --variante; TIER=<datei.glb> nimmt ein anderes)
 //   --sekunden 4                        Filmlänge mindestens
 // Ergebnis: <id>-rundum.png, -nah.png, -bogen-<bewegung>.png, -spiel.png, -vergleich.png, -film-<bewegung>.mp4
 // Die Meta-Datei <id>.json (Dauer, Weg) und <id>-fern.glb werden neben der GLB-Datei gesucht.
@@ -34,6 +35,10 @@ const lies = (p) => (existsSync(p) ? readFileSync(p) : null);
 const meta = JSON.parse(lies(datei.replace(/\.glb$/, '.json')) ?? '{}');
 const fern = datei.replace(/\.glb$/, '-fern.glb');
 
+const rt = opt.reittier ? meta.reittier : null, tier = rt && (process.env.TIER ?? join(dirname(datei), rt.datei)), tierFern = tier?.replace(/\.glb$/, '-fern.glb');
+if (rt && !existsSync(tier)) { console.error(`Reittier fehlt: ${tier}`); process.exit(2); }
+const mit = rt ? { url: '/tier.glb', fern: existsSync(tierFern) ? '/tier-fern.glb' : undefined, meta: JSON.parse(lies(tier.replace(/\.glb$/, '.json')) ?? '{}'), zeigen: rt.zeigen ?? [], ausblenden: rt.ausblenden ?? [], variante: opt.variante } : undefined;
+
 // Beim Bündeln ein paar innere Teile der Spieldateien zugänglich machen (die Dateien selbst bleiben unverändert)
 const mehr = { 'terrain.ts': 'TERRAIN_GLSL', 'vegetation.ts': 'tuft', 'units.ts': 'KINDS', 'life.ts': 'sheepDef, pigDef, deerDef, workerGeo, legGeo, WORKER_LEG' };
 const plugin = { name: 'zugang', setup(b) { b.onLoad({ filter: /src\/render\/(terrain|vegetation|units|life)\.ts$/ }, (a) => ({ contents: `${readFileSync(a.path, 'utf8')}\nexport { ${mehr[basename(a.path)]} };`, loader: 'ts' })); } };
@@ -41,7 +46,7 @@ const js = (await build({ entryPoints: [join(HIER, 'schau-ansicht.ts')], absWork
 
 const server = createServer((q, a) => {
   const u = q.url.split('?')[0];
-  const d = u === '/' ? '<!doctype html><meta charset="utf-8"><script src="/a.js"></script>' : u === '/a.js' ? js : u === '/figur.glb' ? lies(datei) : u === '/fern.glb' ? lies(fern) : u.startsWith('/models/') ? lies(join(PROJEKT, 'public', u)) : null;
+  const d = u === '/' ? '<!doctype html><meta charset="utf-8"><script src="/a.js"></script>' : u === '/a.js' ? js : u === '/figur.glb' ? lies(datei) : u === '/fern.glb' ? lies(fern) : u === '/tier.glb' ? lies(tier) : u === '/tier-fern.glb' ? lies(tierFern) : u.startsWith('/models/') ? lies(join(PROJEKT, 'public', u)) : null;
   a.writeHead(d ? 200 : 404, { 'content-type': u === '/' ? 'text/html' : u.endsWith('.js') ? 'text/javascript' : 'application/octet-stream' });
   a.end(d ?? '');
 });
@@ -58,7 +63,7 @@ try {
   await page.goto(`http://localhost:${server.address().port}/`);
   await page.waitForFunction(() => window.schau);
   const farbe = opt.farbe ?? '#a8322a';
-  const info = await ruf('lade', { url: '/figur.glb', fern: existsSync(fern) ? '/fern.glb' : undefined, meta, farbe, variante: opt.variante });
+  const info = await ruf('lade', { url: '/figur.glb', fern: existsSync(fern) ? '/fern.glb' : undefined, meta, farbe, variante: opt.variante, mit });
   console.log(`${id}: ${info.tri} Dreiecke, Bewegungen: ${info.clips.map((c) => `${c.name} ${c.dauer.toFixed(2)} s`).join(', ') || 'keine'}`);
   const bew = info.clips.map((c) => c.name).filter((n) => !opt.bewegung || opt.bewegung.split(',').includes(n));
   if (nur.includes('rundum')) {
@@ -70,7 +75,7 @@ try {
   if (nur.includes('spiel')) {
     const h = opt.haus ?? 'haus-1';
     const e = JSON.parse(readFileSync(join(PROJEKT, 'public/models/manifest.json'), 'utf8'))[h] ?? {};
-    const alt = opt.alt ?? (/schaf/.test(id) ? 'schaf' : /schwein/.test(id) ? 'schwein' : /hirsch/.test(id) ? 'hirsch' : /pferd/.test(id) ? 'reiter' : /musk/.test(id) ? 'musketier' : /soldat|schwert|infant/.test(id) ? 'infanterie' : 'arbeiter');
+    const alt = opt.alt ?? (/schaf/.test(id) ? 'schaf' : /schwein/.test(id) ? 'schwein' : /hirsch/.test(id) ? 'hirsch' : /pferd|reiter/.test(id) ? 'reiter' : /musk/.test(id) ? 'musketier' : /soldat|schwert|infant/.test(id) ? 'infanterie' : 'arbeiter');
     const [a, b] = await ruf('spiel', { haus: `/models/${e.file ?? `${h}.glb`}`, groesse: e.size ?? 2, alt, farbe });
     ablegen(`${id}-spiel.png`, a);
     ablegen(`${id}-vergleich.png`, b);
