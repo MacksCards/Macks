@@ -22,14 +22,15 @@
 // Dazu (KI3): Frist auch für gereizte Gegner (15, „leicht“ 30 Minuten), das Schiff eines Überfalls bleibt beim Überfall, ein Krieg
 // nach der alten Regel endet nach dem Laden, je Bau nur eine Neuberechnung (gleiches Ergebnis), Landflächen einmal je Spiel.
 // Dazu (KI4, Wachstum): keine weiteren Nahrungsbetriebe auf einer Kolonie mit vollem Lager, Farmen nur auf ergiebigen Plätzen,
-// Marktplätze auf der Kolonie für Nahrung, Stoffe und Alkohol, dauerhaft nutzlose Betriebe werden abgerissen.
+// Marktplätze auf der Kolonie für Nahrung, Stoffe und Alkohol, dauerhaft nutzlose Betriebe werden abgerissen; Schiffe laden, was
+// daheim am dringendsten fehlt, ein drittes ab zwei Kolonien; Pionierhäuser machen Platz für die Werft; eine volle Kolonie zählt nicht.
 // Ausführen im Projektordner:
 //   npx esbuild scripts/ki-test.ts --bundle --platform=node --outfile=/tmp/ki-test.cjs && node /tmp/ki-test.cjs
 // Beendet sich mit Fehlercode 1, wenn eine Prüfung fehlschlägt.
 const g0 = globalThis as unknown as Record<string, unknown>;
 g0.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
 import {
-  PERSOENLICHKEITEN, aiPop, canMake, charakter, denkzeit, ensureRoute, erzeugt, flotteFehlt, freeShip, hausGrenze, kriegskasse, mindestErgiebig, nutzlos, persoenlichkeit, pionierBremse, popGrenze, reizung, sollTruppen,
+  PERSOENLICHKEITEN, aiPop, canMake, charakter, denkzeit, ensureRoute, erzeugt, flotteFehlt, freeShip, halte, hausGrenze, kriegskasse, mindestErgiebig, nutzlos, persoenlichkeit, pionierBremse, popGrenze, reizung, schuldenAbbau, sollTruppen,
   stauBetriebe, streng, thinkAI, trotzSparen, waffenBedarf, weideFrei, werkstattUnnoetig,
 } from '../src/ai';
 import type { Brain } from '../src/ai';
@@ -1337,6 +1338,77 @@ const mitKolonie = (waren: Parameters<Game['loadGood']>[1][], land = 400) => {
   still(...c().prod); g.time += 200;
   check('… die letzte bleibt stehen', !nutzlos(g, p, c()) && c().prod.length === 1);
   void b;
+}
+
+{
+  // Ladeplan: vier Waren, die daheim am meisten fehlen; was dort fast voll liegt oder in der Kolonie fehlt, belegt keinen Laderaum
+  const { g, p, k, b, kol } = mitKolonie(['nahrung']);
+  b.kol = { [kol.island]: ['tabakwaren', 'nahrung', 'gewuerze', 'alkohol', 'stoff'] };
+  const heim = g.lagerOf(p.id, k.island)!, dort = g.lagerOf(p.id, kol.island)!, cap = g.capOf(p.id, k.island);
+  Object.assign(heim, { tabakwaren: cap, nahrung: cap * 0.3, gewuerze: 0, alkohol: cap * 0.2, stoff: 0 });
+  Object.assign(dort, { tabakwaren: 40, nahrung: 40, gewuerze: 0, alkohol: 40, stoff: 40 });
+  const plan = Object.keys(halte(g, p, b, k, [kol])[0].laden);
+  check('KI4: das Schiff lädt zuerst, was daheim fehlt – nicht, was dort voll im Lager liegt', plan.join() === 'stoff,alkohol,nahrung', plan.join());
+  // drittes Handelsschiff ab zwei Kolonien (vorher zwei Schiffe für drei Kolonien: Lager dort randvoll, daheim nichts)
+  const dritte = g.islands.find((i) => i.id !== k.island && i.id !== kol.island && !i.heimat && i.land > 400 && !g.buildings.some((o) => o.island === i.id))!;
+  const kol2 = near(g, 'kontor', dritte.cx, dritte.cy, p.id, dritte.id)!;
+  b.kol[kol2.island] = ['stoff'];
+  b.sparen = false;
+  for (const s of g.ships.filter((x) => x.owner === p.id)) setRoute(g, s, null);
+  const s0 = g.ships.find((x) => x.owner === p.id)!;
+  for (let i = 0; i < 2; i++) g.ships.push({ id: g.nextId++, type: 'handel_klein', owner: p.id, name: `Neu ${i}`, x: s0.x, y: s0.y, dir: 0, path: [], slots: [0, 1, 2, 3].map(() => ({ g: null, n: 0 })) });
+  for (let i = 0; i < 3; i++) ensureRoute(g, p, b, true);
+  const fahrten = g.ships.filter((x) => x.owner === p.id && route(g, x)).map((x) => route(g, x)!.stops.map((s) => s.kontor).join('-'));
+  check('KI4: zwei Kolonien, drei Handelsschiffe – alle drei fahren, jede Kolonie wird bedient', fahrten.length === 3 && [kol.id, kol2.id].every((id) => fahrten.some((f) => f.startsWith(String(id)))), fahrten.join(' | '));
+  const r = route(g, g.ships.find((x) => x.id === b.route2)!)!;
+  r.next = 1; heim.stoff = cap; ensureRoute(g, p, b, true);
+  check('… ändert sich nur der Ladeplan, fährt das Schiff ohne Umkehr weiter', route(g, g.ships.find((x) => x.id === b.route2)!)!.next === 1);
+}
+{
+  // Alles zugebaut: Für die Werft bleibt nur ein Küstenplatz mit einem Pionierhaus – mit voller Kasse reißt die KI es ab
+  // (nicht die Eroberin: Sie stellte vorher Wachtürme auf die Restfläche)
+  const { g, p, k } = aufbau(5, 1);
+  g.popByTier = () => [3000, 0, 0, 0, 0];
+  const b = brain(p);
+  b.erw = undefined; b.erwT = 1e9;
+  for (const o of g.buildings.filter((x) => x.owner === p.id && (x.type === 'werft' || x.type === 'haus'))) g.forceRemove(o);
+  p.best = [600, 300, 0, 0, 0];
+  const hs = wohnhaeuser(g, p, k, 30, 1, 7);
+  const [kx, ky] = g.center(k);
+  p.money = 5000;
+  fuellen(g, p, k, { holz: 60, werkzeug: 40, stein: 60 });
+  let blk: [number, number] | null = null;
+  for (let r = 3; r < 20 && !blk; r++) for (let y = Math.floor(ky) - r; y <= ky + r && !blk; y++) for (let x = Math.floor(kx) - r; x <= kx + r && !blk; x++) if (g.canPlace('werft', x, y, p.id, true).ok) blk = [x, y];
+  check('Testaufbau: Küstenplatz für die Werft', !!blk);
+  const pio = g.placeNeutral('haus', blk![0], blk![1], p.id) ?? g.placeNeutral('haus', blk![0] + 1, blk![1] + 1, p.id)!;
+  pio.tier = 0; pio.residents = 2;
+  const frei = new Set<number>();
+  for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) frei.add(g.idx(blk![0] + i, blk![1] + j));
+  zubauen(g, p, k.island, frei);
+  g.recompute();
+  const laufen = (geld: number) => {
+    for (let i = 0; i < 30 && !zaehle(g, p, 'werft'); i++) {
+      p.money = geld;
+      fuellen(g, p, k, { holz: 60, werkzeug: 40, stein: 60, alkohol: 200, stoff: 200, nahrung: 200 });
+      for (const h of hs) { h.happy = 1; h.residents = 7; }
+      g.time += 12; decide1(g, p);
+    }
+    return zaehle(g, p, 'werft');
+  };
+  const satt = laufen(9000);
+  check('KI4: alles zugebaut – mit voller Kasse macht ein Pionierhaus Platz für die Werft', satt === 1 && !g.buildings.includes(pio), `${satt} Werft`);
+}
+{
+  // Schulden: Von zwei Schulen, die dieselben Häuser versorgen, reißt die KI eine ab – die letzte bleibt, ohne Schulden beide
+  const { g, p, k } = aufbau(5, 2);
+  for (const o of g.buildings.filter((x) => x.owner === p.id && ['schule', 'wirtshaus', 'kapelle', 'kirche'].includes(x.type))) g.forceRemove(o);
+  const hs = wohnhaeuser(g, p, k, 6, 1, 7), [hx, hy] = g.center(hs[0]);
+  near(g, 'schule', hx, hy, p.id, k.island); near(g, 'schule', hx, hy, p.id, k.island);
+  const c = (plus: number) => ({ mine: g.buildings.filter((o) => o.owner === p.id && o.island === k.island), houses: hs, plus });
+  p.money = 100; const reich = schuldenAbbau(g, p, c(-50));
+  p.money = -300; const plus = schuldenAbbau(g, p, c(50)), arm = schuldenAbbau(g, p, c(-50));
+  g.time += 100; const letzte = schuldenAbbau(g, p, c(-50));
+  check('KI4: Schulden – eine überzählige Schule wird abgerissen, die letzte nicht', !reich && !plus && arm && !letzte && zaehle(g, p, 'schule') === 1, `${zaehle(g, p, 'schule')} Schulen`);
 }
 
 // ---------- 11. Rechenzeit ----------

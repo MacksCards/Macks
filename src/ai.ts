@@ -77,12 +77,20 @@
 //  - Erst aufsteigen, dann ausbreiten (pionierBremse, Anteil je Schwierigkeit).
 //
 // Nachbesserung KI2f (Kaufleute; gemessen mit scripts/ki-sim.ts --hindernis, Einzelheiten in docs/arbeitsstand/KI2-STAND.md):
-//  - Zweites Handelsschiff auf der Kolonie-Route (zweiteRoute), für eine Gründung wieder frei (freeShip).
+//  - Zweites Handelsschiff auf der Kolonie-Route (weitereRoute), für eine Gründung wieder frei (freeShip).
 //  - Kirche/Badehaus: Vorrang auch im Krieg, sobald die halbe Soll-Zahl an Soldaten da ist (Werft und Kriegsschiff der
 //    Eroberin warten); einmal 10 Minuten länger, wenn schon die Hälfte des Geldes da ist; beim strengen Sparen dafür nur
 //    das Ziel und Nahrung/Holz in der Not (trotzSparen); Kakao beim Händler erst, wenn Kirche und Badehaus Bürger erreichen.
 //  - Aufstiegs-Vorschau (assess) nur für Häuser, die gerade aufsteigen könnten, und nur ihr Mehrverbrauch; sperrt die
 //    Nahrung die Aufstiege der Bürger, entstehen neue Nahrungsbetriebe (decide). Grund der Sperre: Brain.sperrGrund.
+//
+// Nachbesserung KI4 (Wachstum auf der großen Welt; gemessen mit scripts/ki-sim.ts, Einzelheiten in docs/arbeitsstand/KI2-STAND.md):
+//  - Nur bauen, was der Platz hergibt: Farmen und Plantagen auf ergiebigem Boden (mindestErgiebig), keine Nahrungsbetriebe auf
+//    einer Kolonie mit gefülltem Lager; dauerhaft Nutzloses abreißen (nutzlos), in Schulden überzählige Dienste (schuldenAbbau).
+//  - Neue Flächen: Marktplätze auf Heimat und Kolonie für Nahrung, Stoffe, Alkohol (marktGrenze), auch mit langem Anschlussweg
+//    (LINK_NEU); Pionierhäuser machen Platz für Marktplatz und Werft (platzFreimachen); eine Kolonie ohne Platz für eine Ware
+//    (kolVoll) zählt nicht mehr als Lieferant, dafür kommt eine weitere Insel.
+//  - Schiffe laden, was daheim am meisten fehlt (halte), ein drittes Handelsschiff ab zwei Kolonien (weitereRoute).
 import { BUILDINGS, BUILD_GOODS, BuildingId, Cost, GoodId, KONTOR_LEVELS, PRICES, SHIPS, TIERS } from './data';
 import { DOCK_RANGE, HUMAN } from './game';
 import type { AIState, Building, Game, Player, Ship } from './game';
@@ -113,6 +121,10 @@ const HUB_GAIN = 25;
 const HUB_GAIN_JAM = 10;
 /** Anschluss eines Betriebs: höchstens so viel „Wegaufwand“ (freies Feld 2, Wald 5, alter Weg 1) */
 const LINK_MAX = 16;
+/** (KI4) … und zu einem neuen Marktplatz, der das Gebiet erweitert */
+const LINK_NEU = 60;
+/** (KI4) Ab so vielen Talern reißt die KI Pionierhäuser ab, um Platz für Marktplatz oder Werft zu schaffen (platzFreimachen) */
+const FREIMACHEN_AB = 2000;
 /** Nach einer vergeblichen Platzsuche so lange warten (Sekunden Spielzeit) */
 const RETRY = 30;
 /** Nahrung, die ein Einwohner je Minute isst (gleich für alle Stufen) */
@@ -242,7 +254,7 @@ export interface Brain extends AIState {
   /** Denkzeit schon versetzt (damit nicht alle Gegner im selben Rechenschritt denken) */
   off?: boolean;
   /** Gebäudeart (oder 'raster' / 'abriss') → Spielzeit, ab der nach einem vergeblichen Versuch (oder einem Abriss) wieder gesucht wird */
-  wait?: Partial<Record<BuildingId | 'raster' | 'abriss' | 'handel' | 'route' | 'lager' | 'essen' | 'steuer' | 'gruende' | 'stau' | 'ruhe' | 'platz' | `gruende${number}`, number>>;
+  wait?: Partial<Record<BuildingId | 'raster' | 'abriss' | 'handel' | 'route' | 'lager' | 'essen' | 'steuer' | 'gruende' | 'stau' | 'ruhe' | 'platz' | 'frei_markt' | 'frei_werft' | 'schulden' | `gruende${number}`, number>>;
   /** Überfahrt zur gewählten Insel in Etappen: nächste Etappenziele, zuletzt der Ankerplatz am Kontor */
   route?: [number, number][];
   /** Insel gewählt, Fahrt wird im nächsten Denkschritt geplant (verteilt die Rechenarbeit) */
@@ -309,6 +321,8 @@ export interface Brain extends AIState {
   routeFahrt?: { ship: number; route: [number, number][] };
   /** (KI2f) zweites Handelsschiff auf einer Kolonie-Route (Nummer des Schiffs); gibt es für eine Gründung wieder frei */
   route2?: number;
+  /** (KI4) drittes Handelsschiff, ab zwei Kolonien */
+  route3?: number;
   /** (KI2f) warum der Schalter am Kontor die Aufstiege gerade sperrt (nur zur Auswertung) */
   sperrGrund?: string;
   /** (KI4) „Insel:Ware“ → wann eine Kolonie für diese Ware zuletzt keinen Platz mehr fand */
@@ -472,7 +486,7 @@ function foundingShip(g: Game, p: Player): Ship | undefined {
  *  (KI2f) mitZweit = sonst auch das zweite Routenschiff (es fährt nur, solange keine Gründung ansteht) */
 export function freeShip(g: Game, p: Player, b: Brain, mitZweit = false): Ship | undefined {
   const ok = (s: Ship) => s.owner === p.id && !(s.guns ?? 0) && (s.type ?? 'handel_klein').startsWith('handel') && !s.troops?.length && s.id !== b.erw?.ship && !imUeberfall(g, s);
-  return g.ships.find((s) => ok(s) && !route(g, s)) ?? (mitZweit && b.route2 !== undefined ? g.ships.find((s) => s.id === b.route2 && ok(s)) : undefined);
+  return g.ships.find((s) => ok(s) && !route(g, s) && s.id !== b.route2 && s.id !== b.route3) ?? (mitZweit ? g.ships.find((s) => (s.id === b.route3 || s.id === b.route2) && ok(s)) : undefined);
 }
 
 /** Losfahren: grobe Route übers Meer bis zum Ankerplatz, erste Etappe genau planen. null = geht nicht */
@@ -1092,6 +1106,7 @@ function build(g: Game, p: Player) {
   // 2. Betriebe ohne Anschluss ans Wegenetz nachträglich anschließen (einer je Runde)
   if (p.money > 0 && relink(g, p, c)) return;
   // 3. Im Minus: Überschüsse verkaufen, damit wieder gebaut werden darf
+  if (schuldenAbbau(g, p, c)) return;
   if (rescue(g, p, c)) return;
   // 4. Überzählige Holzfäller abreißen, bevor sie die Marktkarren verstopfen
   if (trimWood(g, p, c)) return;
@@ -1345,6 +1360,32 @@ function trimWood(g: Game, p: Player, c: City): boolean {
 
 /** (KI4) So lange (Sekunden) darf ein Betrieb gar nicht arbeiten, bevor die KI ihn abreißt */
 const NUTZLOS_NACH = 720;
+
+/**
+ * (KI4) Schulden: Steht die Kasse im Minus und bleiben die Einnahmen unter dem Unterhalt, reißt die KI – wie ein Spieler in Not –
+ * Schulen, Wirtshäuser und Kapellen ab, ohne die (fast) kein Haus leer ausgeht, höchstens einen Dienst je Minute. Vorher rutschte
+ * eine geschrumpfte Stadt mit 6 Schulen und 8 Kapellen für 56 Häuser immer tiefer in die Schulden.
+ */
+export function schuldenAbbau(g: Game, p: Player, c: Pick<City, 'mine' | 'houses' | 'plus'>): boolean {
+  const b = p.brain as Brain;
+  if (p.money >= 0 || c.plus >= 0 || g.time < (b.wait?.schulden ?? 0)) return false;
+  (b.wait ??= {}).schulden = g.time + 60;
+  let best: Building | undefined, bv = -1;
+  for (const type of ['schule', 'wirtshaus', 'kapelle'] as BuildingId[]) {
+    const r2 = (BUILDINGS[type].radius ?? 9) ** 2;
+    const gleich = c.mine.filter((o) => o.type === type || (type === 'kapelle' && o.type === 'kirche'));
+    const nah = (o: Building, h: Building) => { const [x, y] = g.center(o), [hx, hy] = g.center(h); return (x - hx) ** 2 + (y - hy) ** 2 <= (o.type === 'kirche' ? (BUILDINGS.kirche.radius ?? 9) ** 2 : r2); };
+    for (const o of gleich) {
+      if (o.type !== type) continue;
+      const allein = c.houses.filter((h) => nah(o, h) && !gleich.some((q) => q !== o && nah(q, h))).length;
+      const v = BUILDINGS[type].upkeep / (1 + allein);
+      if (allein <= 2 && v > bv) { bv = v; best = o; }
+    }
+  }
+  if (!best) return false;
+  g.removeBuilding(best);
+  return true;
+}
 
 /** (KI4) Dauerhaft nutzlose Betriebe abreißen (höchstens einen je Minute), damit ihr Platz und ihr Unterhalt frei werden: Er hat
  *  12 Minuten nicht gearbeitet, und das ändert sich nicht von selbst – seine Ware liegt randvoll im Lager und ein anderer
@@ -1740,8 +1781,10 @@ function place(g: Game, p: Player, c: City, type: BuildingId, expand = false, fo
   if (werkstattUnnoetig(g, p, c.island, type)) return false;
   const cands = found ?? (type === 'markt' ? marketSites(g, p, c, expand) : sitesFor(g, p, c, type));
   if (!cands.length) {
+    if (!found && (type === 'werft' || (type === 'markt' && expand)) && platzFreimachen(g, p, c, type)) return true;
     const b = p.brain as Brain;
-    (b.wait ??= {})[type] = g.time + RETRY;
+    // (KI4) eine Suche mit eigenen Plätzen (Stau) sperrt die allgemeine nicht mehr
+    if (!found) (b.wait ??= {})[type] = g.time + RETRY;
     return false;
   }
   // erst jetzt kaufen, genau so viel, wie dieser Bau braucht
@@ -1936,7 +1979,9 @@ function marketSites(g: Game, p: Player, c: City, expand: boolean): Cand[] {
   const net = netOf(g, p, c);
   return scan(g, p.id, c, 'markt', (x, y) => {
     const link = ringCost(net, 'markt', x, y);
-    if (link > LINK_MAX) return null;
+    // (KI4) zum Erweitern auch mit einem langen Anschlussweg (vorher höchstens 16): Sonst endete das Gebiet dort, wo die äußeren Häuser
+    // stehen – ein Gegner blieb auf einer Insel mit 5 800 Feldern bei 1 550 stehen und hatte keinen Platz mehr für Farmen
+    if (link > (expand ? LINK_NEU : LINK_MAX)) return null;
     const v = sum(x + 1 - R, y + 1 - R, x + 1 + R, y + 1 + R);
     const dist = Math.hypot(x + 1.5 - c.kx, y + 1.5 - c.ky);
     const lines = gridTiles(c, 'markt', x, y) * 0.5; // lieber in einem Block zwischen den Rasterlinien
@@ -2538,6 +2583,62 @@ function upgradeKontor(g: Game, p: Player, c: City): boolean {
   return g.kontorUpgrade(c.kontor).ok;
 }
 
+/**
+ * (KI4) Kein Platz für die Werft oder für einen Marktplatz, der neues Land erschließt: Wie ein Spieler reißt die KI dafür ein oder
+ * zwei Pionierhäuser ab – mit gut gefüllter Kasse, höchstens alle 4 Minuten. Vorher war ihr Gebiet manchmal lückenlos mit Häusern
+ * zugebaut: kein Marktplatz am Rand, keine Werft, also kein Schiff für eine weitere Insel – und 50 000 Taler lagen ungenutzt.
+ */
+function platzFreimachen(g: Game, p: Player, c: City, type: 'werft' | 'markt'): boolean {
+  const b = p.brain as Brain;
+  // (nicht vom Geld für ein Sparziel, etwa die Kirche)
+  if (p.money < FREIMACHEN_AB + (type === 'markt' ? b.sparziel ?? 0 : 0) || g.time < (b.wait?.[`frei_${type}`] ?? 0)) return false;
+  (b.wait ??= {})[`frei_${type}`] = g.time + 240;
+  const N = g.size, S = BUILDINGS[type].size, R = 14, net = netOf(g, p, c);
+  const pioniere = new Map(c.houses.filter((h) => h.tier === 0).map((h) => [h.id, h]));
+  const [x0, y0, x1, y1] = c.box;
+  const neu = type === 'markt' ? areaSum(N, Math.max(0, x0 - R - 2), Math.max(0, y0 - R - 2), Math.min(N - 1, x1 + R + 2), Math.min(N - 1, y1 + R + 2), (_x, _y, k) =>
+    g.islandOf[k] === c.island && g.own[k] < 0 && !g.occ[k] && g.tiles[k] !== T.Wasser && g.tiles[k] !== T.Berg ? 1 : 0) : null;
+  let best: { x: number; y: number; weg: number[] } | undefined, bv = -1e9;
+  for (let y = y0; y <= y1 - S + 1; y++) for (let x = x0; x <= x1 - S + 1; x++) {
+    const weg: number[] = [];
+    let ok = true;
+    for (let j = 0; j < S && ok; j++) for (let i = 0; i < S; i++) {
+      const k = (y + j) * N + x + i, t = g.tiles[k], o = g.occ[k];
+      if (g.own[k] !== p.id || t === T.Wasser || t === T.Berg || g.roads[k] || (o && !pioniere.has(o))) { ok = false; break; }
+      if (o && !weg.includes(o)) weg.push(o);
+    }
+    if (!ok || !weg.length || weg.length > 2) continue;
+    let v = -weg.length * 10;
+    if (neu) {
+      const land = neu(x + 1 - R, y + 1 - R, x + 1 + R, y + 1 + R);
+      if (land < 100) continue;
+      v += land;
+    } else {
+      let wasser = 0;
+      for (let i = 0; i < S; i++) for (const [wx, wy] of [[x + i, y - 1], [x + i, y + S], [x - 1, y + i], [x + S, y + i]]) if (g.tile(wx, wy) === T.Wasser) wasser++;
+      if (wasser < 2) continue;
+      v -= Math.hypot(x + 1.5 - c.kx, y + 1.5 - c.ky) * 0.2;
+    }
+    const link = ringCost(net, type, x, y);
+    if (link > LINK_NEU) continue;
+    v -= link * 0.5;
+    if (v > bv && trockeneFlaeche(g, x, y, S)) { bv = v; best = { x, y, weg }; }
+  }
+  if (!best) return false;
+  const { x, y, weg } = best;
+  return g.einmalNeu(() => {
+    for (const id of weg) {
+      const o = pioniere.get(id)!;
+      g.removeBuilding(o);
+      c.mine = c.mine.filter((q) => q !== o);
+      c.houses = c.houses.filter((q) => q !== o);
+      if (c.n.haus) c.n.haus!--;
+    }
+    dirty(c);
+    return place(g, p, c, type, false, [{ x, y, s: 0, eff: 1 }]);
+  });
+}
+
 /** Kleine Werft ab 120 Siedlern (je erreicht) und ein zweites Handelsschiff (für Handelsroute und Erweiterung) */
 function shipyard(g: Game, p: Player, c: City): boolean {
   if (!g.reached({ tier: 1, n: WERFT_SETTLERS }, p.id)) return false;
@@ -2547,7 +2648,9 @@ function shipyard(g: Game, p: Player, c: City): boolean {
   const gefahr = atWar(g, p.id, HUMAN) || p.warnAt !== undefined;
   if (!w) return p.money > (gefahr ? 1100 : persoenlichkeit(p).ruestetFrueh ? 1200 : 1300) && place(g, p, c, 'werft');
   const traders = g.ships.filter((s) => s.owner === p.id && (s.type ?? 'handel_klein').startsWith('handel')).length;
-  if (w.job || traders >= 2 || p.money < 700 || w.island !== c.island) return false;
+  // (KI4) ein drittes ab zwei Kolonien (ensureRoute), aber nur mit gut gefüllter Kasse
+  const flotte = colonies(g, p, p.brain as Brain).length >= 2 ? 3 : 2;
+  if (w.job || traders >= flotte || p.money < (traders >= 2 ? 1500 : 700) || w.island !== c.island) return false;
   // (KI2c) die Eroberin baut dort ab Minute 45 zuerst ihr Kriegsschiff (combat.ts), dann das zweite Handelsschiff
   if (persoenlichkeit(p).ruestetFrueh && g.time >= SOELDNER_FRIEDEN && !g.ships.some((s) => s.owner === p.id && (s.type ?? '').startsWith('krieg'))) return false;
   const sd = SHIPS.handel_klein;
@@ -2956,7 +3059,9 @@ function maybeExpand(g: Game, p: Player, b: Brain, c: City) {
   // Kolonie dringend: dann schon ab 2 000 Talern
   const dringend = (['stoff', 'alkohol'] as GoodId[]).some((gd) => (b.mangel?.[gd] ?? 0) > 0.3
     && (g.time - (b.platz?.[gd] ?? -1e9) < 600 || !makesWell(g, p, gd, c.island, false)));
-  const made = (gd: GoodId) => Object.values(b.kol ?? {}).some((l) => l.includes(gd));
+  // (KI4) eine Kolonie, auf der für die Ware kein Platz mehr ist (kolVoll), zählt nicht: Dann braucht es eine weitere Insel dafür.
+  // Vorher sammelte ein Gegner 34 000 Taler an, während 80 Siedlerhäuser auf Alkohol warteten – seine Kolonie war voll.
+  const made = (gd: GoodId) => Object.entries(b.kol ?? {}).some(([i, l]) => l.includes(gd) && g.time - (b.kolVoll?.[i + ':' + gd] ?? -1e9) >= 900);
   const noRoom = (gd: GoodId) => g.time - (b.platz?.[gd] ?? -1e9) < 600;
   let goods = (Object.keys(b.mangel ?? {}) as GoodId[]).filter((gd) => (!makesWell(g, p, gd, c.island, false) || noRoom(gd)) && !made(gd));
   // (KI2e) gespart (das Wachsen ruht) wird nur für die zweite Insel und für eine Ware, die der Heimat heute fehlt; eine weitere
@@ -2976,7 +3081,7 @@ function maybeExpand(g: Game, p: Player, b: Brain, c: City) {
   const isl = chooseColony(g, p, c, goods);
   if (isl < 0) { b.erwT = g.time + 300; return; }
   // (KI2f) das zweite Routenschiff wird für die Gründung gebraucht: Route aufheben (es lädt am Heimatkontor zuerst aus)
-  if (ship.id === b.route2) { setRoute(g, ship, null); b.route2 = undefined; }
+  for (const key of ['route2', 'route3'] as const) if (ship.id === b[key]) { setRoute(g, ship, null); b[key] = undefined; }
   b.erw = { step: 'laden', ship: ship.id, island: isl, goods: goods.filter((gd) => canMake(g, p, gd, isl, false)).slice(0, 4), t: 0 };
 }
 
@@ -3099,7 +3204,11 @@ function buildColony(g: Game, p: Player, b: Brain, k: Building) {
   tradeOrders(g, p, c, false);
   ensureRoute(g, p, b);
   if (p.money < 0) return;
+  // (KI4) der erste Marktplatz ist nötig (vorher nur mit halber Reserve in der Kasse: eine Kolonie stand 90 Minuten lang mit 30 t
+  // Lagerplatz und ohne Platz für Betriebe da)
+  c.mode = 'noetig';
   if (!(c.n.markt ?? 0) && place(g, p, c, 'markt')) return;
+  c.mode = 'wachsen';
   // (KI2d) Stau der Marktkarren auch in der Kolonie: Plantagen mit vollem Lager, deren Ware nie abgeholt wird (vorher
   // standen z. B. beide Zuckerrohrplantagen voll, während der Rumbrennerei das Zuckerrohr fehlte)
   if (stauMarkt(g, p, c, 1)) return;
@@ -3111,6 +3220,8 @@ function buildColony(g: Game, p: Player, b: Brain, k: Building) {
   for (const gd of goods) {
     const lack = b.mangel?.[gd] ?? 0;
     if (lack < 0.2 || !canMake(g, p, gd, k.island, true)) continue;
+    // (KI4) liegt sie hier schon halb voll im Lager, fehlt nur das Schiff – weder Betriebe noch Marktplätze helfen
+    if (c.lager[gd] >= Math.max(20, c.cap * 0.5)) continue;
     // (KI2b) Grundbedarf der Heimat (Stoffe, Alkohol) ist nötig: dafür muss nicht die halbe Reserve in der Kasse liegen
     // (vorher entstanden die Ketten der Kolonie fast nie – die Kasse der KI war dafür zu klein)
     // (KI2c) ebenso die Waren für den nächsten Aufstieg (Tabakwaren oder Gewürze für die Bürger, Kakao für die Kaufleute),
@@ -3150,29 +3261,27 @@ export function ensureRoute(g: Game, p: Player, b: Brain, now = false) {
   if (!home) return;
   const kols = colonies(g, p, b).filter((k) => (b.kol?.[k.island] ?? []).length).slice(0, 3);
   if (!kols.length) return;
-  const all = new Set<GoodId>();
-  const stops: RouteStop[] = kols.map((k) => {
-    const goods = b.kol![k.island];
-    for (const gd of goods) all.add(gd);
-    return { kontor: k.id, laden: Object.fromEntries(goods.map((gd) => [gd, 50])), entladen: {} };
-  });
-  stops.push({ kontor: home.id, laden: {}, entladen: Object.fromEntries([...all].map((gd) => [gd, 100])) });
   // (KI2f) zweites Handelsschiff: Gibt es eines, das gerade nichts zu tun hat (keine Gründung steht an), fährt es mit – bei
-  // mehreren Kolonien teilen sich die Schiffe die Kolonien, sonst fahren beide dieselbe Route. Ein Schiff hat 4 Laderäume:
-  // Mit 2 Kolonien und 6 Waren blieb für die Waren der zweiten Kolonie oft nur ein Laderaum (Kakao und Gewürze lagen dort
-  // voll im Lager), und die Heimat wartete auf Alkohol und Tabakwaren.
-  zweiteRoute(g, p, b, home, kols);
-  const teil = (list: Building[], i: number) => (b.route2 !== undefined && list.length >= 2 ? list.filter((_, j) => j % 2 === i) : list);
-  const mk = (list: Building[]): RouteStop[] => {
-    const set = new Set<GoodId>();
-    const st: RouteStop[] = list.map((k) => { const goods = b.kol![k.island]; for (const gd of goods) set.add(gd); return { kontor: k.id, laden: Object.fromEntries(goods.map((gd) => [gd, 50])), entladen: {} }; });
-    st.push({ kontor: home.id, laden: {}, entladen: Object.fromEntries([...set].map((gd) => [gd, 100])) });
-    return st;
-  };
-  if (b.route2 !== undefined) { stops.length = 0; stops.push(...mk(teil(kols, 0))); }
-  let ship = g.ships.find((s) => s.owner === p.id && route(g, s) && s.id !== b.route2);
+  // mehreren Kolonien teilen sich die Schiffe die Kolonien, sonst fahren beide dieselbe Route.
+  // (KI4) ab zwei Kolonien auch ein drittes: Zwei Schiffe holten die Waren von drei Kolonien nicht – deren Lager waren randvoll
+  // (80 t Stoffe), die Heimat hatte keine, 40 Häuser stiegen ab, und der Gegner ging pleite.
+  weitereRoute(g, p, b, 'route2');
+  if (kols.length >= 2 || b.route3 !== undefined) weitereRoute(g, p, b, 'route3');
+  const extra = [b.route2, b.route3].filter((x): x is number => x !== undefined);
+  const n = Math.min(extra.length + 1, kols.length);
+  const teil = (i: number) => (i < kols.length ? kols.filter((_, j) => j % n === i) : kols);
+  extra.forEach((id, i) => {
+    const s = g.ships.find((x) => x.id === id)!;
+    const stops = halte(g, p, b, home, teil(i + 1)), r = route(g, s);
+    if (r && gleicheHalte(r.stops, stops)) { ladeplan(g, s, stops); if (!r.on) startRoute(g, s); return; }
+    setRoute(g, s, { stops, on: false, next: 0 });
+    startRoute(g, s);
+  });
+  const stops = halte(g, p, b, home, teil(0));
+  let ship = g.ships.find((s) => s.owner === p.id && route(g, s) && !extra.includes(s.id));
   const r = ship ? route(g, ship) : null;
-  if (ship && r && JSON.stringify(r.stops) === JSON.stringify(stops)) {
+  if (ship && r && gleicheHalte(r.stops, stops)) {
+    ladeplan(g, ship, stops);
     // (KI2e) „Kein Seeweg“: Die Wegsuche der Route reicht für weite Fahrten nicht – die KI lenkt das Schiff in Etappen über die
     // grobe Seekarte zum nächsten Halt (wie bei der Gründung) und setzt dort die Route fort. Vorher blieb die Route einer
     // fernen Kolonie für immer stehen: Stoffe, Alkohol und Tabakwaren lagen dort voll im Lager, und daheim sammelte ein
@@ -3197,28 +3306,48 @@ export function ensureRoute(g: Game, p: Player, b: Brain, now = false) {
   startRoute(g, ship);
 }
 
+/** (KI4) Fährt die Route schon dieselben Kontore an? */
+function gleicheHalte(a: RouteStop[], b: RouteStop[]): boolean {
+  return a.length === b.length && a.every((x, i) => x.kontor === b[i].kontor);
+}
+/** (KI4) Nur die Mengen der Route anpassen – das Schiff fährt ohne Halt weiter */
+function ladeplan(g: Game, ship: Ship, stops: RouteStop[]) {
+  const r = route(g, ship)!;
+  if (JSON.stringify(r.stops) !== JSON.stringify(stops)) setRoute(g, ship, { ...r, stops });
+}
+
+/**
+ * (KI4) Halte einer Kolonie-Route. Ein Schiff hat vier Laderäume zu 50 t: Geladen werden die vier Waren, von denen daheim am
+ * wenigsten liegt; was dort fast voll im Lager liegt, bleibt in der Kolonie. Vorher nahm das Schiff alles mit: Es fuhr mit Nahrung
+ * und Tabakwaren umher, die die Heimat nicht mehr unterbrachte, und an der zweiten Kolonie war kein Laderaum mehr frei.
+ */
+export function halte(g: Game, p: Player, b: Brain, home: Building, kols: Building[]): RouteStop[] {
+  const l = g.lagerOf(p.id, b.island), cap = Math.max(1, g.capOf(p.id, b.island));
+  const alle = [...new Set(kols.flatMap((k) => b.kol![k.island]))];
+  const voll = (gd: GoodId) => (l ? l[gd] / cap : 0);
+  // zuerst, was alle Bewohner brauchen; Waren, von denen in den Kolonien nichts liegt, belegen keinen Platz im Plan
+  const rang = (gd: GoodId) => voll(gd) + (gd === 'nahrung' || gd === 'stoff' || gd === 'alkohol' ? 0 : 0.2);
+  const da = (gd: GoodId) => kols.some((k) => b.kol![k.island].includes(gd) && (g.lagerOf(p.id, k.island)?.[gd] ?? 0) >= 5);
+  const plan = alle.filter((gd) => voll(gd) < 0.85 && da(gd)).sort((x, y) => rang(x) - rang(y)).slice(0, SHIPS.handel_klein.slots);
+  const menge = plan.length && plan.length * 2 <= SHIPS.handel_klein.slots ? 100 : 50;
+  const stops: RouteStop[] = kols.map((k) => ({ kontor: k.id, laden: Object.fromEntries(plan.filter((gd) => b.kol![k.island].includes(gd)).map((gd) => [gd, menge])), entladen: {} }));
+  stops.push({ kontor: home.id, laden: {}, entladen: Object.fromEntries(alle.map((gd) => [gd, 100])) });
+  return stops;
+}
+
 /** (KI2f) Zweites Routenschiff einsetzen oder seine Route nachführen (siehe ensureRoute) */
-function zweiteRoute(g: Game, p: Player, b: Brain, home: Building, kols: Building[]) {
-  let s2 = b.route2 !== undefined ? g.ships.find((s) => s.id === b.route2 && s.owner === p.id) : undefined;
+function weitereRoute(g: Game, p: Player, b: Brain, key: 'route2' | 'route3') {
+  let s2 = b[key] !== undefined ? g.ships.find((s) => s.id === b[key] && s.owner === p.id) : undefined;
   if (s2 && (s2.troops?.length || s2.id === b.erw?.ship || imUeberfall(g, s2))) s2 = undefined;
-  // fährt sonst kein Schiff (das erste ging verloren), wird das zweite zum ersten (ensureRoute gibt ihm alle Kolonien)
-  if (s2 && !g.ships.some((s) => s.owner === p.id && s.id !== s2!.id && route(g, s))) { b.route2 = undefined; return; }
-  if (!s2) {
-    b.route2 = undefined;
-    // nur ohne anstehende Gründung (dafür bleibt ein freies Schiff) und erst, wenn das erste Schiff schon fährt
-    if (b.erw || b.sparen || !g.ships.some((s) => s.owner === p.id && route(g, s))) return;
-    s2 = freeShip(g, p, b);
-    if (!s2) return;
-    b.route2 = s2.id;
-  }
-  const list = kols.length >= 2 ? kols.filter((_, j) => j % 2 === 1) : kols;
-  const set = new Set<GoodId>();
-  const stops: RouteStop[] = list.map((k) => { const goods = b.kol![k.island]; for (const gd of goods) set.add(gd); return { kontor: k.id, laden: Object.fromEntries(goods.map((gd) => [gd, 50])), entladen: {} }; });
-  stops.push({ kontor: home.id, laden: {}, entladen: Object.fromEntries([...set].map((gd) => [gd, 100])) });
-  const r = route(g, s2);
-  if (r && JSON.stringify(r.stops) === JSON.stringify(stops)) { if (!r.on) startRoute(g, s2); return; }
-  setRoute(g, s2, { stops, on: false, next: 0 });
-  startRoute(g, s2);
+  const andere = key === 'route2' ? b.route3 : b.route2;
+  const erstes = g.ships.some((s) => s.owner === p.id && s.id !== s2?.id && s.id !== andere && route(g, s));
+  // fährt sonst kein Schiff (das erste ging verloren), wird dieses zum ersten (ensureRoute gibt ihm seinen Teil)
+  if (s2 && !erstes) { b[key] = undefined; return; }
+  if (s2) return;
+  b[key] = undefined;
+  // nur ohne anstehende Gründung (dafür bleibt ein freies Schiff) und erst, wenn das erste Schiff schon fährt
+  if (b.erw || b.sparen || !erstes) return;
+  b[key] = freeShip(g, p, b)?.id;
 }
 
 // ---------- Anlass für Krieg ----------
