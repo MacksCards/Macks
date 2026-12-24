@@ -1,4 +1,94 @@
-# Arbeitsstand KI2 (Computergegner) – Stand KI3
+# Arbeitsstand KI2 (Computergegner) – Stand KI4
+
+## KI4 – Gegner wachsen bis zu den Kaufleuten (große Inselwelt)
+
+### Ursachen (gemessen, je Gegner nachverfolgt)
+- **Farmen zu dicht, zu viele Jagdhütten:** Die KI baute Farmen auch dort, wo sie nur 35–55 % leisten, und auf Kolonien weitere
+  Nahrungsbetriebe, obwohl das Lager dort voll war – es fehlte nur der Laderaum.
+- **Keine neuen Flächen:** Auf den großen Inseln endete das Gebiet dort, wo die äußeren Häuser stehen (Anschlussweg höchstens
+  16 Felder, höchstens 8 Marktplätze, in Kolonien Marktplätze erst ab 2 000 Talern). Manche Gebiete waren lückenlos zugebaut: kein
+  Platz für Marktplatz oder Werft, also kein Schiff für die nächste Insel (ein Gegner lag bei 53 000 Talern und 412 Einwohnern fest).
+- **Volle Kolonien zählten als Lieferant**, auch wenn dort für die Ware kein Platz mehr war – eine weitere Insel kam nie.
+- **Schiffe luden am Bedarf vorbei:** Sie nahmen mit, was die Heimat nicht mehr unterbrachte; an der zweiten Kolonie war kein
+  Laderaum frei. In drei Kolonien lagen je 80 t Stoffe, daheim keine – 40 Häuser stiegen ab, der Gegner rutschte ins Minus.
+
+### Änderungen (nur `src/ai.ts`, keine Sonderrechte, Spielerseite unverändert, SAVE_VERSION 6; Prüfungen in `scripts/ki-test.ts`, Abschnitt 25)
+- Farmen und Plantagen nur, wo sie mindestens drei Viertel leisten (`mindestErgiebig`); Häuser und Werkstätten meiden Felder und Weiden.
+- Kolonie mit gefülltem Lager: keine weiteren Betriebe für diese Ware. Zahl der Jagdhütten und Schweinezuchten je Stadt begrenzt.
+- Nach 12 Minuten ohne Arbeit abreißen, wenn ein anderer Betrieb die Ware liefert oder der Boden erschöpft ist (`nutzlos`).
+- Marktplätze zum Erschließen: bis 12 je Insel, auch mit langem Anschlussweg, in Kolonien ab 800 Talern. Mit gut gefüllter Kasse
+  machen ein bis zwei Pionierhäuser Platz für Marktplatz oder Werft (`platzFreimachen`).
+- Kolonie ohne Platz für eine Ware zählt 15 Minuten nicht als Lieferant: eine weitere Insel oder Kolonie übernimmt.
+- Schiffe laden die vier Waren, die daheim am meisten fehlen (`halte`); ab zwei Kolonien fährt ein drittes Handelsschiff.
+- In Schulden reißt die KI Schulen, Wirtshäuser und Kapellen ab, auf die (fast) kein Haus angewiesen ist (`schuldenAbbau`).
+- **Rechenzeit:** Das Wegenetz wird gemerkt, bis sich die Karte ändert; der Bauplatz für Schule, Kirche usw. wird erst gesucht,
+  wenn Geld und Material da sind; Betriebe, die schon über einen anderen Marktplatz versorgt sind, versucht die KI nur noch alle
+  10 Minuten (vorher jede Minute) zusätzlich ans Hauptnetz zu hängen.
+- **Verworfen, weil es nicht half:** Rohstoff-Zufluss in die Planung rechnen, Werkstätten näher an die Marktkarren, nur ein
+  Luxusgut zuerst, Kapellen erst bei genug Stoffen.
+
+### Einzelmessungen (8 Welten × 3 = 24 Gegner, Frieden, „normal“; Zufallsstreuung etwa ±10 Prozentpunkte und ±30 Einwohner)
+| Stand (jeweils zusätzlich zum vorigen) | Einwohner 120 / 180 min | Kaufleute 120 / 180 min |
+|---|---|---|
+| Ausgang | – / 485 | 14 % / 28 % |
+| Kolonie-Nahrung | – / – | 13 % / 29 % |
+| Farmen nur auf gutem Boden | – / 524 | 29 % / 29 % |
+| Kolonien erschließen | 592 / 671 | 29 % / 50 % |
+| Nutzloses abreißen, Nahrung früher | 554 / 652 | 25 % / 46 % |
+| volle Kolonie zählt nicht, lange Anschlusswege | 615 / 719 | 42 % / 71 % |
+| erster Kolonie-Marktplatz nötig, Platz freimachen | 635 / 686 | 46 % / 50 % |
+| Schiffe laden nach Bedarf, drittes Schiff | 657 / 766 | 54 % / 75 % |
+| Schulden abbauen (Endstand) | 657 / 778 | 54 % / 71 % |
+
+Einzelne Schritte liegen innerhalb der Streuung (Platz freimachen, Abreißen, Schulden); sie blieben, weil sie nachgewiesene
+Sackgassen einzelner Gegner beheben, nicht wegen des Mittelwerts.
+
+### Endmessung (`ki-sim`, 16 Welten × 3 = 48 Gegner; in Klammern der Stand davor auf derselben Inselwelt)
+| Ziel | Frieden, 180 min | Krieg ab Minute 60, 120 min |
+|---|---|---|
+| Einwohner nach 60 / 120 / 180 min | 446 / 649 / 752 (389 / 456 / 480) | 446 / 652 / – (389 / 456 / –) |
+| Bürger nach 90 min ≥ 2/3 | 92 % (73 %) ✓ | 92 % (73 %) ✓ |
+| Kaufleute nach 120 min ≥ 25 % | **54 %** (10 %) ✓ | 42 % (6 %) ✓ |
+| Kaufleute nach 180 min ≥ 50 % | **71 %** (21 %) ✓ | – |
+| festgefahrene Städte = 0 | 1 (7) ✗ | 0 ✓ |
+| im Minus = 0 | bis 150 min 0; nach 180 min 1 mit −1 Taler (1 mit −2 675) ✗ knapp | 0 ✓ |
+| hungernde Häuser höchstens 10 % | 3 % (5 %) ✓ | 1 % ✓ |
+| Soldaten nach 30 min Krieg ≥ 2/3, jede Eroberin | – | 98 %, ja ✓ |
+| Welten mit Angriffswelle ≥ 2/3 | – | 15/16 ✓ |
+| Kriegsschiffe je Welt ≥ 1 | 1,4 (1,1) | 1,3 (1,6) ✓ |
+| Eroberin mit Werft hat nach 180 min ein Kriegsschiff | 9 von 9 (3 von 6) ✓ | – |
+| Angriff ohne Vorwarnung | 0 ✓ | 0 ✓ |
+| Schiffe Ø ≥ 1,8 nach 120 min | 1,92 (1,83) ✓ | 1,96 (2,06) ✓ |
+| arbeitende Betriebe nach 120 / 180 min | 49 % / 46 % (33 % / 32 %) | 53 % |
+
+Dieselbe Messung vor der letzten Beschleunigung (Stand `4a3cf40`): Kaufleute 50 % / 75 %, im Krieg 42 %, je 1 festgefahrene Stadt,
+tiefster Kassenstand −3 569. Einzelne Ausreißer wechseln also von Lauf zu Lauf; die Mittelwerte sind stabil.
+
+Schwierigkeit (16 Welten, Frieden, 180 min; Einwohner nach 120 / 180 min, Kaufleute nach 120 / 180 min):
+| | leicht | normal | schwer |
+|---|---|---|---|
+| Einwohner | 511 / 592 | 649 / 752 | 671 / 768 |
+| Kaufleute | 0 / 0 % (höchste Stufe dort: Bürger) | 54 / 71 % | 56 / 75 % |
+| festgefahren | 1 (8 300 Taler ohne Bau) | 1 | 1 (Hunger); 2 Städte nach 180 min im Minus, tiefste −1 221 |
+
+Spieler passiv (`--passiv`, 8 Welten): Ø 151 Einwohner ✓ (Ziel 135–165).
+
+„schwer“ liegt bei Einwohnern und Kaufleuten über „normal“, der Abstand (2–4 %) ist aber kleiner als die Zufallsstreuung – die
+Reihenfolge der beiden ist damit nicht gesichert. „leicht“ liegt klar darunter.
+
+Rechenzeit (Z6; 8 Welten, 120 min, je 3 Wiederholungen, eigene Messung allein, daneben fremde Programme mit Last 5–10): KI je
+Spielschritt Ø 0,207 ms (Ziel 0,2 ✗ knapp), höchstens 22,2 ms (Ziel 20 ✗ knapp), 99,9 % unter 5,6 ms; vor der Beschleunigung
+Ø 0,257 / 20,6 ms bei weniger fremder Last (2–7). Größere Städte rechnen länger als bei KI3 (Ø 0,154 / 16,2 ms). Auf einer wirklich
+freien Maschine ist das nicht nachgemessen.
+
+### Was offen bleibt
+- Rechenzeit knapp über dem Ziel (siehe oben); „normal“ und „schwer“ wachsen fast gleich schnell.
+- Gut die Hälfte der Betriebe arbeitet weiterhin nicht (Lager voll, erschöpft, ohne Rohstoff). Die KI baut ihre Stadt weiter mit
+  Reserve; die meisten stehenden Betriebe sind Jagdhütten (Lager voll) und Schaffarmen.
+- Einzelne Städte haben weiter Pech: Im Frieden hungern nach 180 min 2 von 48 Städten (Welt 10 Eroberin, Welt 14 Händler, dort
+  jedes zweite Haus), und eine Eroberin (Welt 14) lag 20 Minuten mit 9 800 Talern still. Im Lauf davor stand eine Eroberin mit
+  vier Inseln und 26 Soldaten mit −3 569 Talern im Minus (Bankrott erst bei −10 000).
+- Häufigstes Hindernis vor dem ersten Kaufmann ist weiter die Kirche (Geld), danach Werkzeug und Steine für den Ausbau.
 
 ## KI3 – Befunde der Prüfung behoben, Bau-Entscheidungen beschleunigt (auf der großen Inselwelt)
 
@@ -6,7 +96,7 @@
 - **Frist auch für gereizte Gegner:** Ein gereizter Gegner (Kontor auf seiner Insel …) wartet jetzt dieselben 15 Minuten
   („leicht“ 30), nachdem sich der Spieler wehren kann. Vorher kam der Krieg gut 3 Minuten nach den ersten 200 Siedlern.
 - **Schiff im Überfall:** Die Handelsplanung holt sich das Schiff nicht mehr zurück, während es die Soldaten abholt
-  (`imUeberfall` in `src/combat.ts`, benutzt in `freeShip` und `zweiteRoute`). Frieden beendet einen angefangenen Überfall.
+  (`imUeberfall` in `src/combat.ts`, benutzt in `freeShip` und `zweiteRoute`, seit KI4 `weitereRoute`). Frieden beendet einen angefangenen Überfall.
 - **Krieg nach alter Regel in alten Spielständen:** Hat ein Gegner den Krieg erklärt, obwohl der Spieler nie 200 Siedler hatte,
   schließt er einmalig nach dem Laden Frieden (mit Meldung). Hat der Spieler danach selbst Krieg erklärt, bleibt er bestehen.
 - **Prüfung „Steuer hungernder Siedler“:** Der Test setzte nur die selbst gebauten Häuser auf Hunger, nicht die von selbst
@@ -53,7 +143,7 @@ Spielverhalten (16 Welten × 3 = 48 Gegner, „normal“, 120 min; in Klammern d
 - Anfangsstoß 9,9 ms statt unter 5 ms (vorher 14–20 ms, unter Last gemessen).
 - Führt der Spieler in einem alten Stand mit einem Gegner selbst erklärt Krieg und hat ein anderer ihn nach der alten Regel
   erklärt, enden nach dem Laden beide Kriege (der Spielstand merkt sich nicht, wer wem den Krieg erklärt hat).
-- Kaufleute und festgefahrene Städte: wie bei KI2f unten beschrieben, hier nicht bearbeitet.
+- Kaufleute und festgefahrene Städte: hier nicht bearbeitet, siehe KI4 oben.
 
 ## KI2f (13.11.2026) – Krieg erst, wenn sich der Spieler wehren kann; Gegner auf dem Weg zu den Kaufleuten
 
@@ -106,7 +196,7 @@ Gefundene Ursachen (Einzelfälle mit Kassenbuch je 5 Minuten):
    „ohne Rohstoff“, z. B. Webereien ohne Wolle), Tabakwaren fehlen vielen Bürgern dauerhaft, große Aufstiegswellen von Siedlern.
 
 ### B – Änderungen (nur Computergegner, keine Sonderrechte, Spielerseite unverändert, SAVE_VERSION 6, neue Felder optional)
-- **Zweites Routenschiff** (`zweiteRoute`): Ein freies Handelsschiff fährt mit; bei mehreren Kolonien teilen sich die Schiffe die
+- **Zweites Routenschiff** (`zweiteRoute`, seit KI4 `weitereRoute`): Ein freies Handelsschiff fährt mit; bei mehreren Kolonien teilen sich die Schiffe die
   Kolonien. Für eine Gründung wird es wieder frei (`freeShip(…, true)`, Ladung zuerst ins Heimatlager). Neues Feld `Brain.route2`.
 - **Vorrang für Kirche/Badehaus** auch im Krieg, sobald die halbe Soll-Zahl an Soldaten da ist (Werft und Kriegsschiff der
   Eroberin warten); einmal 10 Minuten Verlängerung, wenn schon die Hälfte des Geldes da ist; während des Vorrangs keine weiteren
