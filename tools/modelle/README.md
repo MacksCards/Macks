@@ -246,7 +246,15 @@ Der Kavallerist ist eine eigene Figur ohne Pferd: `$BLENDER_PY schuetzen.py reit
 - **Reiter:** `pferd.json` → `sattel`: Sitzpunkt, Steigbügel, Zügelpunkt in Ruhelage und je Bewegung `punkt` (x, y, z), `drehung` (Quaternion) und
   `neigung` (Grad, + = vorn tiefer) für jedes Bild (30 je Sekunde), in den Achsen der GLB-Datei. Alles hängt am Knochen `ruecken`:
   Wer den Reiter dort anhängt, braucht die Bahn nicht. `galoppieren` passt genau zu 2,4 Feldern je Sekunde.
-- **Hirsch und Hirschkuh** haben denselben Körper; das Geweih ist ein eigenes Teil (`geweih`, in der Fern-Fassung fest dabei).
+- **Steigbügel gibt es zweimal** als eigene Teile am Knochen `ruecken`: `buegel` (ohne Reiter, hängt senkrecht am Leib) und `buegel_reiter`
+  (vom Fuß ausgestellt, Trittfläche bei `sattel.buegel_links/rechts`). Es ist immer nur eins zu sehen: Mit Reiter `buegel` ausblenden und
+  `buegel_reiter` zeigen (steht in `pferd.json` unter `mit_reiter`; `teile` beschreibt das Pferd ohne Reiter). Die Fern-Fassung hat keine Bügel.
+- **Was auf der Haut liegt** (Gurt, Rand der Decke) wird aus der *leichten* Haut abgeleitet und bekommt genau deren Gewichte
+  (`skelett.uebertragen`), sonst sticht der Bauch bei jedem Schritt durch.
+- **Hirsch und Hirschkuh** haben denselben Körper und dieselben Bilder; das Geweih ist ein eigenes Teil (`geweih`, in der Fern-Fassung fest dabei).
+  Die Hirschkuh bekommt vor der Ausgabe einen schlankeren Hals (`form` in `hirsch_leicht.py`), helleres Fell und einen kleineren `massstab`.
+- **Hängeohren** liegen dicht am Gesicht: `OHR_EIGEN = True` backt sie getrennt, sonst klebt ihr Bild neben dem Auge.
+- **Lange Haare** (Schweif): Rohr innen, gebogene Blätter außen (Fern-Fassung: nur das Rohr mit ausgefranstem Ende); `HAAR_WEIT` begrenzt die Suchtiefe beim Backen, damit Lücken Lücken bleiben.
 - **Schwein liegt** in drei Teilen: `hinlegen` → `liegen` (Schleife) → `aufstehen`; `wuehlen` und `aesen` lassen sich beliebig wiederholen.
 - **Gelernt:** `WEICH['kopf_tief']` setzen, sonst hängt die Brust am Unterkiefer und schlägt beim Äsen nach hinten. Haarwände bekommen mit
   `NORMALEN` die Helligkeit der Haut darunter (sonst dunkle Linie auf dem Rücken). Nach `fein` immer erst `leicht`, dann `backen`.
