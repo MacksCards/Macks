@@ -607,6 +607,8 @@ def anhaengen(K, arm):
     W, WB = skelett.lesen(K['bandelier'], arm), skelett.lesen(K['binde'], arm)
     k = sk.weich(Q[:, 2], 0.650, 0.625)[:, None]
     skelett.setzen(K['bandelier'], arm, W * (1 - k) + WB[cKDTree(B).query(Q)[1]] * k)
+    w = np.degrees(np.arctan2(Q[:, 0], -Q[:, 1] - 0.010))       # an der rechten Hüfte wendet er: die obere Kante bleibt unter der Binde
+    Q[:, 2] -= 0.030 * np.exp(-((w + 80) / 19) ** 4) * (Q[:, 2] < 0.665) * (Q[:, 2] > 0.615)
     v = (Q - [0, -0.010, 0]) * [1, 1, 0]
     Q = Q - v / np.linalg.norm(v, axis=1)[:, None] * 0.004 * sk.weich(Q[:, 2], 0.622, 0.608)[:, None]
     Q[:, 2] = np.maximum(Q[:, 2], 0.600)
