@@ -360,6 +360,8 @@ interface Memo {
   berg: Map<number, boolean>;
   /** (KI2e) Platzsuche für Aufstiegsdienste: „Spieler:Dienst“ → Ergebnis (gilt 2 Minuten) */
   platz: Map<string, Platz>;
+  /** (KI4) Wegenetz je Kontor, gültig für diesen Stand der Karte */
+  kern: Map<number, { v: number; kern: Kern }>;
 }
 
 /** Grobe Seekarte: freie Zellen (nur Wasser) und davon das offene Meer (mit dem Kartenrand verbunden) */
@@ -367,7 +369,7 @@ interface Sea { w: number; open: Uint8Array; ocean: Uint8Array }
 const memos = new WeakMap<Game, Memo>();
 function memo(g: Game): Memo {
   let m = memos.get(g);
-  if (!m) { m = { coast: new Map(), retry: new Map(), berg: new Map(), platz: new Map() }; memos.set(g, m); }
+  if (!m) { m = { coast: new Map(), retry: new Map(), berg: new Map(), platz: new Map(), kern: new Map() }; memos.set(g, m); }
   return m;
 }
 
@@ -979,6 +981,8 @@ interface City {
   box: [number, number, number, number];
   /** Wege, die mit dem Kontor zusammenhängen (wird bei Bedarf einmal je Entscheidung berechnet) */
   kern?: Kern;
+  /** (KI4) in diesem Denkschritt schon gebaut oder abgerissen (dann gilt das gemerkte Wegenetz nicht) */
+  neu?: boolean;
   /** Anschlusskosten je Feld (wird bei Bedarf einmal je Entscheidung berechnet) */
   net?: Net;
   /** dasselbe, aber nur über Felder des Wegerasters (für Straßen zu neuen Wohnhäusern) */
@@ -993,7 +997,7 @@ interface City {
 interface Kern { roads: Set<number>; hubs: Set<number> }
 
 /** Neu rechnen lassen, was von Wegen und Gebäuden abhängt (nach jedem Bau) */
-function dirty(c: City) { c.kern = c.net = c.gridNet = undefined; c.farmland = undefined; }
+function dirty(c: City) { c.kern = c.net = c.gridNet = undefined; c.farmland = undefined; c.neu = true; }
 
 /** Wegaufwand bis zum angeschlossenen Netz je Feld im Rechteck, mit Rückweg zum Nachbauen */
 interface Net { cost: Int32Array; from: Int32Array; x0: number; y0: number; w: number; h: number }
@@ -1395,7 +1399,7 @@ export function nutzlos(g: Game, p: Player, c: { island: number; prod: Building[
   const b = p.brain as Brain, tat = (b.tat ??= {});
   for (const o of c.prod) if (tat[o.id] === undefined || o.active >= 0.15 || o.off) tat[o.id] = g.time;
   if (g.time < (b.wait?.abriss ?? 0)) return false;
-  for (const id of Object.keys(tat)) if (!g.byId.has(+id)) delete tat[+id];
+  if ((b.turn ?? 0) % 60 === 0) for (const id of Object.keys(tat)) if (!g.byId.has(+id)) delete tat[+id];
   for (const o of c.prod) {
     if (g.time - tat[o.id] < NUTZLOS_NACH) continue;
     const out = BUILDINGS[o.type].prod!.output;
@@ -2431,7 +2435,8 @@ function aufstiegsDienst(g: Game, p: Player, c: City, t: number): boolean {
     const mode = c.mode;
     c.mode = 'noetig';
     let ok = false;
-    for (const sites of dienstSites(g, p, c, t, s)) if (sites.length && (ok = place(g, p, c, s, false, sites))) break;
+    // (KI4) nur suchen, wenn Geld und Material da sind (place prüfte das erst nach der teuren Suche)
+    if (ready(g, p, c, s)) for (const sites of dienstSites(g, p, c, t, s)) if (sites.length && (ok = place(g, p, c, s, false, sites))) break;
     // (KI2e) kein Platz: einen schaffen, wie es ein Spieler täte (siehe platzSchaffen)
     if (!ok) ok = platzSchaffen(g, p, c, t, s);
     c.mode = mode;
@@ -3510,6 +3515,9 @@ function stepCost(g: Game, k: number): number {
  *  (Kontor und Marktplätze, die an diesem Netz hängen) */
 function kernOf(g: Game, c: City): Kern {
   if (c.kern) return c.kern;
+  // (KI4) gilt über mehrere Denkschritte, bis sich auf der Karte etwas ändert (buildVersion)
+  const m = memo(g).kern, key = c.kontor.id, hit = m.get(key);
+  if (!c.neu && hit && hit.v === g.buildVersion) return (c.kern = hit.kern);
   const N = g.size, roads = new Set<number>(), stack: number[] = [];
   const add = (k: number) => { if (g.roads[k] && g.own[k] === c.owner && !roads.has(k)) { roads.add(k); stack.push(k); } };
   for (const [x, y] of g.ring(c.kontor)) if (g.inMap(x, y)) add(y * N + x);
@@ -3522,7 +3530,9 @@ function kernOf(g: Game, c: City): Kern {
   }
   const hubs = new Set<number>([c.kontor.id]);
   for (const m of c.claim) if (m !== c.kontor && touches(g, m, roads, hubs)) hubs.add(m.id);
-  return (c.kern = { roads, hubs });
+  c.kern = { roads, hubs };
+  if (!c.neu) m.set(key, { v: g.buildVersion, kern: c.kern });
+  return c.kern;
 }
 
 /** Grenzt das Gebäude an eines dieser Wegefelder oder an einen dieser Knoten? */
@@ -3597,8 +3607,8 @@ function ringCost(net: Net, type: BuildingId, x: number, y: number): number {
 }
 
 /** Anschlussstraße vom Gebäude (Betrieb oder Marktplatz) zum Wegenetz des Kontors bauen (über eigenes Land) */
-function connect(g: Game, p: Player, c: City, b: Building): boolean {
-  dirty(c); // das neue Gebäude versperrt Felder: frisch rechnen
+function connect(g: Game, p: Player, c: City, b: Building, aktuell = false): boolean {
+  if (!aktuell) dirty(c); // das neue Gebäude versperrt Felder: frisch rechnen
   if (hooked(g, c, b)) return true;
   const net = netOf(g, p, c);
   const s = BUILDINGS[b.type].size;
@@ -3628,8 +3638,9 @@ function relink(g: Game, p: Player, c: City): boolean {
   const retry = memo(g).retry;
   for (const o of [...c.prod, ...c.claim]) {
     if (o === c.kontor || g.time < (retry.get(o.id) ?? 0) || hooked(g, c, o)) continue;
-    if (connect(g, p, c, o)) { retry.delete(o.id); return true; }
-    retry.set(o.id, g.time + 60);
+    if (connect(g, p, c, o, true)) { retry.delete(o.id); return true; }
+    // (KI4) hängt der Betrieb an einem Marktplatz mit eigenem Wegenetz, wird er versorgt – dann genügt ein Versuch alle 10 Minuten
+    retry.set(o.id, g.time + (g.linked.has(o.id) ? 600 : 60));
   }
   return false;
 }
