@@ -41,32 +41,37 @@ def stehen(G):
 
 
 def _unten(G, lage, z, dr=0.0, nick=0.0):
-    pose = dict(huefte=(8, 0, 0), ruecken=(2.5, 0, 0), brust=(13, 0, 0), schulterblatt_vl=(-12, 0, 0), schulterblatt_vr=(-6, 0, 0))
-    return G.tief(pose, lage, 'kopf', MUFFEL_U, z, lambda k: dict(hals=(54 * k, dr * 0.35, 0), hals2=(46 * k, dr * 0.4, 0), kopf=(-50 * k + nick, dr * 0.4, 0)), (0.0, 1.05))
+    """Hals fast senkrecht hinab, der Kopf steht aufrecht vor den Vorderläufen, das Maul im Gras. → (Winkel, Lage)"""
+    pose = dict(huefte=(8, 0, 0), ruecken=(2.5, 0, 0), brust=(14, 0, 0), schulterblatt_vl=(-12, 0, 0), schulterblatt_vr=(-6, 0, 0))
+    w, d = G.tief(pose, lage, 'kopf', MUFFEL_U, z, lambda k: dict(hals=(66 * k, dr * 0.35, 0), hals2=(48 * k, dr * 0.4, 0), kopf=(-78 * k + nick, dr * 0.4, 0)), (0.3, 1.25),
+                  dehnen=lambda k: dict(hals2=(0, -2.0 * k, 3.0 * k), kopf=(0, -1.5 * k, 3.4 * k)))
+    return w, {'huefte': cm(*lage), **d}
 
 
 def aesen(G):
     d = 9.0
     p = lambda s: s / d  # noqa: E731
     g = bw.Bewegung(G.rig, 'aesen', d, weich=False, unten_von=0.0, unten_bis=round(6.6 / d, 4))
-    L = (0, -2.0, -5.0)
+    L = (0, -2.0, -5.5)
 
     def setze(s, z=1.0, dr=0.0, nick=0.0):
-        g.pose(p(s), {'huefte': cm(*L)}, **_unten(G, L, z, dr, nick))
+        w, l = _unten(G, L, z, dr, nick)
+        g.pose(p(s), l, **w)
     seite = 0
     for i, (s, neu) in enumerate(((0.0, 6), (0.95, 10), (1.9, 2), (2.85, -6), (3.8, -11), (4.75, -4), (5.7, 0))):     # rupfen: fassen, Ruck, neu ansetzen
-        setze(s, 1.0, seite)
-        setze(s + 0.30, 0.8, seite, 3)
-        setze(s + 0.48, 4.2, seite - 2, -5)
-        setze(s + 0.70, 2.6, (seite + neu) / 2, 0)
+        setze(s, 1.4, seite)
+        setze(s + 0.30, 0.9, seite, 3)
+        setze(s + 0.48, 4.6, seite - 2, -6)
+        setze(s + 0.70, 3.0, (seite + neu) / 2, 0)
         seite = neu
     # kurz aufwerfen und sichern, kauen, wieder hinunter
     H = mehr(STAND, huefte=(1.5, 0, 0), brust=(2, 0, 0), hals=(34, 5, 0), hals2=(8, 8, 0), kopf=(-16, 10, 2))
-    g.pose(p(6.6), {'huefte': cm(*L)}, **_unten(G, L, 1.5, 0))
-    g.pose(p(7.15), {'huefte': cm(0, -0.8, -1.6)}, **H)
-    g.pose(p(8.2), {'huefte': cm(0, -0.8, -1.6)}, **mehr(H, hals=(33, 6, 0), kopf=(-15, 12, 2)))
+    oben = {'huefte': cm(0, -0.8, -1.6), 'hals2': cm(0, 0, 0), 'kopf': cm(0, 0, 0)}
+    setze(6.6, 2.0)
+    g.pose(p(7.15), oben, **H)
+    g.pose(p(8.2), oben, **mehr(H, hals=(33, 6, 0), kopf=(-15, 12, 2)))
     for k in BEINE:
-        G.bein(g, k, SR[k] + dict(vl=-14, vr=9).get(k, 1), versatz=np.array(SV[k]) + [0, dict(vl=-20, vr=9).get(k, 0), 0])
+        G.bein(g, k, SR[k] + dict(vl=-14, vr=10).get(k, 1), versatz=np.array(SV[k]) + [dict(vl=1.5, vr=-1.5).get(k, 0), dict(vl=-20, vr=10).get(k, 0), 0])
     G.leben(g, 3, tiefe=0.4, ohren=(('l', p(1.2), p(1.9), 26), ('r', p(3.1), p(3.8), 28), ('l', p(7.1), p(7.7), 30), ('r', p(7.5), p(8.1), 26)), schweif=((p(0.6), p(2.0), 22, 3.0), (p(4.4), p(6.0), 20, 2.8)),
             kauen=((p(0.3), p(6.3), 8), (p(7.1), p(8.6), 4)), blinzeln=(p(0.8), p(3.4), p(5.6), p(7.4)), kau=(3.0, 3.4))
     return g

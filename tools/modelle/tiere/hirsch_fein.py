@@ -26,7 +26,9 @@ def _malen(o):
     A = np.tile(ROT, (len(P), 1))
     A = misch(A, 0.30 + 0.5 * sk.rauschen(P, 0.05, 3, 5), DUNKELROT)
     # Unterseite, Innenseiten hell; Übergang weich
-    bauch = weich(z, 82, 68) * weich(y, 34, 24) * weich(y, -36, -24)
+    haar = sk.rauschen(FA, (1.1, 1.1, 0.13), 2, 17)                                                   # einzelne Haarstriche: Farbgrenzen laufen darin aus
+    unten = np.interp(y, [-35, -21, -8, 6, 21, 35, 46], [65, 63, 63, 65, 69, 75, 81.5])               # nur die Unterseite, an der Flanke ganz schmal
+    bauch = weich(z + 2.6 * haar - unten, 10.5 - 6.0 * weich(y, 0, 12), 1.0) * (0.25 + 0.75 * weich(y, 12, 0)) * weich(y, 30, 14) * weich(y, -36, -24)
     A = misch(A, 0.75 * bauch, HELL)
     innen = weich(x, 8.0, 4.5) * weich(z, 88, 76) * weich(z, 30, 50)
     A = misch(A, 0.6 * innen, HELL)
@@ -40,10 +42,10 @@ def _malen(o):
     A = misch(A, 0.22 * hals * np.clip(zot * 1.8, 0, 1), HELL)
     A = misch(A, 0.35 * hals * weich(x, 5.0, 1.5) * weich(z, 135, 112), DUNKEL)
     # Spiegel: heller Fleck rund um den Schwanz, dunkel gesäumt
-    d = np.hypot((x) / 9.5, (z - 103) / 12.5) + 0.05 * sk.rauschen(P, 0.4, 2, 33)
-    hinten = weich(y, 45, 50)
-    A = misch(A, 0.55 * weich(np.abs(d - 1.06), 0.13, 0.03) * hinten, DUNKEL)
-    A = misch(A, 0.92 * weich(d, 1.02, 0.90) * hinten, CREME)
+    d = np.hypot((x) / 9.5, (z - 103) / 12.5) + 0.05 * sk.rauschen(P, 0.4, 2, 33) + 0.20 * haar + 0.07 * sk.rauschen(FA, (2.4, 2.4, 0.3), 2, 18)
+    hinten = weich(y, 43, 51)
+    A = misch(A, 0.34 * weich(np.abs(d - 1.10), 0.30, 0.0) * hinten, DUNKEL)
+    A = misch(A, 0.90 * weich(d, 1.10, 0.70) * hinten, CREME)
     # Gesicht: graubraun, Stirn dunkler, um Augen und Kinn hell, Muffel schwarz
     A = misch(A, 0.55 * kopf, GRAU)
     A = misch(A, 0.45 * kopf * weich(w, -4, -0.5) * weich(u, 22, 6), DUNKELROT)

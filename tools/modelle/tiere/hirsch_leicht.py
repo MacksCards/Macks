@@ -2,13 +2,14 @@
 from hirsch import *
 from leichtbau import *
 import sys as _sys
+import leichtbau as _lb
 t = _sys.modules[__name__]
 OHR_OFFEN = (0.30, -0.90, 0.10)
 KIEFER = ((0, 6.0, -7.5), (0, 32.0, -9.8))
 ACHSE = dict(hals=(-0.70, 0.70), hals2=(-0.55, 0.83))
 WEICH = dict(ruecken=13.0, brust=12.0, hals=10.0, hals2=9.0, kopf=6.0, kopf_u=(-6.0, 2.5), kopf_tief=(-30.0, -18.0))
 BEIN_V = dict(seite=(2.5, 8.5), stark=(0.80, 0.85), weit=(15.0, 13.0), grenze=((-34.5, 70.0), (0.0, -1.0), 7.0), dick=13.0, gelenk=(5.0, 3.6, 2.6))
-BEIN_H = dict(seite=(1.2, 8.0), stark=(0.92,), weit=(27.0,), grenze=((41.0, 77.0), (0.30, -0.95), 9.0), dick=16.0, gelenk=(7.0, 4.6, 2.6))
+BEIN_H = dict(seite=(1.2, 8.0), stark=(0.86,), weit=(35.0,), innen=0.12, grenze=((41.0, 77.0), (0.30, -0.95), 9.0), dick=11.5, bauch=(3.0, 26.0, 13.0, 31.0), gelenk=(7.0, 4.6, 2.6))
 HUF_LANG = 9.0
 LEICHT = dict(
     schnitt_v=((9.9, -36.5, 58.0), (0, 0, 1)), schnitt_h=((10.8, 46.5, 65.0), (0, -0.70, 0.71)), fest=(5.0, 7.5), kopf_ab=-1.0, schaerfe_kopf=1.6, schaerfe_bein=1.1,
@@ -103,9 +104,28 @@ def gewichte(arm, O):
     skelett.setzen(o, arm, G)
 
 
+def form(name, P, art):
+    """Hirschkuh: schlanker Hals ohne Mähne, zierlicherer Kopf, weniger Brust. P in cm."""
+    if art != 'kuh' or name == 'geweih_leicht':
+        return P
+    a, b, c = (np.array(MITTE[k]) for k in ('hals', 'hals2', 'kopf'))
+    d1, s1 = _lb._strecke(P[:, 1:], a, b)
+    d2, s2 = _lb._strecke(P[:, 1:], b, c)
+    s = np.where(d1 < d2, s1 * 0.5, 0.5 + s2 * 0.5)
+    m = np.where((d1 < d2)[:, None], a + s1[:, None] * (b - a), b + s2[:, None] * (c - b))
+    w = np.interp(s, [0, 0.35, 0.75, 1.0], [0.75, 1.0, 0.85, 0.0]) * weich(P[:, 2], 72, 92) * weich(P[:, 1], -32, -47) * (1 - _lb._am_kopf(t, K.lokal(P), P))
+    q = P.copy()
+    q[:, 0] *= 1 - 0.22 * w
+    q[:, 1:] = m + (P[:, 1:] - m) * (1 - 0.28 * w)[:, None]
+    br = weich(np.linalg.norm((P - [0, -56, 86]) / [30, 17, 20], axis=1), 1.0, 0.1)
+    q[:, 1] += 4.0 * br
+    return q
+
+
+_farben = lambda a, b: [dict(name='rotbraun', fell=a, lang=a, haeufig=0.6), dict(name='graubraun', fell=b, lang=b, haeufig=0.4)]  # noqa: E731
 _alle = ['stehen', 'aesen', 'gehen', 'fliehen', 'fallen']
-AUSGABEN = [dict(id='hirsch', extra=(('geweih_leicht', 'kopf'),), angaben=dict(teile=dict(geweih=_alle), hoehe=round(218 * CM, 3))), dict(id='hirschkuh', ohne=('geweih_leicht',))]
-VARIANTEN = [dict(name='rotbraun', fell='#fff0e0', lang='#fff0e0', haeufig=0.6), dict(name='graubraun', fell='#dcdad4', lang='#dcdad4', haeufig=0.4)]
+AUSGABEN = [dict(id='hirsch', extra=(('geweih_leicht', 'kopf'),), angaben=dict(teile=dict(geweih=_alle), hoehe=round(218 * CM, 3))), dict(id='hirschkuh', ohne=('geweih_leicht',), form='kuh', angaben=dict(massstab=0.465, varianten=_farben('#fffaf0', '#e8e4da')))]
+VARIANTEN = _farben('#f6e2cf', '#d2cfc8')
 ANGABEN = dict(hoehe=round(165 * CM, 3), besitzerfarbe=False, grenze_dreiecke=4000, massstab=0.5, varianten=VARIANTEN, farbkanaele='tier')
 
 

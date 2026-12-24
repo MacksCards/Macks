@@ -41,18 +41,18 @@
   }
  ],
  "grenze_dreiecke": 4000,
- "massstab": 0.5,
+ "massstab": 0.465,
  "varianten": [
   {
    "name": "rotbraun",
-   "fell": "#fff0e0",
-   "lang": "#fff0e0",
+   "fell": "#fffaf0",
+   "lang": "#fffaf0",
    "haeufig": 0.6
   },
   {
    "name": "graubraun",
-   "fell": "#dcdad4",
-   "lang": "#dcdad4",
+   "fell": "#e8e4da",
+   "lang": "#e8e4da",
    "haeufig": 0.4
   }
  ],

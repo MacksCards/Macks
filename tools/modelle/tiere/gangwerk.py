@@ -177,8 +177,9 @@ class Gangwerk:
                     R[n[s]] = R[n[s]] @ dreh(4 * h * (i == 0), 0, st * h * w * (0.35 + 0.35 * i))
         bew.zusatz.append(z)
 
-    def tief(self, pose, lage, knochen, punkt, z, stell, spanne=(-1.0, 2.5)):
-        """Haltung so beugen, dass „punkt“ (cm, Ruhelage, am Knochen) auf Höhe z (cm) kommt. stell(k) → zusätzliche Winkel je Knochen."""
+    def tief(self, pose, lage, knochen, punkt, z, stell, spanne=(-1.0, 2.5), dehnen=None):
+        """Haltung so beugen, dass „punkt“ (cm, Ruhelage, am Knochen) auf Höhe z (cm) kommt. stell(k) → zusätzliche Winkel je Knochen.
+        dehnen(k) → Verschiebung je Knochen (cm; der Hals streckt sich): dann kommt (Winkel, Verschiebungen) zurück."""
         r = self.rig
 
         def hoehe(k):
@@ -187,6 +188,8 @@ class Gangwerk:
             for n, w in {**pose, **stell(k)}.items():
                 R[r.nr[n]] = dreh(*w)
             t[r.nr['huefte']] = np.asarray(lage, float) * CM
+            for n, v in (dehnen(k) if dehnen else {}).items():
+                t[r.nr[n]] = np.asarray(v, float) * CM
             return r.punkt(*r.rechne(R, t), knochen, np.asarray(punkt, float) * CM)[2] / CM
         ks = np.linspace(*spanne, 141)
         h = np.array([hoehe(k) for k in ks])
@@ -197,4 +200,6 @@ class Gangwerk:
         else:
             i = i[np.argmin(np.abs(ks[i]))]
             k = ks[i] + (ks[i + 1] - ks[i]) * (h[i] - z) / (h[i] - h[i + 1] + 1e-12)
+        if dehnen:
+            return {**pose, **stell(k)}, {n: cm(*v) for n, v in dehnen(k).items()}
         return {**pose, **stell(k)}

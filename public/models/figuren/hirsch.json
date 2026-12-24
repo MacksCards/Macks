@@ -45,14 +45,14 @@
  "varianten": [
   {
    "name": "rotbraun",
-   "fell": "#fff0e0",
-   "lang": "#fff0e0",
+   "fell": "#f6e2cf",
+   "lang": "#f6e2cf",
    "haeufig": 0.6
   },
   {
    "name": "graubraun",
-   "fell": "#dcdad4",
-   "lang": "#dcdad4",
+   "fell": "#d2cfc8",
+   "lang": "#d2cfc8",
    "haeufig": 0.4
   }
  ],
