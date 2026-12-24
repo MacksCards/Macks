@@ -78,7 +78,7 @@ Beim Platzieren eines Gebäudes werden Bäume und Gras auf der Grundfläche nich
 **Ring des Arbeitsbereichs** (beim Bauen und beim angewählten Betrieb, samt der zarten Ergiebigkeits-Scheibe): folgt dem Gelände – jeder Punkt liegt auf der Bodenhöhe an seiner Stelle, am Berg also auf dem Hang, über dem Meer auf dem Wasser (vorher lag er flach auf Meereshöhe und schwebte am Berg über dem Hang bzw. verschwand im Hügel). Wo Bäume, Häuser oder ein Hügel davor stehen, scheint er **schwächer durch**: im Wald bleibt er sichtbar, und in der Stadt sieht man, dass er hinter den Häusern liegt (vorher wurde er über alles gemalt, auch über die Dächer). Die Form wird nur neu berechnet, wenn sich Mitte oder Größe ändern.
 
 ## Nächste Grafik-Schritte
-- Figuren und Tiere: Probe (Arbeiter, Soldat, Schaf) liegt in `public/models/figuren/`, noch nicht im Spiel – wartet auf die Freigabe des Nutzers. Danach die übrigen Menschen und Tiere, alle mit Skelett und Bewegungen.
+- Figuren und Tiere: Probe (Arbeiter, Soldat, Schaf) liegt in `public/models/figuren/`, vom Nutzer am 24.12.2026 freigegeben, Einbau läuft. Dazu die übrigen Menschen und Tiere, alle mit Skelett und Bewegungen.
 - Die 16 noch fehlenden Gebäude selbst modellieren (Liste in `docs/OFFEN.md`, G5c).
 - Schatten näher an die Füße (heute etwa 0,1 Felder daneben, `bias` in `src/render/scene.ts`).
 - Test auf dem iPhone des Nutzers (Grafikspeicher, Bildrate, Akku).

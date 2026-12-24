@@ -25,7 +25,7 @@ Akt 2 und 3 werden **erst nach Akt 1** gebaut. Vorher gibt es dafür ein eigenes
 | Punkte, Spielziele, Rangliste, richtiges Ende (S5) | ❌ fehlt |
 | Szenarien (F2) | ❌ fehlt |
 | Prestigebauten Palast, Kathedrale, Denkmal; Plätze; Anlegesteg; Flüsse und Brücken (L3, L5-Rest) | ❌ fehlt |
-| Figuren, Soldaten, Tiere als richtige Modelle mit Bewegung (G5d) | 🔧 Probe fertig (Arbeiter, Soldat, Schaf), wartet auf Freigabe |
+| Figuren, Soldaten, Tiere als richtige Modelle mit Bewegung (G5d) | 🔧 Probe freigegeben (24.12.2026). Welle 1: Arbeiter, Karrenzieher, Jäger, Fischer, vier Soldatenarten, Schaf, Schwein, Hirsch, Pferd. Welle 2: Bewohner je Stufe, Handwerker, Feuerwehr, Arzt, Möwe, Hund, Hühner (mit G3b) |
 | 16 Gebäude ohne richtiges Modell, z. B. Marktplatz, Badehaus, Jagdhütte, Weberei (G5c) | ❌ fehlt, werden selbst modelliert |
 | Bewohner und Arbeiter in der Stadt (G3b) | ❌ fehlt |
 | Landschaft: Berge, Nord- und Südinseln, Bäume, Schiffe mit bewegten Segeln (G4) | teilweise |
