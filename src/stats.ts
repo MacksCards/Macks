@@ -494,9 +494,9 @@ export function popSummary(g: Game, owner = HUMAN, island = -1): PopSummary {
 
 // ---------- Vergleich ----------
 
-/** Ist der Gegner schon entdeckt (Gebäude oder Schiff im aufgedeckten Gebiet, oder Krieg)? */
+/** Ist der Gegner schon entdeckt (Gebäude oder Schiff im aufgedeckten Gebiet, Krieg oder seine Kriegswarnung)? */
 function seenPlayer(g: Game, id: number): boolean {
-  if (atWar(g, HUMAN, id)) return true;
+  if (atWar(g, HUMAN, id) || g.players[id].warnAt !== undefined) return true;
   const seen = (x: number, y: number) => g.inMap(Math.floor(x), Math.floor(y)) && g.seen[g.idx(Math.floor(x), Math.floor(y))] === 1;
   return g.buildings.some((b) => b.owner === id && seen(b.x, b.y)) || g.ships.some((s) => s.owner === id && seen(s.x, s.y));
 }

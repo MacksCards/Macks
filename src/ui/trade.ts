@@ -506,7 +506,10 @@ export class TradePanel implements Part {
     if (!open) return h;
     h += '<div class="fold-b">';
     if (!r) {
-      h += `<p class="sub">Das Schiff fährt allein zwischen ${kontore > 1 ? 'deinen Kontoren' : this.doerfer().length ? 'deinem Kontor und dem Dorf der Ureinwohner' : 'deinem Kontor und dem eines Handelspartners'} hin und her und lädt Waren um.</p>`
+      // alles nennen, was als Halt geht
+      const orte = [kontore > 1 ? 'deinen Kontoren' : 'deinem Kontor', ...(this.doerfer().length ? ['dem Dorf der Ureinwohner'] : []), ...(this.partner().length ? ['dem Kontor eines Handelspartners'] : [])];
+      const wo = orte.join(', ').replace(/, ([^,]*)$/, ' und $1');
+      h += `<p class="sub">Das Schiff fährt allein zwischen ${wo} hin und her und lädt Waren um.</p>`
         + '<button class="btn wide tw ok" id="rNew">🧭 Route anlegen</button></div>';
       return h;
     }

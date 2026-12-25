@@ -34,6 +34,7 @@ import { PartnerFenster } from './ui/partner'; // (M2)
 import { amNest, bezahlt, bezahltText, friedenVorbei, nest } from './piraten'; // (M2)
 import { partnerAm, partnerKontor, vertrag } from './diplomatie'; // (M2)
 import { StatsWindow } from './ui/stats';
+import { metRival } from './stats';
 import { LogBook } from './ui/log';
 import { FleetWindow } from './ui/fleet';
 import { TradePanel } from './ui/trade';
@@ -649,12 +650,9 @@ export class UI {
   openHelp() { this.windows.openHelp(); }
   openDiplomacy() { this.diplomacy.open(); }
 
-  /** Gegner, die man schon getroffen hat (Gebäude oder Schiff im entdeckten Gebiet) oder mit denen Krieg herrscht */
-  met(id: number): boolean {
-    const g = this.g;
-    if (atWar(g, HUMAN, id)) return true;
-    return g.buildings.some((b) => b.owner === id && g.seen[g.idx(b.x, b.y)] === 1) || g.ships.some((s) => s.owner === id && this.visible(s.x, s.y));
-  }
+  /** Gegner, die man schon getroffen hat – einmal bekannt, immer bekannt. Dieselbe Regel wie für seine Angebote und
+   *  Forderungen (stats.metRival): Sonst käme eine Meldung, auf die man im Fenster „Diplomatie“ nicht antworten kann. */
+  met(id: number): boolean { return metRival(this.g, id); }
 
   // ---------- Leisten ----------
 

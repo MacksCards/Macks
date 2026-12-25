@@ -9,7 +9,7 @@ g0.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
 import { gunzipSync } from 'zlib';
 import ALT from './daten/stand-vor-nest.json';
 import { persoenlichkeit, type Brain } from '../src/ai';
-import { atWar, declareWar, kannSichWehren, makePeace, peacePrice, tickAIMilitary } from '../src/combat';
+import { atWar, declareWar, defenseAdvice, kannSichWehren, makePeace, peacePrice, tickAIMilitary } from '../src/combat';
 import { GOODS, PRICES, SHIPS, type GoodId } from '../src/data';
 import {
   TRIBUT_RUHE, angebot, angebotAblehnen, besaenftigt, forderung, friedenSchliessen, geschenkGrenze, geschenkWirkung, handelsfahrt, kannFragen, partnerAm,
@@ -17,6 +17,7 @@ import {
 } from '../src/diplomatie';
 import { Game, HUMAN, type Building, type Player, type SaveData, type Ship } from '../src/game';
 import { basePrice, defaultOrder, dockAt, orders, priceRange, route, routeCheck, setOrder, setRoute, startRoute } from '../src/trade';
+import { metRival } from '../src/stats';
 import { important } from '../src/ueberblick';
 
 declare const process: { exitCode?: number };
@@ -253,6 +254,7 @@ function kriegsreif(schenkt = false) {
   for (; i < 400 && p.warnAt === undefined; i++) { b.aerger = 100; g.time += 5; tickAIMilitary(g); }
   const f = forderung(g, E);
   check('Vorwarnung mit Forderung in der Meldung', p.warnAt !== undefined && !!f && msg.some((t) => /rüstet zum Krieg/.test(t) && t.includes(f!.betrag.toLocaleString('de-DE'))), msg.find((t) => /rüstet/.test(t)));
+  check('die Warnung verspricht keinen Frieden, den es vor dem Krieg nicht gibt', !msg.some((t) => /rüstet zum Krieg/.test(t) && /Frieden/.test(t)));
   if (f) {
     check('Forderung richtet sich nach deinem Geld und bleibt gleich', f.betrag >= 1500 && f.betrag <= 2500 && (me.money = 500, forderung(g, E)!.betrag === f.betrag), `${f.betrag} Taler bei 10 000`);
     check('mit zu wenig Talern geht es nicht', !tributZahlen(g, E).ok && p.warnAt !== undefined);
@@ -295,6 +297,24 @@ function kriegsreif(schenkt = false) {
   check('ohne Geschenke nicht besänftigt', !besaenftigt(g, E));
   for (let i = 0; i < 5; i++) schenken(g, E, 2000);
   check('reich beschenkt: fängt von sich aus keinen Krieg an', besaenftigt(g, E), `${stimmungVon(g, E).wert}`);
+}
+
+{
+  // Einmal gesehen bleibt bekannt; wer dir mit Krieg droht, ist auch dann bekannt, wenn du ihn nie gesehen hast
+  const j = lesen(ALT.spaet); const ext = j.ext as { stats?: { met?: number[] } } | undefined; if (ext?.stats) ext.stats.met = [];
+  const g = Game.fromSave(j); lauscher(g); g.seen.fill(0);
+  const H = id(g, 'haendler'), E = id(g, 'eroberin'), p = g.players[E];
+  for (const q of g.players) q.war = [];
+  check('nie gesehen: unbekannt', !metRival(g, H) && !metRival(g, E));
+  const k = g.kontor(H)!, i = g.idx(k.x, k.y);
+  g.seen[i] = 1; metRival(g, H); g.seen[i] = 0;
+  check('kurz gesehen: bleibt bekannt, auch nach dem Speichern', metRival(g, H) && metRival(kopie(g), H) && !metRival(g, E));
+  p.warnAt = g.time + 180;
+  check('Kriegswarnung: Er ist bekannt, du kannst antworten', metRival(g, E) && !!forderung(g, E));
+  declareWar(g, HUMAN, E);
+  check('erklärst du ihm selbst den Krieg, rüstet er nicht mehr', p.warnAt === undefined && atWar(g, HUMAN, E));
+  const f = g.isUnlocked.bind(g); g.isUnlocked = () => false;
+  check('Rat ohne freigeschalteten Schutz: leer statt „Menü“', defenseAdvice(g) === ''); g.isUnlocked = f;
 }
 
 // ---------- 10. Angebot des Gegners ----------

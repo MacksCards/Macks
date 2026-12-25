@@ -140,8 +140,35 @@ for (const [w, h] of [[852, 393], [667, 375]].filter(([b]) => !process.env.NUR |
   await page.waitForTimeout(200);
   await foto('vertrag');
   check(`${w}: Vertrag geschlossen und angezeigt`, /Handelsvertrag/.test(await text('.dlage')) && /📜 Vertrag/.test(await text(`[data-wer="${hvd}"]`)) && (await passt('.box.dipl', false)) === '', await passt('.box.dipl', false));
-  // Krieg mit Rückfrage
   const bvk = await page.evaluate(() => window.__wer('Baron'));
+  // Einmal gesehen bleibt bekannt: Liegt alles wieder im Nebel, kommt sein Angebot trotzdem – und man kann antworten
+  await tipp(`[data-wer="${bvk}"]`);
+  for (let i = 0; i < 2; i++) { await tipp('#dGabe'); for (let j = 0; j < 6; j++) await page.evaluate(() => document.querySelector('[data-gd="1"]').click()); await tipp('#dGib'); }
+  await tipp('.box.dipl .dx');
+  const bot = await page.evaluate(() => {
+    const g = window.__game(), home = g.islands.find((i) => i.heimat);
+    // Verträge gibt es nur mit eigenem Kontor
+    such: for (let y = home.y0; y <= home.y1; y++) for (let x = home.x0; x <= home.x1; x++) if (g.canPlace('kontor', x, y, 0, true).ok) { g.placeNeutral('kontor', x, y, 0); break such; }
+    g.money = 12000; window.__seen = g.seen.slice(); g.seen.fill(0);
+    let m = ''; const alt = g.ev.message; g.ev.message = (t, ...r) => { if (/bietet dir einen Handelsvertrag/.test(t)) m = t; alt.call(g.ev, t, ...r); };
+    for (let i = 0; i < 300 && !m; i++) window.__lauf(1);
+    g.ev.message = alt; return m;
+  });
+  await tipp('#menuBtn');
+  check(`${w}: Angebot aus dem Nebel: Menü hat „Diplomatie“`, /Baron/.test(bot) && (await page.locator('#mDipl').count()) === 1, bot);
+  await tipp('#mDipl');
+  await page.waitForTimeout(200);
+  await tipp(`[data-wer="${bvk}"]`);
+  await foto('angebot-nebel');
+  check(`${w}: … Baron steht in der Liste, Annehmen und Ablehnen sind da`, /Angebot/.test(await text(`[data-wer="${bvk}"]`)) && /Baron.*bietet dir einen Handelsvertrag/.test(await text('.dbox')) && (await page.locator('#dVer').count()) === 1 && (await passt('.box.dipl', false)) === '', await passt('.box.dipl', false));
+  await tipp('#dAngX');
+  check(`${w}: … ablehnen wirkt`, (await page.locator('.dbox').count()) === 0);
+  await tipp(`[data-wer="${hvd}"]`);
+  await foto('vertrag-nebel');
+  check(`${w}: Vertrag ohne entdecktes Kontor: Hinweis statt nutzlosem Knopf`, /noch nicht entdeckt/.test(await text('.dinfo')) && (await page.locator('#dKon').count()) === 0 && (await passt('.box.dipl', false)) === '', await passt('.box.dipl', false));
+  await page.evaluate((i) => { const g = window.__game(); window.__seen.forEach((v, k) => { if (v) g.seen[k] = 1; }); window.__ui.diplomacy.open(i); }, hvd);
+  check(`${w}: Kontor entdeckt: „Kontor zeigen“`, (await page.locator('#dKon').count()) === 1);
+  // Krieg mit Rückfrage
   await tipp(`[data-wer="${bvk}"]`);
   await tipp('#dKrieg');
   await foto('krieg-frage');
@@ -163,6 +190,18 @@ for (const [w, h] of [[852, 393], [667, 375]].filter(([b]) => !process.env.NUR |
   check(`${w}: Forderung mit Betrag, Restzeit und zwei Knöpfen`, /Rüstet zum Krieg – noch 3 Minuten/.test(await text('.dbox')) && (await page.locator('#dTrib').count()) === 1 && (await passt('.box.dipl')) === '', await passt('.box.dipl'));
   await tipp('#dTrib');
   check(`${w}: gezahlt: er rüstet ab`, await page.evaluate((i) => window.__game().players[i].warnAt === undefined, bvk) && (await page.locator('.dbox').count()) === 0);
+  // Forderung ablehnen, solange noch kein Schutz freigeschaltet ist; dann selbst den Krieg erklären
+  await page.evaluate((i) => { const g = window.__game(); g.players[i].warnAt = g.time + 170; g.isUnlocked = () => false; window.__ui.diplomacy.open(i); }, bvk);
+  await tipp('#dNein');
+  await foto('forderung-abgelehnt');
+  t = await text('.dbox');
+  check(`${w}: Forderung abgelehnt: kein Verweis ins eigene Menü`, /Rüstet zum Krieg – noch 3 Minuten/.test(t) && !/Menü/.test(t) && (await page.locator('.dbox button').count()) === 0 && (await passt('.box.dipl')) === '', t);
+  await page.evaluate(() => { delete window.__game().isUnlocked; });
+  await tipp('#dKrieg'); await tipp('#askYes');
+  await page.waitForTimeout(200);
+  await foto('krieg-statt-ruesten');
+  check(`${w}: Krieg erklärt, während er rüstet: links und rechts „Krieg“`, /⚔️ Krieg/.test(await text(`[data-wer="${bvk}"]`)) && /⚔️ Krieg/.test(await text('.dlage')));
+  await tipp('#dFried');
   await tipp('.box.dipl .dx');
 
   // ---------- 2) Handel am Kontor des Partners ----------
@@ -205,21 +244,28 @@ for (const [w, h] of [[852, 393], [667, 375]].filter(([b]) => !process.env.NUR |
   await page.waitForTimeout(900);
   await foto('handelsbote');
   check(`${w}: Handelsbote liegt sichtbar vor dem Partner-Kontor, neben deinem Schiff`, !!bote && bote.steht && bote.k < 6.6 && bote.e > 2, JSON.stringify(bote));
-  // Route mit Halt beim Partner (dafür braucht es ein eigenes Kontor)
+  // Route mit Halt beim Partner (das eigene Kontor steht seit dem Angebot aus dem Nebel)
   await page.evaluate((hvd) => {
     const g = window.__game(), home = g.islands.find((i) => i.heimat);
     for (let y = home.y0; y <= home.y1; y++) for (let x = home.x0; x <= home.x1; x++) g.seen[g.idx(x, y)] = 1;
-    such: for (let y = home.y0; y <= home.y1; y++) for (let x = home.x0; x <= home.x1; x++) if (g.canPlace('kontor', x, y, 0, true).ok) { g.placeNeutral('kontor', x, y, 0); break such; }
     // der Partner hat zwei Inseln, wie nach einer Stunde üblich
     if (g.buildings.filter((b) => b.type === 'kontor' && b.owner === hvd).length < 2) such2: for (const isl of g.islands) {
       if (g.buildings.some((b) => b.island === isl.id)) continue;
       for (let y = isl.y0; y <= isl.y1; y++) for (let x = isl.x0; x <= isl.x1; x++) if (g.canPlace('kontor', x, y, hvd, true).ok) { g.placeNeutral('kontor', x, y, hvd); break such2; }
     }
     for (const b of g.buildings) if (b.type === 'kontor' && b.owner === hvd) g.reveal(b.x, b.y, 6);
+    // und ein Dorf der Ureinwohner ist bekannt
+    const v = g.buildings.find((b) => g.players[b.owner]?.natives); if (v) g.reveal(v.x, v.y, 14);
     window.__lauf(1); window.__ui.selectShip(window.__schiff);
   }, hvd);
   await page.waitForTimeout(400);
-  await tipp('[data-rfold]'); await tipp('#rNew');
+  await tipp('[data-rfold]');
+  await page.waitForTimeout(200);
+  await foto('route-hinweis');
+  t = (await page.locator('.fold-b .sub').allTextContents()).find((x) => /fährt allein/.test(x)) ?? '';
+  const dorf = await page.evaluate(() => { const g = window.__game(); return g.buildings.some((b) => g.players[b.owner]?.natives); });
+  check(`${w}: Hinweis zur Route nennt jeden möglichen Halt`, /Kontor eines Handelspartners/.test(t) && (!dorf || /Dorf der Ureinwohner/.test(t)), t);
+  await tipp('#rNew');
   await page.waitForTimeout(300);
   await foto('route');
   t = await text('.troute');

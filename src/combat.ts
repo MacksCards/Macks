@@ -131,6 +131,7 @@ export function declareWar(g: Game, a: number, b: number) {
   if (pa.defeated || pb.defeated) return;
   pa.war = [...new Set([...(pa.war ?? []), b])];
   pb.war = [...new Set([...(pb.war ?? []), a])];
+  if (a === HUMAN) pb.warnAt = undefined; // er rüstete gerade: Die Vorwarnung ist mit dem Krieg vorbei
   kriegsBeginn(g, a, b); // (M2) Handelsvertrag und Forderungen enden
   // Ort: Kontor des Gegners
   const k = g.kontor(a === HUMAN ? b : a);
@@ -219,15 +220,15 @@ export function buyProtection(g: Game): Check {
   return { ok: true };
 }
 
-/** Was den Spieler gerade schützen kann (nur Freigeschaltetes) */
+/** Was den Spieler gerade schützen kann (nur Freigeschaltetes; leer = noch nichts) */
 export function defenseAdvice(g: Game): string {
   const parts: string[] = [];
   if (g.isUnlocked('burg')) parts.push('Burg und Soldaten');
   if (g.isUnlocked('wachturm') || g.isUnlocked('holzturm')) parts.push('Wachtürme');
   if (g.isUnlocked('werft')) parts.push('Kriegsschiffe');
-  // kurz halten: die Meldung muss auch auf dem kleinen iPhone ganz zu lesen sein
-  const peace = 'Frieden: Menü ☰';
-  return parts.length ? `Schutz: ${parts.join(', ').replace(/, ([^,]*)$/, ' und $1')}. ${peace}.` : `${peace}.`;
+  // kurz halten: die Meldung muss auch auf dem kleinen iPhone ganz zu lesen sein. Von Frieden steht hier nichts: Den
+  // kann man erst schließen, wenn Krieg herrscht (davor hilft nur die Forderung, siehe forderungText).
+  return parts.length ? `Schutz: ${parts.join(', ').replace(/, ([^,]*)$/, ' und $1')}.` : '';
 }
 
 /** Was gegen Piraten hilft (nur Freigeschaltetes, Schutz geht immer) */
@@ -1334,7 +1335,7 @@ export function tickAIMilitary(g: Game) {
         // erst eine Vorwarnung, drei Minuten später der Krieg
         p.warnAt = g.time + 180;
         const why = provoked && b.anlass ? ` – ${b.anlass}` : '';
-        g.ev.message(`⚠️ ${p.name} rüstet zum Krieg gegen dich${why}!${forderungText(g, p.id)} ${defenseAdvice(g)}`, 'bad', kAt);
+        g.ev.message(`⚠️ ${p.name} rüstet zum Krieg gegen dich${why}!${forderungText(g, p.id)} ${defenseAdvice(g)}`.trim(), 'bad', kAt);
       }
     }
     // (KI3) Frieden: ein angefangener Überfall ist vorbei (sonst blieben die Soldaten an Bord und das Schiff vergeben)

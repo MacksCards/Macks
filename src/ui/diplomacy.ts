@@ -52,9 +52,9 @@ export class Diplomacy {
       let z: string;
       if (q.pirate) z = nestWeg(g) ? '🏳️ Nest zerstört' : schutzRest(g) || heuer(g) ? '🕊️ Ruhe' : '☠️ gefährlich';
       else if (q.defeated) z = '🏳️ besiegt';
+      else if (atWar(g, HUMAN, q.id)) z = '⚔️ Krieg';
       else if (forderung(g, q.id)) z = '⚠️ fordert Taler';
       else if (q.warnAt !== undefined) z = '⚠️ rüstet';
-      else if (atWar(g, HUMAN, q.id)) z = '⚔️ Krieg';
       else if (angebot(g, q.id)) z = '📜 Angebot';
       else z = vertrag(g, q.id) ? '📜 Vertrag' : '🕊️ Frieden';
       return `<button class="btn dwer${an ? ' on' : ''}" data-wer="${q.id}" aria-pressed="${an}"><span><i class="dot" style="background:${q.pirate ? '#111' : farbe(q)}"></i>${q.pirate ? 'Piraten' : q.name}</span><small>${z}</small></button>`;
@@ -76,7 +76,7 @@ export class Diplomacy {
     const k: string[] = [];
     if (p.warnAt !== undefined && !war) {
       const reicht = !!ford && me.money >= ford.betrag;
-      h += `<div class="dbox bad"><p>⚠️ Rüstet zum Krieg – noch ${min(p.warnAt - g.time)}. ${ford ? `Für <b>${fmt(ford.betrag)} Taler</b> lässt ${er(p)} es bleiben.${reicht ? '' : ` Dir fehlen ${fmt(ford.betrag - me.money)}.`}` : defenseAdvice(g).replace(' Frieden: Menü ☰.', '')}</p>${ford ? `<div class="dkn">${reicht ? '<button class="btn ok" id="dTrib">💰 Zahlen</button>' : ''}<button class="btn" id="dNein">Ablehnen</button></div>` : ''}</div>`;
+      h += `<div class="dbox bad"><p>⚠️ Rüstet zum Krieg – noch ${min(p.warnAt - g.time)}. ${ford ? `Für <b>${fmt(ford.betrag)} Taler</b> lässt ${er(p)} es bleiben.${reicht ? '' : ` Dir fehlen ${fmt(ford.betrag - me.money)}.`}` : defenseAdvice(g) || 'Kommt es zum Krieg, kannst du hier Frieden anbieten.'}</p>${ford ? `<div class="dkn">${reicht ? '<button class="btn ok" id="dTrib">💰 Zahlen</button>' : ''}<button class="btn" id="dNein">Ablehnen</button></div>` : ''}</div>`;
     } else if (ang) h += `<div class="dbox"><p>📜 ${p.name} bietet dir einen Handelsvertrag an (noch ${min(ang - g.time)}).</p><div class="dkn"><button class="btn ok" id="dVer">Annehmen</button><button class="btn" id="dAngX">Ablehnen</button></div></div>`;
     if (war) {
       const preis = peacePrice(g, id);
@@ -84,8 +84,9 @@ export class Diplomacy {
       else h += `<p class="sub">🕊️ Frieden kostet ${fmt(preis)} Taler – dir fehlen ${fmt(preis - me.money)}. Bist du deutlich stärker, kostet er nichts.</p>`;
     } else {
       if (vertrag(g, id)) {
-        h += `<p class="sub">⚓ Lege mit einem Schiff vor ${er(p) === 'sie' ? 'ihrem' : 'seinem'} Kontor an, um zu handeln – auch als Halt einer Handelsroute. ${er(p) === 'sie' ? 'Ihre' : 'Seine'} Schiffe handeln nach den Aufträgen an deinem Kontor. Viel Handel stimmt ${er(p) === 'sie' ? 'sie' : 'ihn'} freundlich – dann fängt ${er(p)} von sich aus keinen Krieg an.</p>`;
-        k.push('<button class="btn" id="dKon">📍 Kontor zeigen</button>');
+        const kontor = this.kontor(id);
+        h += `<p class="sub">⚓ ${kontor ? `Lege mit einem Schiff vor ${er(p) === 'sie' ? 'ihrem' : 'seinem'} Kontor an, um zu handeln – auch als Halt einer Handelsroute.` : `${er(p) === 'sie' ? 'Ihr' : 'Sein'} Kontor hast du noch nicht entdeckt. Suche es mit einem Schiff, dann kannst du dort handeln.`} ${er(p) === 'sie' ? 'Ihre' : 'Seine'} Schiffe handeln nach den Aufträgen an deinem Kontor. Viel Handel stimmt ${er(p) === 'sie' ? 'sie' : 'ihn'} freundlich – dann fängt ${er(p)} von sich aus keinen Krieg an.</p>`;
+        if (kontor) k.push('<button class="btn" id="dKon">📍 Kontor zeigen</button>');
       } else if (!ang && p.warnAt === undefined) {
         const f = kannFragen(g, id);
         if (f.ok) k.push('<button class="btn ok" id="dVer">📜 Handelsvertrag anbieten</button>');
@@ -95,6 +96,12 @@ export class Diplomacy {
       k.push('<button class="btn danger" id="dKrieg">⚔️ Krieg erklären</button>');
     }
     return `${h}<div class="dkn">${k.join('')}</div>`;
+  }
+
+  /** ein entdecktes Kontor des Gegners */
+  private kontor(id: number) {
+    const g = this.ui.g;
+    return g.buildings.find((b) => b.type === 'kontor' && b.owner === id && g.seen[g.idx(b.x, b.y)]);
   }
 
   /** so viel nimmt er höchstens einzustellen (eine Stufe über „zu viel“, damit man die Grenze sieht) */
@@ -171,8 +178,8 @@ export class Diplomacy {
     auf('#dKrieg', () => ui.ask(`⚔️ Krieg gegen ${p.name}?`, `Dann greifen dich die Soldaten, Türme und Schiffe dieses Gegners an.${vertrag(g, id) ? ' Euer Handelsvertrag endet sofort.' : ''} Frieden kostet danach meist Tribut.`, '⚔️ Krieg erklären',
       () => { declareWar(g, HUMAN, id); sound.play('alarm'); this.open(id); }, () => this.open(id)));
     auf('#dKon', () => {
-      const k = g.buildings.find((b) => b.type === 'kontor' && b.owner === id && g.seen[g.idx(b.x, b.y)]);
-      if (!k) { ui.toast(`Du hast das Kontor von ${p.name} noch nicht entdeckt`, 'info'); return; }
+      const k = this.kontor(id);
+      if (!k) return;
       const [x, y] = g.center(k);
       zeigen({ x, y });
     });
