@@ -7,7 +7,7 @@
 import './fleet.css';
 import { GOOD, SHIPS, type GoodId } from '../data';
 import { HUMAN, type Building, type Ship } from '../game';
-import { flows, problems } from '../stats';
+import { flows, popSummary, problems } from '../stats';
 import { route } from '../trade';
 import type { UI } from '../ui';
 import { discovered } from './minimap';
@@ -141,7 +141,9 @@ export class FleetWindow implements Part {
       for (const b of g.buildings) if (b.owner === HUMAN && b.type === 'haus' && b.island === k.island) pop += b.residents;
       const pr = probs.filter((p) => p.island === k.island);
       const full = Object.entries(flows(g, HUMAN, k.island)).filter(([, f]) => f && f.cap > 0 && f.stock >= f.cap - 0.5).map(([id]) => GOOD[id as GoodId]);
-      const warn = pr.length ? `<span class="fwarn" title="${esc(pr[0].text.replace(/^⚠️\s*/, ''))}">⚠️ ${pr.length === 1 ? '1 Problem' : `${pr.length} Probleme`}</span>` : '<span class="fok">✓ alles gut</span>';
+      // „alles gut“ nur, wenn auch keinem Haus etwas fehlt (Regel 16)
+      const mangel = popSummary(g, HUMAN, k.island).tiers.flatMap((t) => t.missing).sort((a, b) => b.houses - a.houses)[0]?.what;
+      const warn = pr.length ? `<span class="fwarn" title="${esc(pr[0].text.replace(/^⚠️\s*/, ''))}">⚠️ ${pr.length === 1 ? '1 Problem' : `${pr.length} Probleme`}</span>` : mangel ? `<span class="fwarn">⚠️ fehlt: ${esc(mangel)}</span>` : '<span class="fok">✓ alles gut</span>';
       const voll = full.length ? `<span class="fvoll" title="Lager voll">📦 voll: ${full.slice(0, 4).map((gd) => gd.icon).join('')}</span>` : '';
       h += `<li class="frow" data-isl="${k.island}">
         <div class="fhead"><b>🏝️ ${esc(isl.name)}</b><button class="btn sq ren" data-ren="i${k.island}" aria-label="${esc(isl.name)} umbenennen">✏️</button><small>Kontor ${['I', 'II', 'III', 'IV'][k.level ?? 0]}</small></div>

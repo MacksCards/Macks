@@ -26,7 +26,7 @@ import { Cloth, MarkDef, OwnerMarks, Pole, POLE_H, POLE_H_SMALL } from './marks'
 import { Smoke } from './smoke';
 import { SignLayer, paintBerg, paintCluster, paintIsland, paintUnit, paintWarn } from './signs';
 import { inselZeichen } from '../erkunden';
-import { BuildAnims } from './buildanim';
+import { BuildAnims, planGeo, siteGeo, siteHeight } from './buildanim';
 import { GroundRing, PlaceHelp } from './placehelp';
 import { dorfRichtung, modellStufe } from './dorfplan';
 import type { CameraSpot, RenderLayer } from './layers';
@@ -56,6 +56,8 @@ interface BView {
   rot: number;
   /** gezeigtes Meshy-Modell („gebäude:stufe“) oder null, dann die Form des Code-Modells (geo) */
   glbKey: string | null; geo: THREE.BufferGeometry | null;
+  /** Baustelle: das echte Modell lädt noch */
+  site: boolean;
 }
 
 /** Größen des Schattenausschnitts (halbe Breite in Feldern); dazwischen wird nicht stufenlos gewechselt */
@@ -223,14 +225,22 @@ export class View {
       if (!this.terrain) return;
       // nur Gebäude neu aufbauen, deren gezeigtes Modell sich wirklich ändert
       // (shownKey stößt beim ersten Mal auch das Laden an: Liste da → gebrauchte Modelle holen)
+      let gezeigt = 0;
       for (const b of this.g.buildings) {
         if (!what.buildings.has(b.type)) continue;
         const v = this.views.get(b.id);
-        if (v && this.lib.shownKey(b.type, modellStufe(b)) !== v.glbKey) {
+        if (v && !this.sameModel(b, v)) {
           // wächst das Gebäude gerade noch aus dem Boden, wächst das neue Modell an derselben Stelle weiter
           const t = this.anims.riseTime(b.id);
           if (t >= 0) this.resumeRise.set(b.id, t);
           this.removeBuilding(b, false); this.addBuilding(b, false);
+          // aus der Baustelle wird das fertige Gebäude: im Bild wird dabei kurz das Gerüst abgebaut (höchstens bei
+          // einigen Gebäuden zugleich – nach dem Laden eines großen Spielstands wechseln die anderen einfach so)
+          const nv = this.views.get(b.id);
+          if (v.site && t < 0 && nv?.mesh.visible && this.inView(nv.mesh.position) && gezeigt < 8) {
+            gezeigt++;
+            this.anims.scaffold(nv.mesh, BUILDINGS[b.type].size, siteHeight(BUILDINGS[b.type].size), true);
+          }
         }
       }
       if ([...what.others].some((id) => id !== 'dorf')) this.ships?.resetViews();
@@ -244,7 +254,8 @@ export class View {
     this.figuren.vorbereiten = (o) => this.figurVorbereiten(o);
     this.figuren.fertig = () => { this.dirty = true; };
     this.scene.add(this.figuren.group);
-    void this.lib.load().finally(() => { this.figuren.offen = false; }); // keine Liste da (Vorschau ohne Dateien): dann die einfachen Figuren
+    this.lib.ohneFiguren = () => { this.figuren.offen = false; }; // keine Liste da (Vorschau ohne Dateien): dann die einfachen Figuren
+    void this.lib.load();
 
     this.scene.add(this.place.group, this.feldVorschau.group);
 
@@ -364,7 +375,7 @@ export class View {
     }
     this.terrain = new Terrain(g);
     this.scene.add(this.terrain.group);
-    if (!this.ships) { this.ships = new ShipLayer(g); this.scene.add(this.ships.group); this.ships.models = (id) => this.lib.other(id); }
+    if (!this.ships) { this.ships = new ShipLayer(g); this.scene.add(this.ships.group); this.ships.models = (id) => this.lib.other(id); this.ships.waiting = (id) => this.lib.waitingOther(id); }
     const h = (x: number, z: number) => this.terrain.heightAt(x, z);
     this.figuren.boden = (x, z) => Math.max(0.03, this.terrain.heightAt(x, z));
     this.figuren.leeren();
@@ -889,7 +900,9 @@ export class View {
     const model = buildingModel(b.type, isWall ? mask : b.tier, { level, variant: b.id % 4 });
     const glbKey = this.lib.shownKey(b.type, modellStufe(b));
     const glb = glbKey ? this.lib.building(b.type, modellStufe(b)) : null;
-    const mesh: THREE.Object3D = glb ?? new THREE.Mesh(model.geo, this.mat);
+    // lädt das echte Modell noch: Baustelle (nie die einfache Form aus Code)
+    const site = !glb && this.lib.waiting(b.type, modellStufe(b));
+    const mesh: THREE.Object3D = glb ?? new THREE.Mesh(site ? siteGeo(d.size) : model.geo, this.mat);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.position.set(b.x + d.size / 2, this.groundY(b.x, b.y, d.size), b.y + d.size / 2);
@@ -897,26 +910,25 @@ export class View {
     mesh.userData.id = b.id;
     mesh.visible = this.g.seen[this.g.idx(b.x, b.y)] === 1;
     this.scene.add(mesh);
-    const spin = glb ? this.glbSpinners(glb) : this.attachSpinners(mesh, model);
+    const spin = glb ? this.glbSpinners(glb) : site ? [] : this.attachSpinners(mesh, model);
     // Fahnen in Besitzerfarbe (gemeinsam für alle Gebäude gezeichnet, siehe marks.ts)
     mesh.updateMatrixWorld(true);
     const marks: MarkDef[] = [];
     if (glb) { if (!this.g.players[b.owner]?.natives) marks.push(this.ownerMark(glb, b)); } // Dörfer tragen keine Spielerfarben
-    else for (const [fx, fy, fz] of model.flags ?? []) {
+    else if (!site) for (const [fx, fy, fz] of model.flags ?? []) {
       const p = mesh.localToWorld(new THREE.Vector3(fx, fy, fz));
       marks.push({ cloth: Cloth.Flag, x: p.x, y: p.y, z: p.z, scale: 1, pole: Pole.None, px: 0, py: 0, pz: 0 });
     }
     // Schornstein-Öffnungen in Weltkoordinaten (Meshy-Modell: aus manifest.json „rauch“; Code-Modell: aus dem Modell)
     const smoke: number[] = [];
-    if (SMOKE_STYLE[b.type]) {
+    if (SMOKE_STYLE[b.type] && !site) {
       const pts = glb ? (glb.userData.smokeAt as [number, number, number][] | undefined) ?? [] : model.smoke;
       const p = new THREE.Vector3();
       for (const [sx, sy, sz] of pts) { mesh.localToWorld(p.set(sx, sy, sz)); smoke.push(p.x, p.y + 0.02, p.z); }
     }
     const setMarks = () => this.marks.set(b.id, mesh, this.ownerColor(b.owner), marks);
     // neu gebaut und im Bild: wächst aus dem Boden (Fahnen erst, wenn es steht)
-    const r = this.rig;
-    const near = Math.hypot(mesh.position.x - r.tx, mesh.position.z - r.tz) < r.dist * 1.6 + 10;
+    const near = this.inView(mesh.position);
     const resume = this.resumeRise.get(b.id);
     this.resumeRise.delete(b.id);
     if ((neighbors && !this.settingUp && mesh.visible && near) || resume !== undefined) {
@@ -928,14 +940,30 @@ export class View {
       if (b.owner === HUMAN && resume === undefined) sound.play('hammer', at);
     } else setMarks();
     if (!model.geo.boundingBox) model.geo.computeBoundingBox();
-    const top = glb ? (glb.userData.height as number | undefined) ?? d.size * 0.6 + 0.6 : model.geo.boundingBox!.max.y;
+    const top = glb ? (glb.userData.height as number | undefined) ?? d.size * 0.6 + 0.6 : site ? siteHeight(d.size) : model.geo.boundingBox!.max.y;
     this.views.set(b.id, {
       mesh, spin, tier: b.tier, level, sign: null, signKey: '', smoke, spinV: 0,
-      owner: b.owner, mask, top, glbKey, geo: glb ? null : model.geo, rot: turnOf(b),
+      owner: b.owner, mask, top, glbKey, geo: glb || site ? null : model.geo, site, rot: turnOf(b),
     });
     this.dirty = true;
+    // Wohnhaus des Spielers: das Haus der nächsten Stufe schon holen, dann ist es beim Aufstieg gleich da
+    if (b.type === 'haus' && b.owner === HUMAN) this.lib.preload('haus', b.tier + 1);
     this.pend |= 1; // Gras und Tiere unter dem Gebäude anpassen
     if (neighbors && WALL_LINKS.has(b.type)) this.refreshWallNeighbors(b);
+  }
+
+  /** Zeigt das Gebäude schon, was es zeigen soll? (Modell, Baustelle oder Form aus Code) */
+  private sameModel(b: Building, v: BView): boolean {
+    const st = modellStufe(b), key = this.lib.shownKey(b.type, st);
+    if (key || v.glbKey) return key === v.glbKey;
+    if (this.lib.waiting(b.type, st)) return v.site;
+    return !v.site && (WALLS.has(b.type) || buildingModel(b.type, b.tier, { level: b.level ?? 0, variant: b.id % 4 }).geo === v.geo);
+  }
+
+  /** ungefähr im Bild? (für kurze Animationen) */
+  private inView(p: THREE.Vector3) {
+    const r = this.rig;
+    return Math.hypot(p.x - r.tx, p.z - r.tz) < r.dist * 1.6 + 10;
   }
 
   /**
@@ -1069,9 +1097,8 @@ export class View {
       // neue Ausbaustufe (Haus) oder Kontorstufe → Modell nur austauschen, wenn sich das gezeigte Modell wirklich ändert
       const up = b.tier > v.tier || level > v.level;
       v.tier = b.tier; v.level = level;
-      const key = this.lib.shownKey(b.type, modellStufe(b));
       let cur = v;
-      if (key !== v.glbKey || v.rot !== turnOf(b) || (!key && buildingModel(b.type, b.tier, { level, variant: b.id % 4 }).geo !== v.geo)) {
+      if (!this.sameModel(b, v) || v.rot !== turnOf(b)) {
         this.removeBuilding(b, false);
         this.addBuilding(b, false);
         cur = this.views.get(b.id) ?? v;
@@ -1261,7 +1288,7 @@ export class View {
   /**
    * Vorschau beim Platzieren. turn = Drehung in Vierteldrehungen (wie game.turnOf; Kontor, Fischer und Werften
    * schauen trotzdem zum Wasser). Gezeigt wird dasselbe Modell wie später das fertige Gebäude – das Meshy-Modell
-   * halbdurchsichtig grün (geht) bzw. rot (geht nicht) getönt; nur solange es noch lädt, das Code-Modell.
+   * halbdurchsichtig grün (geht) bzw. rot (geht nicht) getönt; solange es noch lädt, der abgesteckte Grundriss (Pflöcke, Schnur, Türschwelle).
    */
   setGhost(type: BuildingId | null, x = 0, y = 0, ok = true, turn = 0) {
     this.dirty = true;
@@ -1276,7 +1303,7 @@ export class View {
     }
     this.figuren.vorladen(figurenZu(type));
     const d = BUILDINGS[type];
-    const key = `${type}|${this.lib.shownKey(type, 0) ?? 'code'}`;
+    const key = `${type}|${this.lib.shownKey(type, 0) ?? (this.lib.waiting(type, 0) ? 'grundriss' : 'code')}`;
     if (this.ghostKey !== key) {
       if (this.ghost) this.scene.remove(this.ghost);
       this.ghost = this.makeGhost(type);
@@ -1294,13 +1321,14 @@ export class View {
   }
 
   /** Modell einer Gebäudeart schon laden lassen (z. B. beim Öffnen des Bauwerkzeugs), damit die Vorschau es gleich zeigt */
-  preloadModel(type: BuildingId) { this.lib.shownKey(type, 0); }
+  preloadModel(type: BuildingId, now = true) { if (now) this.lib.shownKey(type, 0); else this.lib.preload(type, 0); }
 
-  /** Vorschau-Modell bauen: Kopie des Meshy-Modells (Oberflächen werden in tintGhost getönt), sonst Code-Modell */
+  /** Vorschau-Modell bauen: Kopie des Meshy-Modells (Oberflächen werden in tintGhost getönt); lädt es noch, der Grundriss;
+   *  gibt es keines, die Form aus Code */
   private makeGhost(type: BuildingId): THREE.Object3D {
     const glb = this.lib.building(type, 0);
     if (!glb) {
-      const m = new THREE.Mesh(buildingModel(type, 0).geo, this.ghostMatOk);
+      const m = new THREE.Mesh(this.lib.waiting(type, 0) ? planGeo(BUILDINGS[type].size) : buildingModel(type, 0).geo, this.ghostMatOk);
       m.renderOrder = 4;
       m.userData.code = true;
       return m;

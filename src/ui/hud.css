@@ -223,8 +223,9 @@ body.building.paused .pbanner small { display: none; }
 /* Ring um das eigene Schiff bei den ersten Aufgaben */
 .shipring {
   position: absolute; left: 0; top: 0; z-index: 1; width: 64px; height: 64px; border-radius: 50%;
-  border: 3px solid var(--gold); pointer-events: none; will-change: transform;
+  border: 3px solid var(--gold); will-change: transform;
 }
+/* Tipps gehen durch den Ring hindurch auf das Schiff (die allgemeine Regel „#hud > *“ würde sie sonst abfangen) */
 #hud > .shipring { pointer-events: none; }
 .shipring::after { content: ''; position: absolute; inset: -3px; border-radius: 50%; border: 3px solid var(--gold); animation: ringout 1.6s ease-out infinite; }
 #hud > .shipring small { pointer-events: auto; cursor: pointer; }

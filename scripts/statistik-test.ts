@@ -222,8 +222,9 @@ while (g.time < start + 185) {
   const k = stats.problems(g).find((p) => p.key === 'kasse');
   check('Warnung: Kasse im Minus', !!k && /Kasse im Minus/.test(k.text), k?.text);
   g.money = keep;
-  // Mehrzahl richtig
+  // Mehrzahl richtig (die Siedlerhäuser sind bis hierher ohne Stoffe und Alkohol längst zurückgefallen: wieder herstellen)
   l.stoff = 0;
+  houses.forEach((h, i) => { h.tier = i < 4 ? 0 : 1; h.downT = 0; });
   const siedler = houses.filter((h) => h.tier === 1);
   siedler.forEach((h) => { h.residents = 7; h.short = { stoff: true }; });
   g.time += 0.01;
@@ -238,11 +239,12 @@ while (g.time < start + 185) {
   l.nahrung = 0; l.stoff = 0; l.alkohol = 0;
   g.money = -10;
   g.time += 400; // alte Sperrzeiten vorbei
-  const before = msgs.length;
+  const warn = () => msgs.filter((m) => m.text.startsWith('⚠️')).length; // Warnungen der Statistik (die Hunger-Meldung 🍖 kommt aus dem Spiel)
+  const before = warn();
   for (let i = 0; i < 21; i++) g.tick(0.25);
-  const first = msgs.length - before;
+  const first = warn() - before;
   for (let i = 0; i < 20; i++) g.tick(0.25);
-  check('Warnungen: höchstens 2 je Prüfung, der Rest 5 s später', first === 2 && msgs.length - before > 2, `${first} dann ${msgs.length - before}`);
+  check('Warnungen: höchstens 2 je Prüfung, der Rest 5 s später', first === 2 && warn() - before > 2, `${first} dann ${warn() - before}: ${msgs.map((m) => m.text).join(" | ")}`);
   const alk = msgs.find((m) => /Alkohol/.test(m.text));
   if (alk) check('Warnung ohne freigeschalteten Betrieb: Hinweis aufs Kontor', /Nachkaufen geht am Kontor/.test(alk.text), alk.text);
   g.money = 5000;
@@ -289,6 +291,45 @@ while (g.time < start + 185) {
   bad.ext.stats = { v: 1, rows: { 0: [null, { t: 'x' }, 5, [1, 2]] }, pend: { 0: 'x' }, samples: 'nein', met: [null] };
   const b = Game.fromSave(bad);
   check('Spielstand: kaputte Statistik → leer statt Absturz', stats.ledger(b, HUMAN).length === 0 && stats.trend(b, 'geld').length === 0);
+}
+
+// ---------- ehrliche Zufriedenheit (Regel 16): leeres Lager ----------
+{
+  const z = Game.create(4711, 0);
+  z.quest = 1e9; z.ev.message = () => {};
+  const c = z.homeCoast()!, il = z.islandOf[z.idx(c[0], c[1])];
+  const k = put(z, 'kontor', il, c[0], c[1]), [zx, zy] = z.center(k);
+  const h = put(z, 'haus', il, zx + 6, zy, HUMAN, true);
+  put(z, 'markt', il, zx - 6, zy, HUMAN, true);
+  h.tier = 1; h.residents = TIERS[1].maxResidents; h.happy = 1;
+  for (const w of ['nahrung', 'stoff', 'alkohol'] as const) h.need[w] = 1;
+  const zl = z.lagerOf(HUMAN, il)!;
+  zl.nahrung = 30; zl.stoff = 20; zl.alkohol = 20;
+  z.recompute();
+  for (let i = 0; i < 40; i++) z.tick(0.25);
+  const ohneKapelle = stats.stimmung(z, h);
+  check('Zufriedenheit: Gebäude fehlt → genannt, kein 😊, kein Grün', ohneKapelle.fehlt.length === 1 && ohneKapelle.fehlt[0] === BUILDINGS.kapelle.name && ohneKapelle.gesicht !== '😊' && ohneKapelle.farbe !== '#6c3', JSON.stringify(ohneKapelle));
+  put(z, 'kapelle', il, zx, zy + 7, HUMAN, true); z.recompute();
+  for (let i = 0; i < 160; i++) z.tick(0.25);
+  const gut = stats.stimmung(z, h);
+  check('Zufriedenheit: alles da → 😊 und nichts fehlt', gut.gesicht === '😊' && !gut.fehlt.length && !gut.sinkt, JSON.stringify(gut));
+  zl.stoff = 0; zl.alkohol = 0; h.demand.stoff = 0; h.demand.alkohol = 0;
+  z.tick(0.25);
+  const leer = stats.stimmung(z, h);
+  check('Lager leer: Anzeige sofort ehrlich (kein 😊, sinkt, nennt beides)', h.happy > 0.8 && leer.gesicht !== '😊' && leer.sinkt && leer.fehlt.length === 2 && leer.wert < 0.8, JSON.stringify(leer));
+  check('Übersicht: Siedler-Mittel ebenso ehrlich', [stats.popSummary(z, HUMAN).tiers[1]].every((t) => t.houses === 1 && t.ehrlich < 0.8 && t.missing.length === 2));
+  let t = 0; while (t < 60 && h.happy >= 0.85) { z.tick(0.25); t += 0.25; }
+  check('Lager leer: die Bewohner merken es in höchstens 30 Sekunden (unter 85 % zufrieden)', t <= 30, `${t} s`);
+  for (let i = 0; i < 120; i++) z.tick(0.25);
+  const nach = stats.stimmung(z, h);
+  check('… Anzeige weiter ehrlich: nennt beides, sinkt, kein 😊, kein Grün', nach.fehlt.length === 2 && nach.sinkt && nach.gesicht !== '😊' && nach.farbe !== '#6c3', JSON.stringify(nach));
+  const vor = h.happy, zz = Game.fromSave(JSON.parse(JSON.stringify(z.serialize()))), hh = zz.byId.get(h.id)!;
+  zz.ev.message = () => {};
+  for (let i = 0; i < 40; i++) zz.tick(0.25);
+  check('… auch nach dem Laden: die Zufriedenheit springt nicht wieder hoch', hh.happy <= vor + 0.02, `${vor.toFixed(2)} → ${hh.happy.toFixed(2)}`);
+  zl.stoff = 10; zl.alkohol = 10;
+  for (let i = 0; i < 8; i++) z.tick(0.25);
+  check('Ware wieder da: sofort kein Mangel mehr', !h.short.stoff && !h.short.alkohol && !stats.stimmung(z, h).fehlt.length);
 }
 
 // ---------- höchstens 120 Messpunkte ----------

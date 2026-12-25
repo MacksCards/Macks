@@ -31,7 +31,7 @@ export const GOODS: GoodDef[] = [
   { id: 'schweine', name: 'Schweine', icon: '🐖' },
   { id: 'zuckerrohr', name: 'Zuckerrohr', icon: '🎋' },
   { id: 'tabak', name: 'Tabak', icon: '🍂' },
-  { id: 'erz', name: 'Erz', icon: '🪨' },
+  { id: 'erz', name: 'Erz', icon: '⛏️' },
   { id: 'eisen', name: 'Eisen', icon: '⚙️' },
   { id: 'gold', name: 'Gold', icon: '🥇' },
   { id: 'schwerter', name: 'Schwerter', icon: '🗡️' },
@@ -385,3 +385,7 @@ export const PRICES: Partial<Record<GoodId, { kaufen: number; verkaufen: number 
   musketen: { kaufen: 170, verkaufen: 112 },
   kanonen: { kaufen: 340, verkaufen: 225 },
 };
+
+/** „fehlt“ oder „fehlen“: Mehrzahl bei mehreren Namen und bei Waren wie Stoffe oder Steine */
+const PLURAL = new Set(['Steine', 'Stoffe', 'Gewürze', 'Tabakwaren', 'Schweine', 'Schwerter', 'Musketen', 'Kanonen']);
+export const verb = (names: string[], one: string, many: string) => (names.length > 1 || PLURAL.has(names[0]) ? many : one);

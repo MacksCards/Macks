@@ -7,14 +7,14 @@ import './info.css';
 import { BUILDINGS, BuildingId, GOOD, GOODS, GoodId, KONTOR_LEVELS, PRICES, SHIPS, ShipType, TIERS, UNITS, UnitType } from '../data';
 import { atWar, canTrain, train } from '../combat';
 import { abrissFelder, feldBedarf, hatFelder } from '../felder';
-import { Building, Game, HUMAN, turnable } from '../game';
+import { Building, Game, HUMAN, drehGrund, turnable } from '../game';
 import { inselHtml } from './inselkarte';
 import { infoLines as eventLines } from '../events';
-import { VORRAT_ICON, flows, houseVorrat, ledger, vorrat } from '../stats';
+import { VORRAT_ICON, flows, houseVorrat, ledger, stimmung, verb, vorrat } from '../stats';
 import { VOLK, dorfVon, warenText } from '../natives'; // (S4)
 import { sound } from '../audio';
 import type { UI } from '../ui';
-import { $, costText, fmt, soft } from './util';
+import { $, costText, fmt, soft, kleinAnfang } from './util';
 import { Live, esc, showLive } from './live';
 import { bindTax, cashHint, houseTaxHtml, taxSectionHtml } from './tax';
 
@@ -125,6 +125,12 @@ function islandMoney(g: Game, island: number) {
 
 const sign = (n: number) => (n >= 0.5 ? '+' : n <= -0.5 ? '−' : '') + fmt(Math.abs(n) + 0.5);
 
+/** grauer ⟳-Knopf bei Gebäuden, die sich nicht drehen lassen (steht dort, wo sonst ⟳ steht) */
+const FEST = '<button class="btn turn fest" id="infoFest" aria-label="Drehen geht hier nicht – warum?">⟳<small>Drehen</small></button>';
+
+/** „Stoffe, Alkohol und Kapelle“ */
+const und = (l: string[]) => (l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} und ${l[l.length - 1]}`);
+
 export class InfoPanel {
   private tab: KontorTab = 'lager';
   /** Kontor, für das der Reiter gewählt wurde (anderes Kontor oder Tipp auf die Warenleiste = wieder Lager) */
@@ -203,10 +209,15 @@ export class InfoPanel {
     let foot = '';
     if (this.tab === 'bilanz' && k) { const r = this.bilanzTab(L, k); h += r.body; foot = r.foot; }
     else if (this.tab === 'ausbau' && k) { const r = this.ausbauTab(L, k); h += r.body; foot = r.foot; }
-    else h += this.lagerTab(L, k, isl);
+    else {
+      h += this.lagerTab(L, k, isl);
+      // am Kontor sucht man ⟳ zuerst hier: eine schmale Zeile sagt, warum es sich nicht drehen lässt
+      if (b && own) foot = '<p class="sub festz">⟳ Dreht sich immer zum Wasser</p>';
+    }
     if (k) h = withExtra(h, L, g, k);
     if (!this.show(L, h, foot)) return;
     this.bindTabs();
+    if (k) this.bindFest(k);
     const box = $('#info');
     bindTax(box, g, () => ui.renderInfo());
     document.getElementById('kLock')?.addEventListener('click', () => {
@@ -239,7 +250,20 @@ export class InfoPanel {
     }));
   }
 
-  /** Reiter Lager: kompaktes Raster (rot = wird knapp, gelb = voll), Einwohner, Baumaterial-Schalter */
+  /** Reihenfolge der Waren im Lager-Raster: Nahrung, dann alles, was da ist, dann der Rest – beim Öffnen festgelegt,
+   *  damit die Felder nicht springen, während man hinschaut */
+  private lagerFolge(isl: number, l: Record<GoodId, number>): typeof GOODS {
+    const key = `${isl}|${this.ui.selected?.id ?? -1}`;
+    if (this.folge?.key !== key) {
+      const rang = (id: GoodId) => (id === 'nahrung' ? 0 : (l[id] ?? 0) >= 1 ? 1 : 2);
+      this.folge = { key, waren: [...GOODS].sort((a, b) => rang(a.id) - rang(b.id)) };
+    }
+    return this.folge.waren;
+  }
+  private folge: { key: string; waren: typeof GOODS } | null = null;
+
+  /** Reiter Lager: ganz oben das kompakte Raster (rot = wird knapp, gelb = voll), darunter Lagerplatz, Einwohner und
+   *  der Baumaterial-Schalter; k = null: am Marktplatz */
   private lagerTab(L: Live, k: Building | null, isl: number): string {
     const ui = this.ui, g = ui.g;
     const l = isl >= 0 ? g.lagerOf(HUMAN, isl) : null;
@@ -248,11 +272,10 @@ export class InfoPanel {
     const fl = flows(g, HUMAN, isl);
     let here = 0;
     for (const b of g.buildings) if (b.owner === HUMAN && b.type === 'haus' && b.island === isl) here += b.residents;
-    let h = `<p class="sub">${k ? `Kontor ${['I', 'II', 'III', 'IV'][k.level ?? 0]} · ` : ''}Lagerplatz ${L.v(cap)} t je Ware</p>`;
-    h += `<div class="row"><span>👥 Einwohner hier / insgesamt</span><b>${L.v(`${fmt(here)} / ${fmt(g.population())}`)}</b></div>`;
-    h += `<div class="grid lager">`;
+    const leute = `<div class="row"><span>👥 Einwohner hier / insgesamt</span><b>${L.v(`${fmt(here)} / ${fmt(g.population())}`)}</b></div>`;
+    let h = `<div class="grid lager">`;
     let red = false, yellow = false;
-    for (const gd of GOODS) {
+    for (const gd of this.lagerFolge(isl, l)) {
       const v = l[gd.id] ?? 0, f = fl[gd.id];
       if (!ui.relevant.has(gd.id) && v < 1 && !f) continue;
       const short = !!f && f.use > 0 && ((v < 1 && f.net <= 0) || (f.minutes !== null && f.minutes <= 3));
@@ -263,6 +286,8 @@ export class InfoPanel {
       h += `<div ${L.cls(`gcell${short ? ' short' : full ? ' warn' : ''}`)}><b>${gd.icon} ${L.v(`${fmt(v)}${tr}`)}</b><small>${gd.name}</small></div>`;
     }
     h += `</div><p class="sub legend">${L.v(red || yellow ? `${red ? '<span class="short">rot</span> = wird knapp' : ''}${red && yellow ? ' · ' : ''}${yellow ? '<span class="warn">gelb</span> = Lager voll' : ''}` : '▲ ▼ = mehr oder weniger werdend')}</p>`;
+    h += leute;
+    if (k) h += `<p class="sub">Kontor ${['I', 'II', 'III', 'IV'][k.level ?? 0]} · Lagerplatz ${L.v(cap)} t je Ware</p>`;
     // Baumaterial an Bewohner: erst wichtig, sobald es Häuser gibt (sie nehmen sich Material zum Aufstieg)
     if (k && k.owner === HUMAN && g.count('haus') > 0) {
       h += `<div class="switchrow"><span>🏠 Baumaterial an Bewohner<small>${k.matLock ? 'Gesperrt: Häuser steigen nicht auf, Holz, Werkzeug und Steine bleiben für Betriebe.' : 'Häuser nehmen sich Holz, Werkzeug und Steine zum Aufstieg.'}</small></span>
@@ -328,7 +353,14 @@ export class InfoPanel {
     } else h += `<p class="sub">🏆 Größte Stufe erreicht. Mehr Platz bringen weitere Marktplätze.</p>`;
     h += `<p class="sub">Abreißen gibt die Insel auf. Das geht erst, wenn hier sonst nichts mehr von dir steht.</p>`;
     foot += `<button class="btn danger" id="kDel">💥 Kontor abreißen</button>`;
+    foot = FEST + foot;
+    h += `<p class="sub">⟳ Nicht drehbar: ${kleinAnfang(drehGrund(k.type))}.</p>`;
     return { body: h, foot };
+  }
+
+  /** grauer ⟳-Knopf: sagt, warum sich das Gebäude nicht drehen lässt */
+  private bindFest(b: Building) {
+    document.getElementById('infoFest')?.addEventListener('click', () => { sound.play('klick'); this.ui.toast(`⟳ Nicht drehbar: ${BUILDINGS[b.type].name} ${kleinAnfang(drehGrund(b.type))}`, 'info'); });
   }
 
   private bindTabs() {
@@ -351,7 +383,7 @@ export class InfoPanel {
     if (b.type === 'haus') h += this.houseHtml(L, b);
     else {
       // Marktplatz: kurz die Eckdaten, dann gleich das Lager der Insel (wie am Kontor, Reiter Lager)
-      if (b.type === 'markt') h += `<h3>${d.icon} ${d.name}</h3><p class="sub">Reichweite ${d.radius} · Lager +${d.storage} t · Karren bis ${d.pickup} Felder</p>`;
+      if (b.type === 'markt') h += `<h3>${d.icon} ${d.name}</h3>`;
       else h += `<h3>${d.icon} ${d.name}</h3><p class="sub">${d.desc}</p>`;
       if (d.prod) {
         const r = this.prodHtml(L, b);
@@ -361,7 +393,8 @@ export class InfoPanel {
       else if (d.radius && b.type !== 'markt') h += `<div class="row"><span>Reichweite</span><b>${d.radius} Felder</b></div>`;
       if (d.storage && b.type !== 'markt') h += `<div class="row"><span>Lager</span><b>+${d.storage} je Ware</b></div>`;
       if (b.type === 'markt') {
-        h += `<h4>📦 Lager der Insel</h4>` + this.lagerTab(L, null, b.island);
+        h += `<h4 class="lagerh">📦 Lager der Insel</h4>` + this.lagerTab(L, null, b.island);
+        h += `<p class="sub">Lagerplatz ${L.v(g.capOf(HUMAN, b.island))} t je Ware (davon ${d.storage} t durch diesen Marktplatz) · Reichweite ${d.radius} Felder · Karren holen Waren bis ${d.pickup} Felder weit ab.</p>`;
         if (g.kontor(HUMAN, b.island)) foot += `<button class="btn" id="infoKontor">⚓ Kontor<small>Handel, Bilanz</small></button>`;
       }
       if (d.tower) h += `<div class="row"><span>🎯 Schießt auf Feinde</span><b>${d.tower.range} Felder</b></div>`;
@@ -397,9 +430,13 @@ export class InfoPanel {
     h = withExtra(h, L, g, b);
     if (d.prod) foot += b.off ? `<button class="btn ok" id="infoOff">▶ Betreiben<small>Unterhalt dann ${d.upkeep}</small></button>` : `<button class="btn" id="infoOff">⏸ Ruhen lassen${idle ? `<small>Unterhalt nur ${d.upkeepIdle}</small>` : ''}</button>`;
     if (b.type !== 'kontor') foot += `<button class="btn danger" id="infoDel">💥 Abreißen</button>`;
-    // drehen (kostenlos, Regel 18): schmaler Knopf vorne in der Fußleiste – nicht bei Kontor, Werften, Fischer
-    // (schauen zum Wasser), Mauern und Toren
+    // drehen (kostenlos, Regel 18): schmaler Knopf vorne in der Fußleiste
     if (turnable(b.type)) foot = `<button class="btn turn" id="infoTurn" aria-label="Gebäude drehen (kostenlos)">⟳<small>Drehen</small></button>` + foot;
+    else {
+      // Kontor, Werft, Fischer, Mauern: derselbe Platz, grau – ein Tipp sagt, warum es nicht geht
+      h += `<p class="sub">⟳ Nicht drehbar: ${kleinAnfang(drehGrund(b.type))}.</p>`;
+      foot = FEST + foot;
+    }
     if (!this.show(L, h, foot)) return;
     // Knöpfe stehen im Inhalt oder in der Fußleiste: im ganzen Fenster suchen
     const box = $('#info');
@@ -413,6 +450,7 @@ export class InfoPanel {
     document.getElementById('infoFeld')?.addEventListener('click', () => { sound.play('klick'); ui.setMode({ kind: 'felder', id: b.id }); });
     document.getElementById('infoPflanz')?.addEventListener('click', () => { g.setPflanzen(b, b.pflanzt === false); sound.play('klick'); ui.renderInfo(); });
     document.getElementById('infoRoad')?.addEventListener('click', () => this.roadFrom(b));
+    this.bindFest(b);
     document.getElementById('infoTurn')?.addEventListener('click', () => {
       const r = g.turnBuilding(b);
       if (r.ok) sound.play('klick'); else ui.toast(r.reason ?? 'Geht nicht', 'bad');
@@ -453,20 +491,23 @@ export class InfoPanel {
     const g = this.ui.g;
     const tier = TIERS[b.tier];
     const cov = g.coverage.get(b.id) ?? new Set();
-    const face = b.happy >= 0.7 ? '😊' : b.happy >= 0.45 ? '😐' : '😠';
-    const food = Math.max(0, Math.min(1, b.need.nahrung ?? 1));
+    const fl = flows(g, HUMAN, b.island);
+    // ehrlich (Regel 16): fehlt etwas, kein 😊 und kein grüner Balken, sondern gleich, worauf die Zufriedenheit sinkt
+    const s0 = stimmung(g, b, fl), pz = (x: number) => `${Math.round(x * 100)}\u00a0%`;
+    const leer = houseVorrat(g, b, 'nahrung', fl) === 'fehlt';
+    const food = leer ? Math.min(0.4, b.need.nahrung ?? 1) : Math.max(0, Math.min(1, b.need.nahrung ?? 1));
     const hungry = g.hungry(b);
     let h = `<h3>🏠 Haus der ${tier.name}</h3>
-      <div class="row hhead"><span>Bewohner <b>${L.v(`${b.residents}\u00a0/\u00a0${tier.maxResidents}`)}</b></span><span>${L.v(face)} Zufrieden <b>${L.v(`${Math.round(b.happy * 100)}\u00a0%`)}</b></span></div>
-      ${L.bar(b.happy, b.happy > 0.85 ? '#6c3' : b.happy > 0.45 ? '#eb3' : '#d43')}
-      <div class="row"><span>🍖 Satt</span><b ${L.cls(hungry ? 'neg' : '')}>${L.v(hungry ? 'Hunger!' : `${Math.round(food * 100)} %`)}</b></div>
-      ${L.bar(food, hungry ? '#e2553f' : food < 0.85 ? '#e8b93a' : '#7cc95a')}
+      <div class="row hhead"><span>Bewohner <b>${L.v(`${b.residents}\u00a0/\u00a0${tier.maxResidents}`)}</b></span><span>${L.v(s0.gesicht)} Zufrieden <b>${L.v(s0.sinkt ? `${pz(b.happy)} ↘ ${pz(s0.ziel)}` : pz(b.happy))}</b></span></div>
+      ${L.bar(s0.wert, s0.farbe)}
+      <div class="mangel">${L.v(s0.fehlt.length ? `<p class="sub neg">❌ ${und(s0.fehlt)} ${verb(s0.fehlt, 'fehlt', 'fehlen')} – ${s0.sinkt ? 'die Zufriedenheit sinkt.' : 'darum sind die Bewohner nicht richtig zufrieden.'}</p>` : '')}</div>
+      <div class="row"><span>🍖 Satt</span><b ${L.cls(hungry || leer ? 'neg' : '')}>${L.v(hungry ? 'Hunger!' : leer ? 'Vorrat leer!' : `${Math.round(food * 100)} %`)}</b></div>
+      ${L.bar(food, hungry || leer ? '#e2553f' : food < 0.85 ? '#e8b93a' : '#7cc95a')}
       <h4>Bedürfnisse</h4><div class="chips">`;
     // kompakt in zwei Spalten (Waren aus dem Lager, Gebäude in der Nähe).
     // Ehrlich (Regel 16): ✅ nur, wenn die Ware wirklich im Lager liegt und noch eine Weile reicht,
     // ⚠️ wenn sie bald ausgeht (oder nur gerade so ankommt), ❌ wenn sie fehlt – unabhängig davon, wie zufrieden
-    // die Bewohner gerade noch sind (das zeigt der Balken oben).
-    const fl = flows(g, HUMAN, b.island);
+    // die Bewohner gerade noch sind.
     const missG: GoodId[] = [], lowG: GoodId[] = [], missS: BuildingId[] = [];
     for (const gId of Object.keys(tier.consumes) as GoodId[]) {
       const st = houseVorrat(g, b, gId, fl);
@@ -482,7 +523,7 @@ export class InfoPanel {
     // was fehlt oder knapp wird – mit „Wo?“: zum Hersteller springen oder das Baumenü öffnen
     // (je ein wechselnder Block: kommt eine Ware an, wird nur der Text getauscht, das Fenster springt nicht)
     let lack = '';
-    for (const gId of missG) lack += `<div class="lackrow"><span>❌ ${GOOD[gId].icon} ${GOOD[gId].name} fehlt</span><button class="btn" data-wgood="${gId}" aria-label="Wo gibt es ${GOOD[gId].name}?">📍 Wo?</button></div>`;
+    for (const gId of missG) lack += `<div class="lackrow"><span>❌ ${GOOD[gId].icon} ${GOOD[gId].name} ${verb([GOOD[gId].name], 'fehlt', 'fehlen')}</span><button class="btn" data-wgood="${gId}" aria-label="Wo gibt es ${GOOD[gId].name}?">📍 Wo?</button></div>`;
     for (const gId of lowG) {
       const v = vorrat(g, b.owner, b.island, gId, fl);
       const why = v.have < 1 ? 'kommt nur knapp an' : `reicht nur noch ${v.minutes !== null && v.minutes < 1 ? 'unter 1' : Math.floor(v.minutes ?? 0)} Min`;
@@ -498,7 +539,7 @@ export class InfoPanel {
       const next = TIERS[b.tier + 1];
       const block = g.upgradeBlocker(b);
       // fehlende Gebäude/Waren stehen gleich darunter in eigenen Zeilen – nicht doppelt nennen
-      const dup = !!block && (block.endsWith('in der Nähe fehlt') || block.endsWith('fehlt im Lager'));
+      const dup = !!block && /(in der Nähe fehlt|(fehlt|fehlen) im Lager)$/.test(block);
       h += `<h4>⬆️ Aufstieg zu ${next.name}</h4><p class="sub">${L.v(dup ? '' : block ? '⏳ ' + block : '⬆️ Steigt gerade auf …')}</p>`;
       // Vorrat muss die Insel samt diesem Haus 2 Minuten versorgen
       for (const r of g.upgradeGoods(b)) {

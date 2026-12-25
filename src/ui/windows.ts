@@ -11,8 +11,8 @@ import { battles, discovered, markColor, paintWorld, seenCount, type MapLayer } 
 import { GOOD } from '../data';
 import { metRival } from '../stats';
 import { PFLANZEN, type Pflanze } from '../world';
-import { inselHtml } from './inselkarte';
-import { markErkundet } from '../erkunden';
+import { inselHtml, inselZeile, zeichenHtml } from './inselkarte';
+import { inselInfo, markErkundet } from '../erkunden';
 import { bekannt, bekanntesDorf, dorfOrt, villages } from '../natives'; // (S4)
 import { SAIL_HINT } from './ship';
 
@@ -251,9 +251,15 @@ export class Windows {
     if (!isl) {
       const layer = this.mapLayer === 'fisch' ? '<p class="sub">Hell türkis = viel Fisch, dunkel = abgefischt. Fischerhütten an hellen Stellen bauen.</p>'
         : this.mapLayer === 'wald' ? '<p class="sub">Hellgrün = ausgewachsener Wald, dunkel = gefällt oder jung.</p>' : '';
-      card.innerHTML = `<p class="sub">Tippe auf eine Insel für ihre Info. Tippe aufs Meer, um dorthin zu schauen.</p>${layer}
+      // alle entdeckten Inseln als Knöpfe mit dem, was es dort gibt – die eigenen zuerst (Regel 17)
+      const known = [...discovered(g)].map((id) => inselInfo(g, id)).filter((i) => !!i).sort((a, b) => Number(b.eigen) - Number(a.eigen) || a.name.localeCompare(b.name));
+      card.innerHTML = `<p class="sub">Was gibt es wo? Tippe auf eine Insel – hier oder auf der Karte. Ein Tipp aufs Meer schaut dorthin.</p>${layer}
+        <div class="wisl">${known.map((i) => `<button class="btn" data-wisl="${i.id}"><b>${i.eigen ? '⚓' : '🏝️'} ${i.name}</b><small>${zeichenHtml(inselZeile(i)) || 'keine Vorkommen'}</small></button>`).join('')}</div>
         <p class="legend"><span><i style="background:#4a86ff"></i>Dein Land, ⚓ Kontor</span><span><i style="background:#ffe066"></i>Deine Schiffe</span><span><i style="background:#9fd0ff"></i>Deine Soldaten</span>${rivalLegend(g)}${g.islands.some((i) => bekanntesDorf(g, i.id)) ? '<span>🪶 Dorf der Ureinwohner</span>' : ''}<span><i style="background:#ff3b2f"></i>Feinde im Krieg</span><span><i style="background:#111;border:1px solid #fff"></i>Piraten</span>${ui.trade.ready ? '<span><i style="background:#f4f1e8"></i>Händler</span>' : ''}<span><i style="background:#2c3846;border:1px solid #556"></i>Unentdeckt</span></p>
-        <p class="legend">${GOOD.erz.icon} Erz · ${GOOD.gold.icon} Gold · Pflanzen auf 100 %: ${(Object.keys(PFLANZEN) as Pflanze[]).map((p) => `${PFLANZEN[p].icon} ${PFLANZEN[p].name}`).join(' · ')}</p>`;
+        <p class="legend">Zeichen auf den Inseln: 🪨 Stein · ${GOOD.erz.icon} Erz · ${GOOD.gold.icon} Gold · ${(Object.keys(PFLANZEN) as Pflanze[]).map((p) => `${PFLANZEN[p].icon} ${PFLANZEN[p].name}`).join(' · ')} · <b>½</b> = wächst dort nur mit halbem Ertrag. Auf dem Kartenbild stehen nur Pflanzen mit 100 %.</p>`;
+      card.querySelectorAll<HTMLElement>('[data-wisl]').forEach((bt) => bt.addEventListener('click', () => {
+        this.mapIsland = Number(bt.dataset.wisl); sound.play('klick'); this.mapCard(); this.drawMap();
+      }));
       return;
     }
     // derselbe Inhalt wie die Inselkarte unten (ui/inselkarte.ts); Tipp auf der Weltkarte zählt als erkundet

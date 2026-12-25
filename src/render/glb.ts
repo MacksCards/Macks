@@ -1,16 +1,20 @@
 // Lädt die von Meshy erzeugten 3D-Modelle (public/models/*.glb, Liste in manifest.json).
-// Fehlt ein Modell, zeigt das Spiel weiter das Platzhalter-Modell aus Code.
+// Gibt es zu einem Gebäude kein Modell, zeigt das Spiel seine Form aus Code. Gibt es eines und es lädt noch,
+// sieht man NIE die Form aus Code, sondern eine Baustelle bzw. nur den Grundriss (waiting(), siehe scene.ts).
 // Der Lader (ca. 65 KB) kommt nur ins Spiel, wenn beim Bauen der Datei Modelle in manifest.json stehen
 // (__MODELLE__ setzt vite.config.ts).
 //
-// Sparsam fürs iPhone: Beim Start wird nur die Liste (manifest.json) gelesen. Ein Modell wird erst
-// geladen, wenn das Spiel es zum ersten Mal braucht (bis dahin gilt das Code-Modell). Jede Datei wird
-// nur einmal geladen; alle Kopien teilen sich Form und Oberflächenbilder im Grafikspeicher.
+// Sparsam fürs iPhone: Beim Start wird nur die Liste (manifest.json) gelesen, danach zuerst, was gerade zu sehen
+// ist, dann das Kontor und die ersten Gebäude (preload). Alles andere kommt, wenn das Spiel es zum ersten Mal
+// braucht. Jede Datei wird nur einmal geladen; alle Kopien teilen sich Form und Oberflächenbilder im Grafikspeicher.
+// Klappt das Laden nicht (Funkloch), versucht es das Spiel still erneut. Erst nach mehreren Fehlschlägen erscheint
+// die Form aus Code – und auch dann wird in größeren Abständen weiter versucht.
 import * as THREE from 'three';
 import { BuildingId } from '../data';
 import type { FigurDatei, FigurMeta } from './figuren';
 
 declare const __MODELLE__: boolean;
+declare const __MODELLLISTE__: string[];
 
 type Loader = {
   loadAsync(url: string): Promise<FigurDatei>;
@@ -59,39 +63,58 @@ const MIN_DEPTH = 0.35, MIN_HEIGHT = 0.3;
  */
 const MAX_HEIGHT: Record<number, number> = { 1: 1.5, 2: 2.8, 3: 3.6 };
 
+/** Wartezeiten (Sekunden) vor dem nächsten Versuch; nach VERSUCHE Fehlschlägen kommt die Form aus Code */
+const PAUSEN = [0.7, 2, 5, 15, 40, 90, 180, 300], VERSUCHE = 4;
+/** so lange (ms) darf eine Datei höchstens brauchen, sonst gilt der Versuch als Fehlschlag */
+const GEDULD = 60000;
+/** so viele Modelle laden höchstens zugleich (auf Vorrat weniger: das Kontor soll zuerst fertig sein) */
+const ZUGLEICH = 5, ZUGLEICH_VORRAT = 2;
+/** Diese Modelle holt das Spiel gleich beim Start, in dieser Reihenfolge (nach denen, die schon zu sehen sind) */
+const ZUERST = ['schiff-handel', 'kontor:0', 'haus:0', 'holzfaeller:0', 'fischer:0'];
+
+const warte = (s: number) => new Promise<void>((r) => setTimeout(r, s * 1000));
+
 export class ModelLibrary {
   private base = 'models/';
   /** Einträge aus manifest.json: „gebäude:stufe“ bzw. Name (Schiffe usw.) */
   private entries = new Map<string, Entry>();
   /** fertige Modelle; false = unbrauchbar (Code-Modell bleibt) */
   private ready = new Map<string, THREE.Object3D | false>();
-  private pending = new Set<string>();
+  /** Modelle, die geholt werden sollen (Wert 0 = wird jetzt gebraucht, 1 = auf Vorrat), und die gerade laden */
+  private wanted = new Map<string, 0 | 1>();
+  private running = new Set<string>();
+  /** mehrmals nicht geladen: Form aus Code zeigen (im Hintergrund wird weiter versucht) */
+  private failed = new Set<string>();
+  /** Namen aller Modelle dieser Spieldatei – bekannt, bevor die Liste geladen ist; null = Liste ist da (oder fehlt endgültig) */
+  private expected: Set<string> | null = loadLoader ? new Set(__MODELLLISTE__) : null;
   /** jede Datei nur einmal laden (mehrere Gebäude können dieselbe Datei nutzen) */
   private files = new Map<string, Promise<THREE.Object3D | null>>();
   private loader: Promise<Loader> | null = null;
   private batch: Loaded | null = null;
   onLoaded: (what: Loaded) => void = () => {};
   /** Liste der Figuren mit Skelett (Name ohne „figur-“) – gezeichnet werden sie in figuren.ts */
+  /** Liste (vorerst) nicht zu bekommen: Leute und Tiere in ihrer einfachen Form zeigen */
+  ohneFiguren: () => void = () => {};
   onFiguren: (liste: Map<string, { file: string; meta?: FigurMeta }>) => void = () => {};
 
   /** Nur die Liste lesen – die Modelle selbst kommen erst, wenn sie gebraucht werden */
   async load(base = 'models/') {
     this.base = base;
-    let manifest: Record<string, Entry>;
-    // Funkloch: noch ein paarmal versuchen. Sagt der Server „gibt es nicht“ (Vorschau ohne Dateien), ist sofort Schluss
-    for (let v = 0; ; v++) {
+    let manifest: Record<string, Entry> | null = null;
+    // ohne Modelle in dieser Spieldatei genügt ein Versuch, sonst still wiederholen
+    for (let i = 0; !manifest; i++) {
       try {
         const res = await fetch(base + 'manifest.json');
-        if (!res.ok && (res.status === 404 || res.status === 403)) return;
-        if (!res.ok) throw new Error(String(res.status));
-        manifest = await res.json();
-        break;
-      } catch {
-        if (v >= 4 || location.protocol === 'file:') return;
-        await new Promise((r) => setTimeout(r, [1000, 2000, 5000, 10000][v]));
-      }
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const m = await res.json();
+        if (m && typeof m === 'object') manifest = m;
+      } catch { /* gleich noch einmal */ }
+      if (manifest) break;
+      if (!loadLoader || i >= PAUSEN.length) { this.giveUpList(); return; }
+      if (i + 1 >= VERSUCHE) this.giveUpList();
+      await warte(PAUSEN[i]);
     }
-    if (!manifest || typeof manifest !== 'object' || !Object.keys(manifest).length) return;
+    if (!Object.keys(manifest).length) { this.giveUpList(); return; }
     if (!loadLoader) { console.warn('Modelle vorhanden, aber diese Datei wurde ohne Modell-Lader gebaut (npm run build neu ausführen).'); return; }
     const what: Loaded = { buildings: new Set(), others: new Set() };
     const figuren = new Map<string, Entry>();
@@ -100,24 +123,68 @@ export class ModelLibrary {
       if (e.art === 'figur') { figuren.set(id.replace(/^figur-/, ''), e); continue; }
       if (e.building && e.size) { this.entries.set(`${e.building}:${e.tier ?? 0}`, e); what.buildings.add(e.building); } else { this.entries.set(id, e); what.others.add(id); }
     }
+    this.expected = null;
     // Liste ist da: Gebäude und Schiffe einmal fragen lassen (das stößt das Laden der gebrauchten Modelle an)
     if (this.entries.size) this.onLoaded(what);
-    if (figuren.size) this.onFiguren(figuren);
+    if (figuren.size) this.onFiguren(figuren); else this.ohneFiguren();
+    this.preloadFirst();
+  }
+
+  /** Liste nicht zu bekommen: alle Gebäude in ihrer Form aus Code zeigen */
+  private giveUpList() {
+    this.ohneFiguren();
+    if (!this.expected) return;
+    const what: Loaded = { buildings: new Set(), others: new Set() };
+    for (const k of this.expected) if (k.includes(':')) what.buildings.add(k.split(':')[0] as BuildingId); else what.others.add(k);
+    this.expected = null;
+    this.onLoaded(what);
+  }
+
+  /** Die ersten wichtigen Modelle auf Vorrat holen */
+  private preloadFirst() { for (const k of ZUERST) this.request(k, 1); }
+
+  /** Modell auf Vorrat holen (drängt sich nicht vor die Modelle, die gerade zu sehen sind) */
+  preload(type: BuildingId, tier = 0) { this.request(`${type}:${tier}`, 1); }
+
+  /**
+   * Kommt für dieses Gebäude noch ein echtes Modell? Dann zeigt das Spiel so lange eine Baustelle bzw. den Grundriss.
+   * false = es ist schon da, es gibt keines oder es ließ sich mehrmals nicht laden.
+   */
+  waiting(type: BuildingId, tier = 0): boolean {
+    let soon = false;
+    for (let t = tier; t >= 0; t--) {
+      const key = `${type}:${t}`;
+      if (this.ready.get(key)) return false;
+      if (this.comes(key)) soon = true;
+    }
+    return soon;
+  }
+
+  /** wie waiting(), für Schiffe */
+  waitingOther(id: string): boolean { return !this.ready.get(id) && this.comes(id); }
+
+  private comes(key: string): boolean {
+    if (this.expected) return this.expected.has(key);
+    return this.entries.has(key) && this.ready.get(key) === undefined && !this.failed.has(key);
   }
 
   /**
-   * Welches Modell building() jetzt liefern würde (Schlüssel „gebäude:stufe“, null = Code-Modell).
-   * Stößt das Laden fehlender Modelle an. Solange eine höhere Stufe noch lädt, bleibt die nächstniedrige
-   * fertige Stufe sichtbar (kein kurzes Zurückspringen auf das Code-Modell beim Aufstieg).
+   * Welches Modell building() jetzt liefern würde (Schlüssel „gebäude:stufe“, null = keines: dann entscheidet
+   * waiting(), ob eine Baustelle oder die Form aus Code zu sehen ist).
+   * Stößt das Laden des fehlenden Modells an. Solange eine höhere Stufe noch lädt, bleibt die nächstniedrige
+   * fertige Stufe sichtbar (beim Aufstieg steht das alte Haus, bis das neue da ist).
    */
   shownKey(type: BuildingId, tier = 0): string | null {
+    let asked = false;
     for (let t = tier; t >= 0; t--) {
       const key = `${type}:${t}`;
       if (!this.entries.has(key)) continue;
       const m = this.ready.get(key);
       if (m === false) continue; // unbrauchbar: nächstniedrige Stufe versuchen
       if (m) return key;
-      this.request(key);
+      // nur die gewünschte Stufe holen – die darunter erst, wenn sie sich nicht laden lässt
+      if (!asked) this.request(key);
+      if (!this.failed.has(key)) asked = true;
     }
     return null;
   }
@@ -137,7 +204,7 @@ export class ModelLibrary {
    */
   release(keep: Set<BuildingId>) {
     const keepFiles = new Set<string>();
-    for (const [key, e] of this.entries) if (!e.building || keep.has(e.building) || this.pending.has(key)) keepFiles.add(e.file);
+    for (const [key, e] of this.entries) if (!e.building || keep.has(e.building) || this.wanted.has(key) || ZUERST.includes(key)) keepFiles.add(e.file);
     for (const [key, e] of this.entries) {
       if (keepFiles.has(e.file)) continue;
       const m = this.ready.get(key);
@@ -164,15 +231,41 @@ export class ModelLibrary {
     return { listed: this.entries.size, loaded: [...this.ready.values()].filter(Boolean).length, files: this.files.size };
   }
 
-  private request(key: string) {
-    if (this.pending.has(key)) return;
-    this.pending.add(key);
-    void this.fetchModel(key);
+  private request(key: string, prio: 0 | 1 = 0) {
+    if (!this.entries.has(key) || this.ready.has(key)) return;
+    const w = this.wanted.get(key);
+    if (w !== undefined && w <= prio) return;
+    this.wanted.set(key, prio);
+    this.pump();
+  }
+
+  /** Nächste Modelle holen: erst was gerade gebraucht wird, dann der Vorrat (jeweils in der Reihenfolge der Bitten) */
+  private pump() {
+    for (const prio of [0, 1]) for (const [key, p] of this.wanted) {
+      if (this.running.size >= (prio ? ZUGLEICH_VORRAT : ZUGLEICH)) return;
+      if (p !== prio || this.running.has(key) || this.failed.has(key)) continue;
+      this.running.add(key);
+      void this.fetchModel(key);
+    }
   }
 
   private async fetchModel(key: string) {
     const e = this.entries.get(key)!;
-    const datei = await this.file(e.file), raw = datei && e.knoten ? knoten(datei, e.knoten) : datei;
+    let datei: THREE.Object3D | null = null;
+    for (let i = 0; !datei; i++) {
+      datei = await this.file(e.file);
+      if (datei) break;
+      if (i + 1 >= VERSUCHE && !this.failed.has(key)) {
+        // mehrmals nicht geklappt: Form aus Code zeigen, Platz für andere machen, in Ruhe weiter versuchen
+        this.failed.add(key);
+        this.running.delete(key);
+        this.tell(key);
+        this.pump();
+      }
+      if (i >= PAUSEN.length) { this.ready.set(key, false); this.wanted.delete(key); return; }
+      await warte(PAUSEN[i]);
+    }
+    const raw = e.knoten ? knoten(datei, e.knoten) : datei;
     let model: THREE.Object3D | false = false;
     if (raw) {
       if (e.building && e.size) {
@@ -180,8 +273,16 @@ export class ModelLibrary {
       } else model = raw.clone(true);
     }
     this.ready.set(key, model);
-    this.pending.delete(key);
-    if (!model && !(e.building && (e.tier ?? 0) > 0)) return; // nichts Neues zu zeigen
+    this.wanted.delete(key);
+    this.running.delete(key);
+    this.failed.delete(key);
+    this.tell(key);
+    this.pump();
+  }
+
+  /** Dem Spiel melden, dass sich bei diesem Modell etwas geändert hat (geladen oder aufgegeben) */
+  private tell(key: string) {
+    const e = this.entries.get(key)!;
     // mehrere fertige Modelle kurz sammeln und gemeinsam melden
     if (!this.batch) {
       this.batch = { buildings: new Set(), others: new Set() };
@@ -194,7 +295,8 @@ export class ModelLibrary {
     if (!this.loader) this.loader = loadLoader!();
     const loader = await this.loader;
     // Vorschau-Seite auf claude.ai liefert keine .glb-Dateien aus: dort liegen die Modelle als Text (base64, *.glb.txt)
-    return name.endsWith('.txt') ? loader.parseAsync(await base64File(this.base + name), '') : loader.loadAsync(this.base + name);
+    const laden = async () => name.endsWith('.txt') ? loader.parseAsync(await base64File(this.base + name), '') : loader.loadAsync(this.base + name);
+    return Promise.race([laden(), warte(GEDULD / 1000).then(() => { throw new Error('dauert zu lange'); })]);
   }
 
   /** Datei einer Figur mit Skelett samt Bewegungen laden (figuren.ts merkt sich das Ergebnis selbst) */
@@ -214,7 +316,8 @@ export class ModelLibrary {
           });
           return gltf.scene;
         } catch (err) {
-          console.warn('Modell konnte nicht geladen werden:', name, err);
+          console.warn('Modell konnte nicht geladen werden (nächster Versuch folgt):', name, err);
+          this.files.delete(name); // beim nächsten Versuch wirklich neu laden
           return null;
         }
       })();

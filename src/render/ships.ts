@@ -102,6 +102,18 @@ const STAFF_GEO = (() => {
   const knob = new THREE.SphereGeometry(0.014, 6, 4).translate(0, STAFF_H + 0.008, 0);
   return mergeGeometries([pole, knob])!;
 })();
+/** Umriss eines Schiffs von oben als heller Rahmen auf dem Wasser (Bug bei +z, 1,9 Felder lang): steht da, solange das Modell lädt */
+const UMRISS_GEO = (() => {
+  const rumpf = <P extends THREE.Path>(p: P, w: number, l: number): P => {
+    p.moveTo(-w * 0.75, l); p.lineTo(w * 0.75, l);
+    p.quadraticCurveTo(w * 1.1, l * 0.2, w, -l * 0.35); p.quadraticCurveTo(w * 0.7, -l * 0.8, 0, -l);
+    p.quadraticCurveTo(-w * 0.7, -l * 0.8, -w, -l * 0.35); p.quadraticCurveTo(-w * 1.1, l * 0.2, -w * 0.75, l);
+    return p;
+  };
+  const s = rumpf(new THREE.Shape(), 0.3, 0.95);
+  s.holes.push(rumpf(new THREE.Path(), 0.2, 0.83));
+  return new THREE.ShapeGeometry(s, 8).rotateX(-Math.PI / 2);
+})();
 /** Spitze des Großmasts am Code-Schiff (Lage im Schiff) */
 function codeMastTop(large: boolean): THREE.Vector3 {
   return large ? new THREE.Vector3(0, 0.08 + 1.45, -0.05) : new THREE.Vector3(0, 0.08 + 1.2, 0.25);
@@ -229,6 +241,10 @@ export class ShipLayer {
 
   /** Liefert ein geladenes Meshy-Schiffsmodell (Kopie) oder null */
   models: ((id: string) => THREE.Object3D | null) | null = null;
+  /** Lädt dieses Schiffsmodell noch? Dann sind statt des Schiffs sein Umriss auf dem Wasser und eine große Fahne zu sehen (nie das einfache Schiff aus Code) */
+  waiting: ((id: string) => boolean) | null = null;
+  /** ohne Tiefenprüfung: sonst schwappen die Wellen darüber */
+  private umrissMat = new THREE.MeshBasicMaterial({ color: 0xf4ead2, transparent: true, opacity: 0.9, depthWrite: false, depthTest: false, side: THREE.DoubleSide });
   private hidden = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
   private darkMats = new Map<THREE.Material, THREE.MeshStandardMaterial>();
   /** Mastspitze je Meshy-Modell (Lage im Schiff) */
@@ -294,7 +310,24 @@ export class ShipLayer {
     ring.visible = false;
     const wake = new THREE.Mesh(this.wakeGeo, this.wakeMat);
     // echtes 3D-Modell, wenn vorhanden: das Code-Schiff bleibt unsichtbar (für Antippen und Bewegung)
-    const real = this.realModel(s.type === 'krieg_klein' || s.type === 'krieg_gross' || pirate, pirate);
+    const war = s.type === 'krieg_klein' || s.type === 'krieg_gross' || pirate;
+    const real = this.realModel(war, pirate);
+    const soon = !real && !!this.waiting?.(war ? 'schiff-krieg' : 'schiff-handel');
+    if (soon) {
+      (mesh as THREE.Mesh).material = this.hidden as unknown as THREE.MeshStandardMaterial;
+      mesh.castShadow = false; guns.visible = false;
+      // Umriss auf dem Wasser und eine große Fahne in Besitzerfarbe: hier liegt das Schiff, gleich ist es zu sehen
+      const umriss = new THREE.Mesh(UMRISS_GEO, this.umrissMat);
+      umriss.position.y = 0.05;
+      umriss.renderOrder = 4;
+      (staff as THREE.Mesh).material = this.umrissMat; // heller Mast, damit er sich vom dunklen Wasser abhebt
+      staff.renderOrder = 5;
+      mesh.add(umriss);
+      staff.scale.set(4, 1.5 / STAFF_H, 4);
+      staff.position.set(0, -0.1, 0);
+      flag.scale.setScalar(3.4);
+      flag.position.set(0, 1.38, 0);
+    }
     if (real) {
       (mesh as THREE.Mesh).material = this.hidden as unknown as THREE.MeshStandardMaterial;
       mesh.castShadow = false; guns.visible = false; mesh.add(real);
@@ -309,7 +342,7 @@ export class ShipLayer {
     const geo = mesh.geometry;
     if (!geo.boundingBox) geo.computeBoundingBox();
     const half = real ? 0.95 : Math.max(geo.boundingBox!.max.z, -geo.boundingBox!.min.z);
-    v = { mesh, ring, wake, flag, staff, guns, key, hpFrac: 1, real: !!real, top, half };
+    v = { mesh, ring, wake, flag, staff, guns, key, hpFrac: 1, real: !!real || soon, top, half };
     this.group.add(mesh, ring, wake);
     this.views.set(s.id, v);
     return v;

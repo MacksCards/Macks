@@ -19,7 +19,7 @@
 //                                 alle 5 s als Meldung (je Ware und Insel höchstens alle 5 Minuten), mit „⚠️“ (Alarmton)
 //                                 und Ort (Tipp auf die Meldung springt hin).
 // Gespeichert wird im Spielstand unter ext.stats (ab Spielstand-Version 4 vorgesehen; ältere Stände beginnen leer).
-import { BUILDINGS, GOOD, GOODS, PRICES, SHIPS, SHIP_GUN, TIERS, UNITS, type BuildingId, type GoodId } from './data';
+import { BUILDINGS, GOOD, GOODS, PRICES, SHIPS, SHIP_GUN, TIERS, UNITS, verb, type BuildingId, type GoodId } from './data';
 import { HUMAN, type Building, type Game, type MsgAt } from './game';
 import { atWar, unitUpkeep } from './combat';
 import type { GameSystem } from './systems';
@@ -69,6 +69,8 @@ export interface TierSummary {
   max: number;
   /** mittlere Zufriedenheit 0..1 */
   happy: number;
+  /** mittlere Zufriedenheit für die Anzeige: fehlt einem Haus etwas, zählt der Wert, auf den es sinkt (siehe stimmung) */
+  ehrlich: number;
   /** Häuser, die gerade aufsteigen könnten (voll und zufrieden) */
   ready: number;
   /** was fehlt, mit Anzahl betroffener Häuser */
@@ -394,6 +396,47 @@ export function houseVorrat(g: Game, h: Building, gd: GoodId, fl?: Partial<Recor
   return s !== 'da' && h.short?.[gd] && (g.lagerOf(h.owner, h.island)?.[gd] ?? 0) < 1 ? 'fehlt' : s;
 }
 
+/** Waren, die diesem Haus fehlen (❌) */
+export function fehlendeWaren(g: Game, h: Building, fl?: Partial<Record<GoodId, Flow>>): GoodId[] {
+  const use = Object.keys(TIERS[h.tier]?.consumes ?? {}) as GoodId[];
+  fl ??= flows(g, h.owner, h.island);
+  return use.filter((gd) => houseVorrat(g, h, gd, fl) === 'fehlt');
+}
+
+/** Zufriedenheit eines Hauses, ehrlich angezeigt (Regel 16) */
+export interface Stimmung {
+  /** Wert für Balken und Mittel (0..1): fehlt etwas, höchstens das, worauf die Zufriedenheit gerade sinkt */
+  wert: number;
+  /** darauf steuert die Zufriedenheit zu */
+  ziel: number;
+  /** fehlt etwas und die Bewohner merken es erst nach und nach? */
+  sinkt: boolean;
+  gesicht: string;
+  farbe: string;
+  /** Namen der fehlenden Waren und Gebäude */
+  fehlt: string[];
+}
+
+/**
+ * Wie zufrieden ist ein Haus? Die Bewohner merken ein leeres Lager erst nach einer Weile – die Anzeige sagt es sofort:
+ * Fehlt eine Ware oder ein Gebäude, gibt es nie 😊 und nie einen vollen grünen Balken, sondern gleich den Wert,
+ * auf den die Zufriedenheit sinkt.
+ */
+export function stimmung(g: Game, h: Building, fl?: Partial<Record<GoodId, Flow>>): Stimmung {
+  const waren = fehlendeWaren(g, h, fl), cov = g.coverage.get(h.id);
+  const fehlt = [...waren.map((x) => GOOD[x].name), ...(TIERS[h.tier]?.services ?? []).filter((s) => !cov?.has(s)).map((s) => BUILDINGS[s].name)];
+  const ziel = g.happyZiel(h, waren), wert = fehlt.length ? Math.min(h.happy, ziel) : h.happy;
+  return { wert, ziel, sinkt: fehlt.length > 0 && h.happy > ziel + 0.015, fehlt, ...stimmungsBild(wert, fehlt.length > 0) };
+}
+
+/** Gesicht und Balkenfarbe zu einem Wert; mangel = es fehlt etwas (dann nie 😊, nie grün) */
+export function stimmungsBild(wert: number, mangel: boolean): { gesicht: string; farbe: string } {
+  return {
+    gesicht: wert < 0.45 ? '😠' : mangel || wert < 0.7 ? '😐' : '😊',
+    farbe: wert <= 0.45 ? '#d43' : mangel || wert <= 0.85 ? '#eb3' : '#6c3',
+  };
+}
+
 /** Zeichen zum Stand: ✅ da, ⚠️ knapp, ❌ fehlt */
 export const VORRAT_ICON: Record<Vorrat, string> = { da: '✅', knapp: '⚠️', fehlt: '❌' };
 
@@ -466,7 +509,7 @@ const sorted = (m: Map<string, number>) => [...m].sort((a, b) => b[1] - a[1]).ma
 
 /** Bevölkerung je Stufe (Pioniere … Aristokraten); island = -1 für alle Inseln */
 export function popSummary(g: Game, owner = HUMAN, island = -1): PopSummary {
-  const acc = TIERS.map(() => ({ houses: 0, residents: 0, max: 0, happy: 0, ready: 0, miss: new Map<string, number>(), low: new Map<string, number>(), block: new Map<string, number>() }));
+  const acc = TIERS.map(() => ({ houses: 0, residents: 0, max: 0, happy: 0, ehrlich: 0, ready: 0, miss: new Map<string, number>(), low: new Map<string, number>(), block: new Map<string, number>() }));
   const fls = new Map<number, Partial<Record<GoodId, Flow>>>();
   for (const h of g.buildings) {
     if (h.owner !== owner || h.type !== 'haus' || (island >= 0 && h.island !== island)) continue;
@@ -478,6 +521,7 @@ export function popSummary(g: Game, owner = HUMAN, island = -1): PopSummary {
     a.happy += h.happy;
     let fl = fls.get(h.island);
     if (!fl) { fl = flows(g, owner, h.island); fls.set(h.island, fl); }
+    a.ehrlich += stimmung(g, h, fl).wert;
     for (const w of lacks(g, h, fl)) countUp(a.miss, w);
     for (const w of lows(g, h, fl)) countUp(a.low, w);
     if (h.tier < TIERS.length - 1 && h.residents >= tier.maxResidents && h.happy >= 0.85) {
@@ -487,7 +531,7 @@ export function popSummary(g: Game, owner = HUMAN, island = -1): PopSummary {
     }
   }
   return {
-    tiers: acc.map((a) => ({ houses: a.houses, residents: a.residents, max: a.max, happy: a.houses ? a.happy / a.houses : 0, ready: a.ready,
+    tiers: acc.map((a) => ({ houses: a.houses, residents: a.residents, max: a.max, happy: a.houses ? a.happy / a.houses : 0, ehrlich: a.houses ? a.ehrlich / a.houses : 0, ready: a.ready,
       missing: sorted(a.miss), low: sorted(a.low), blocked: sorted(a.block) })),
   };
 }
@@ -552,9 +596,7 @@ export function rivals(g: Game): Rival[] {
 
 // ---------- Warnungen ----------
 
-/** Namen in der Mehrzahl (für „fehlen“ statt „fehlt“) */
-const PLURAL = new Set(['Steine', 'Stoffe', 'Gewürze', 'Tabakwaren', 'Schweine', 'Schwerter', 'Musketen', 'Kanonen']);
-const verb = (names: string[], one: string, many: string) => (names.length > 1 || PLURAL.has(names[0]) ? many : one);
+export { verb };
 
 const minText = (m: number) => (m < 1 ? 'weniger als 1 Minute' : `etwa ${Math.round(m)} Minute${Math.round(m) === 1 ? '' : 'n'}`);
 

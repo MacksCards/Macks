@@ -19,6 +19,29 @@
 /* solange die Karte steht: Aufgabenleiste ausblenden, Meldungen links unten rücken darüber */
 body:has(#inselkarte:not(.hidden)) #hud > .quest { visibility: hidden; }
 body:has(#inselkarte:not(.hidden)) #logToasts { bottom: calc(var(--in-b) + 8px + var(--ik-h, 150px)); }
+/* beim Bauen (nur, wenn man sie selbst öffnet): links der Knöpfe ⟳ ✓ ✕ */
+body.building .ikarte { right: calc(var(--in-r) + var(--nav-w) + 190px); }
+
+/* ---------- Inselschild: Name der Insel im Blick und was es dort gibt; Tipp öffnet die Inselkarte ---------- */
+.ischild {
+  position: absolute; z-index: 1; top: calc(var(--top) + 6px); left: calc(var(--in-l) + var(--left-w) + 14px);
+  display: flex; flex-direction: column; justify-content: center; gap: 1px; min-height: var(--tap); max-width: 250px;
+  padding: 3px 12px 3px 9px; border: 1px solid var(--rand); border-left: 4px solid var(--gold); border-radius: 9px;
+  background: rgba(43, 33, 24, .88); color: var(--pergament); font: inherit; text-align: left; cursor: pointer; touch-action: manipulation;
+}
+.ischild.hidden { display: none; }
+.ischild:active { background: var(--holz-3); }
+.ischild b { font: 15px/1.1 var(--display); color: var(--gold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ischild small { font-size: 12.5px; line-height: 1.25; color: var(--pergament-2); white-space: nowrap; }
+.ischild i { font-style: normal; font-size: 14px; margin-left: 2px; }
+.ikz { font-style: normal; white-space: nowrap; margin-right: 3px; }
+.ikz.halb { font-size: .86em; }
+.ikz sub { font-size: 1em; line-height: 0; vertical-align: -.15em; color: #e8b93a; font-weight: 700; }
+.ischild u { text-decoration: none; color: var(--gold); }
+/* offenes Baumenü: es steht an derselben Stelle */
+body:has(#buildPanel:not(.hidden)) .ischild { display: none; }
+/* beim Bauen steht oben der Bauhinweis: Schild unten links, einzeilig (dort ist die Aufgabe so lange ausgeblendet) */
+body.building .ischild { top: auto; bottom: calc(8px + var(--in-b)); }
 
 .ikk { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: 8px; padding-right: 30px; position: relative; }
 .ikname { font: 17px var(--display); color: var(--gold); white-space: nowrap; }

@@ -12,6 +12,9 @@ export function el(tag: string, cls = '', html = ''): HTMLElement {
   return e;
 }
 
+/** erster Buchstabe klein (Satzteil mitten im Satz) */
+export const kleinAnfang = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+
 /** Baukosten als kurze Zeile mit Symbolen */
 export function costText(c: Cost): string {
   const parts: string[] = [];
