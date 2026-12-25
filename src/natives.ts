@@ -484,14 +484,20 @@ function dorfplatz(g: Game, p: Plan) {
   }
 }
 
-/** freies, flaches, trockenes Land für ein Dorfgebäude */
-function baugrund(g: Game, isl: number, x: number, y: number, s: number): boolean {
+/** freies, flaches, trockenes Land für ein Dorfgebäude (auch fürs Piratennest) */
+export function baugrund(g: Game, isl: number, x: number, y: number, s: number): boolean {
   for (let j = 0; j < s; j++) for (let i = 0; i < s; i++) {
     if (!g.inMap(x + i, y + j)) return false;
     const k = g.idx(x + i, y + j), t = g.tiles[k];
     if (t === T.Wasser || t === T.Berg || g.islandOf[k] !== isl || g.occ[k] || g.roads[k] || g.own[k] >= 0 || g.steil(k)) return false;
   }
   return trockeneFlaeche(g, x, y, s);
+}
+
+/** Land des geplanten Dorfs als Kreise */
+function dorfKreise(chief: [number, number], huts: [number, number][]): [number, number, number][] {
+  const m = BUILDINGS.haeuptling.size / 2;
+  return [[chief[0] + m, chief[1] + m, GEBIET.haeuptling!], ...huts.map(([x, y]): [number, number, number] => [x + 0.5, y + 0.5, GEBIET.huette!])];
 }
 
 /** Platz für ein ganzes Dorf auf der Insel suchen (null = hier passt keins, ohne die Insel zu verbauen) */
@@ -549,21 +555,19 @@ function planDorf(g: Game, isl: Island, r: () => number): Plan | null {
         if (frei(x, y) && baugrund(g, isl.id, x, y, 1)) { huts.push([x, y]); break; }
       }
     }
-    if (huts.length >= 5 && bleibtBesiedelbar(g, isl, c.chief, huts)) return { isl, chief: c.chief, huts, platz: c.platz };
+    if (huts.length >= 5 && bleibtBesiedelbar(g, isl, dorfKreise(c.chief, huts))) return { isl, chief: c.chief, huts, platz: c.platz };
     if (++versuche >= 12) break;
   }
   return null;
 }
 
 /**
- * Bleibt die Insel neben dem Dorf eine richtige Siedlungsinsel? Das freie Land darf nicht zerfallen (größtes
+ * Bleibt die Insel neben dem Dorf (oder dem Piratennest) eine richtige Siedlungsinsel? kreise = belegtes Land (Mitte, Umkreis). Das freie Land darf nicht zerfallen (größtes
  * zusammenhängendes Stück mindestens 85 % des Rests und drei Viertel der Insel), und es müssen genug Plätze für
  * ein Kontor mit viel Land ringsum übrig bleiben.
  */
-function bleibtBesiedelbar(g: Game, isl: Island, chief: [number, number], huts: [number, number][]): boolean {
+export function bleibtBesiedelbar(g: Game, isl: Island, kreise: [number, number, number][]): boolean {
   const N = g.size, bx = isl.x0, by = isl.y0, w = isl.x1 - bx + 1, h = isl.y1 - by + 1;
-  const c = chief.map((v) => v + BUILDINGS.haeuptling.size / 2);
-  const kreise: [number, number, number][] = [[c[0], c[1], GEBIET.haeuptling!], ...huts.map(([x, y]): [number, number, number] => [x + 0.5, y + 0.5, GEBIET.huette!])];
   const dorf = (x: number, y: number) => kreise.some(([kx, ky, r]) => (x + 0.5 - kx) ** 2 + (y + 0.5 - ky) ** 2 <= r * r);
   const frei = new Uint8Array(w * h);
   let vorher = 0, rest = 0;

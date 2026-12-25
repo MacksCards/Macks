@@ -10,6 +10,7 @@ import { atWar } from '../combat';
 import { HUMAN, type Game } from '../game';
 import type { UI } from '../ui';
 import { bekanntesDorf, dorfOrt } from '../natives'; // (S4)
+import { bekanntesNest, nestOrt } from '../piraten'; // (M2)
 import { T } from '../world';
 import { el } from './util';
 
@@ -243,6 +244,8 @@ export class Minimap {
       const v = bekanntesDorf(g, isl.id);
       if (v) { const o = dorfOrt(g, v); dot(o.x, o.y, 2.8 * u, markColor(g, v.owner), '#fff'); }
     }
+    const nst = bekanntesNest(g); // (M2) Piratennest: schwarzer Punkt mit rotem Rand
+    if (nst) { const o = nestOrt(g, nst); dot(o.x, o.y, 3.2 * u, '#111', '#ff5a46'); }
     // feindliche Soldaten (im Krieg) und eigene Soldaten
     for (const un of g.units) {
       if (un.ship !== undefined) continue;

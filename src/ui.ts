@@ -6,14 +6,14 @@
 //   ship.ts      Schiffsfenster
 //   units.ts     Soldaten- und Flottenfenster (Gruppen, Rahmen, Aufstellung, Ausmustern, Patrouille)
 //   windows.ts   Menü, Weltkarte, Hilfe, Verloren-Fenster
-//   diplomacy.ts Krieg & Frieden
+//   diplomacy.ts Diplomatie; piraten.ts und partner.ts Fenster vor Ort (Piratennest, Kontor eines Vertragspartners)
 // Gerüste für spätere Arbeitspakete (ihr Einstieg bleibt versteckt, solange sie leer sind):
 //   stats.ts (Tipp auf Geld/Einwohner), log.ts (Glocke 🔔), fleet.ts (⛵ und Inselname),
 //   trade.ts (Reiter „Handel“ im Kontor, Routen im Schiff), settings.ts (Neues Spiel),
 //   score.ts (Menüpunkt „Punkte“), natives.ts (Tipp auf eine Häuptlingshütte)
 import './ui/fonts.css';
 import { BUILDINGS, GoodId, UNITS } from './data';
-import { atWar, declareWar, orderAttack, orderBoard, orderFell, orderMove, stopPatrol } from './combat';
+import { atWar, declareWar, orderAttack, orderBoard, orderFell, orderMove, stopPatrol, whiteFlag } from './combat';
 import { formation } from './bedienung';
 import { T } from './world';
 import { Building, DOCK_RANGE, Game, HUMAN, Ship, ShotKind, Unit } from './game';
@@ -29,6 +29,10 @@ import { ShipPanel } from './ui/ship';
 import { UnitsPanel } from './ui/units';
 import { Windows } from './ui/windows';
 import { Diplomacy } from './ui/diplomacy';
+import { PiratenFenster } from './ui/piraten'; // (M2)
+import { PartnerFenster } from './ui/partner'; // (M2)
+import { amNest, bezahlt, friedenVorbei, nest } from './piraten'; // (M2)
+import { partnerAm, partnerKontor, vertrag } from './diplomatie'; // (M2)
 import { StatsWindow } from './ui/stats';
 import { LogBook } from './ui/log';
 import { FleetWindow } from './ui/fleet';
@@ -85,6 +89,8 @@ export class UI {
   readonly units: UnitsPanel;
   readonly windows: Windows;
   readonly diplomacy: Diplomacy;
+  readonly piraten: PiratenFenster;
+  readonly partner: PartnerFenster;
   readonly stats: StatsWindow;
   readonly log: LogBook;
   readonly fleet: FleetWindow;
@@ -111,6 +117,8 @@ export class UI {
     this.units = new UnitsPanel(this);
     this.windows = new Windows(this);
     this.diplomacy = new Diplomacy(this);
+    this.piraten = new PiratenFenster(this);
+    this.partner = new PartnerFenster(this);
     this.stats = new StatsWindow(this);
     this.fleet = new FleetWindow(this);
     this.trade = new TradePanel(this);
@@ -140,7 +148,7 @@ export class UI {
     this.g.ev = {
       added: (b) => { v.addBuilding(b); if (b.type === 'kontor' || b.type === 'markt') v.onTerritory(); },
       // (S4) auch Hütten der Ureinwohner haben Land: Grenze mit ihnen verschwinden lassen
-      removed: (b) => { v.removeBuilding(b); if (b.type === 'markt' || b.type === 'kontor' || dorfRadius(b.type)) v.onTerritory(); if (this.selected === b) this.select(null); if (b.owner === HUMAN) sound.play('abriss'); },
+      removed: (b) => { v.removeBuilding(b); if (b.type === 'markt' || b.type === 'kontor' || dorfRadius(b.type) || this.piraten?.isNest(b)) v.onTerritory(); if (this.selected === b) this.select(null); if (b.owner === HUMAN) sound.play('abriss'); },
       // Kontor/Marktplatz wechselt den Besitzer (Eroberung): Gebietsgrenze neu zeichnen
       changed: (b) => { v.changedBuilding(b); if (b.type === 'kontor' || b.type === 'markt') v.onTerritory(); },
       roads: () => v.onRoadsChanged(),
@@ -307,7 +315,8 @@ export class UI {
     }
     // gewählte Schiffe + fremdes Gebäude → beschießen (alle mit Kanonen)
     // ((S4) die Häuptlingshütte ist zuerst der Ort zum Tauschen: Ziel erst, wenn der Friede schon gebrochen ist)
-    const tausch = !!b && this.natives.isHut(b) && !dorfVon(g, b)?.hostile;
+    const reden = !!b && fleet.length === 1 && (this.piraten.isNest(b) ? whiteFlag(g, fleet[0]) : !!partnerKontor(g, b)); // (M2) unter weißer Flagge verhandeln, beim Partner handeln
+    const tausch = reden || !!b && this.natives.isHut(b) && !dorfVon(g, b)?.hostile;
     if (fleet.length && b && !tausch && b.owner !== HUMAN && fleet.some((s) => (s.guns ?? 0) > 0)) { this.fleetAttack(fleet, b.owner, b.id, BUILDINGS[b.type].name); return; }
     // Flotte: aufs Meer oder an die Küste – in einer Linie hinfahren
     if (this.selShips.length) {
@@ -379,6 +388,20 @@ export class UI {
         sound.play('glocke');
         this.toast(`⛵ Kurs auf 🪶 Dorf ${dorf.name} – nochmal tippen zeigt den Tausch`, 'info');
       } else this.toast('Dorthin findet das Schiff keinen Weg – nochmal tippen zeigt den Tausch', 'bad');
+      return;
+    }
+    // (M2) Piratennest oder Kontor eines Vertragspartners: hinsegeln; liegt das Schiff schon dort, öffnet sich das Fenster
+    const zumNest = !!b && this.piraten.isNest(b), partner = b ? partnerKontor(g, b) : null;
+    if (b && (zumNest || partner)) {
+      if (zumNest ? amNest(g, s) : partnerAm(g, s) === b) { if (zumNest) this.piraten.open(s); else this.partner.open(s, b); return; }
+      if (this.shipGoal === b.id) { this.select(b); return; } // zweiter Tipp unterwegs: Info
+      this.shipGoal = b.id;
+      stopPatrol(g, s);
+      const n = nest(g), ziel = zumNest && n ? g.byId.get(n.haupt) ?? b : b, at = dockAt(g, ziel);
+      if ((at && g.moveShip(s, at[0], at[1])) || this.sailTo(s, ziel)) {
+        sound.play('glocke');
+        this.toast(zumNest ? '⛵ Kurs auf das Piratennest – dort angekommen antippen und verhandeln' : `⛵ Kurs auf das Kontor von ${partner!.name} – dort angekommen antippen und handeln`, 'info');
+      } else this.toast('Dorthin findet das Schiff keinen Weg', 'bad');
       return;
     }
     const gt = this.view.pick(x, y, false) ?? t;
@@ -459,10 +482,10 @@ export class UI {
       return;
     }
     if (p.pirate) {
-      this.ask('🏴‍☠️ Die Piraten angreifen?', 'Dein gekaufter Schutz endet damit sofort.', '⚔️ Angreifen', () => { g.players[HUMAN].protectedUntil = 0; go(); });
+      this.ask('🏴‍☠️ Die Piraten angreifen?', bezahlt(g) ? 'Sie lassen dich gerade in Ruhe. Damit ist es dann sofort vorbei.' : 'Sie lassen dich gerade in Ruhe.', '⚔️ Angreifen', () => { friedenVorbei(g); go(); });
       return;
     }
-    this.ask(`⚔️ Krieg gegen ${p.name}?`, 'Mit diesem Gegner herrscht Frieden. Ein Angriff bedeutet Krieg – dann greifen dich auch dessen Soldaten, Türme und Schiffe an.', '⚔️ Krieg erklären', () => { declareWar(g, HUMAN, owner); go(); });
+    this.ask(`⚔️ Krieg gegen ${p.name}?`, 'Mit diesem Gegner herrscht Frieden. Ein Angriff bedeutet Krieg – dann greifen dich auch dessen Soldaten, Türme und Schiffe an.' + (vertrag(g, owner) ? ' Euer Handelsvertrag endet sofort.' : ''), '⚔️ Krieg erklären', () => { declareWar(g, HUMAN, owner); go(); });
   }
 
   // ---------- Auswahl ----------

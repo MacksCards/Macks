@@ -2,6 +2,7 @@
 // (public/models/*.glb, siehe glb.ts) geladen sind.
 import * as THREE from 'three';
 import { BuildingId, BUILDINGS } from '../../data';
+import { modellArt } from '../glb'; // (M2)
 import { Builder, M, ModelDef } from '../kit';
 import { buildingGeometry, makeMillBlades, oldSmoke } from '../models_old';
 import { houseModel } from './haeuser';
@@ -129,7 +130,8 @@ function placeholder(id: BuildingId): ModelDef {
  * schon zum Merk-Schlüssel, damit eigene Formen je Stufe (G2) ohne weitere Änderung greifen.
  * Heute haben sie noch keine sichtbare Wirkung (alle Kontorstufen teilen sich dieselbe Form).
  */
-export function buildingModel(type: BuildingId, tier = 0, opts: ModelOpts = {}): ModelDef {
+export function buildingModel(art: BuildingId, tier = 0, opts: ModelOpts = {}): ModelDef {
+  const type = modellArt(art); // (M2) Piratennest: geborgte Modelle
   const key = type === 'kontor' ? `${type}:${tier}:${opts.level ?? 0}` : `${type}:${tier}`;
   if (type === 'kontor' && (opts.level ?? 0) > 0) {
     // bis G2: dieselbe Form wie Kontor I (gemeinsam genutzt, nicht doppelt im Speicher)

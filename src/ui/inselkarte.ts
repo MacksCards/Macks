@@ -7,6 +7,7 @@ import './inselkarte.css';
 import type { Game } from '../game';
 import { inselInfo, markErkundet, neuErkundet, type InselInfo } from '../erkunden';
 import { VOLK, bekanntesDorf, warenText } from '../natives'; // (S4)
+import { bekanntesNest } from '../piraten'; // (M2)
 import { sound } from '../audio';
 import { el } from './util';
 import type { UI } from '../ui';
@@ -47,6 +48,12 @@ function dorfHtml(g: Game, id: number, kurz: boolean): string {
   return `<div class="ikdorf">🪶 <b>Hier leben Ureinwohner</b> (Dorf ${v.name}). ${was}</div>`;
 }
 
+/** (M2) Piratennest auf der Insel (nur, wenn man es kennt) */
+function nestHtml(g: Game, id: number, kurz: boolean): string {
+  if (!bekanntesNest(g, id)) return '';
+  return `<div class="ikdorf">🏴‍☠️ <b>${kurz ? 'Piratennest' : 'Hier hausen Piraten.'}</b> ${kurz ? '– wer hier siedelt, kann sich nicht freikaufen.' : 'Siedeln geht, aber dann kannst du dich nicht mehr freikaufen.'}</div>`;
+}
+
 /**
  * Inhalt der Inselkarte. mode: 'karte' = kleine Karte unten (Kopf mit ✕), 'info' = Infofenster (Überschrift),
  * 'welt' = Weltkarte (ohne Überschrift-Symbol, Knöpfe ergänzt der Aufrufer)
@@ -60,7 +67,7 @@ export function inselHtml(g: Game, id: number, mode: 'karte' | 'info' | 'welt' =
     : `<h3>🏝️ ${i.name}</h3><p class="sub">${kopf}</p>`;
   return `${head}
     ${pflanzenHtml(i)}
-    <div class="ikberg"><span class="ikl">⛰️ Im Berg:</span>${bergHtml(i)}</div>${dorfHtml(g, id, mode === 'welt')}
+    <div class="ikberg"><span class="ikl">⛰️ Im Berg:</span>${bergHtml(i)}</div>${dorfHtml(g, id, mode === 'welt')}${nestHtml(g, id, mode === 'welt')}
     ${mode === 'info' ? `<p class="sub">Land: ${i.land.toLocaleString('de-DE')} Felder. Holz, Getreide, Schafe und Schweine gehen überall.</p>` : ''}`;
 }
 

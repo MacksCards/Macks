@@ -4,7 +4,7 @@
 // Aufstellung in Reihe oder Block, Ausmustern, Patrouille, Arzt pflegt Soldaten, Gebäude bessern sich nur
 // bis 75 % selbst aus, Kanonen setzen Holzgebäude in Brand, Fehlschüsse mit ausgeglichenem Schaden,
 // sparsame Wegsuche im Gefecht. Zufall nur über g.rng() (gleicher Ablauf nach dem Laden).
-import { BUILDINGS, GOODS, MAX_UNITS, PRICES, SHIP_GUN, SHIPS, START_CARGO, ShipType, UNITS, UnitType } from './data';
+import { BUILDINGS, GOODS, GoodId, MAX_UNITS, PRICES, SHIP_GUN, SHIPS, START_CARGO, ShipType, UNITS, UnitType } from './data';
 import { ignite } from './events';
 import { Building, Check, Game, HUMAN, MsgAt, Player, Ship, ShotKind, Unit } from './game';
 import { findLandPath } from './path';
@@ -16,6 +16,8 @@ import { dockAt, route, setRoute, sofort } from './trade';
 import { book } from './stats';
 import { dorfSperre } from './render/dorfplan'; // (S4)
 import { dorfGetroffen, dorfLand, dorfZerstoert } from './natives'; // (S4)
+import { auslaufen, bekanntesNest, heimwaerts, heuer, kreuzen, nest, nestBau, nestFeind, nestGetroffen, nestRuhe, nestWeg, nestZerstoert, raub } from './piraten'; // (M2)
+import { besaenftigt, forderungText, handelsfahrt, kriegsBeginn } from './diplomatie'; // (M2)
 
 type Target = { kind: 'unit'; u: Unit; owner: number } | { kind: 'ship'; s: Ship; owner: number } | { kind: 'bau'; b: Building; owner: number };
 
@@ -114,6 +116,9 @@ export function atWar(g: Game, a: number, b: number): boolean {
   if (pa.trader || pb.trader || pa.natives || pb.natives) return false;
   if (pa.pirate || pb.pirate) {
     const other = pa.pirate ? pb : pa;
+    // (M2) vom Spieler gegen einen Gegner geschickt: Sie jagen nur dessen Schiffe
+    const h = heuer(g);
+    if (h) return other.id === h.ziel;
     return !((other.protectedUntil ?? 0) > g.time);
   }
   return (pa.war ?? []).includes(b);
@@ -126,6 +131,7 @@ export function declareWar(g: Game, a: number, b: number) {
   if (pa.defeated || pb.defeated) return;
   pa.war = [...new Set([...(pa.war ?? []), b])];
   pb.war = [...new Set([...(pb.war ?? []), a])];
+  kriegsBeginn(g, a, b); // (M2) Handelsvertrag und Forderungen enden
   // Ort: Kontor des Gegners
   const k = g.kontor(a === HUMAN ? b : a);
   const where = k ? atB(g, k) : undefined;
@@ -167,8 +173,9 @@ function respectsFlag(g: Game, owner: number): boolean {
   return !!p && (!!p.pirate || p.ai);
 }
 
-/** Schützt die weiße Flagge dieses Schiff vor owner? (nicht mit Soldaten an Bord) */
+/** Schützt die weiße Flagge dieses Schiff vor owner? (nicht mit Soldaten an Bord) – (M2) dazu Unterhändler am Piratennest */
 function flagProtects(g: Game, s: Ship, owner: number): boolean {
+  if (s.owner === HUMAN && g.players[owner]?.pirate && nestRuhe(g, s)) return true;
   return st(g).white.has(s.id) && !s.troops?.length && respectsFlag(g, owner);
 }
 
@@ -207,7 +214,7 @@ export function buyProtection(g: Game): Check {
   const p = g.players[HUMAN], cost = protectionPrice(g);
   if (p.money < cost) return { ok: false, reason: 'Zu wenig Taler' };
   p.money -= cost;
-  p.protectedUntil = g.time + 1200;
+  p.protectedUntil = Math.max(g.time, p.protectedUntil ?? 0) + 1200; // (M2) bezahlte Restzeit geht nicht verloren
   for (const s of g.ships) if (s.owner === pirates(g)?.id) s.target = undefined;
   return { ok: true };
 }
@@ -228,8 +235,10 @@ export function pirateAdvice(g: Game): string {
   const parts: string[] = [];
   if (g.isUnlocked('werft')) parts.push('Kriegsschiffe');
   if (g.isUnlocked('wachturm') || g.isUnlocked('holzturm')) parts.push('Wachtürme an der Küste');
-  parts.push('gekaufter Schutz (Menü ☰)');
-  const t = `${parts.join(', ').replace(/, ([^,]*)$/, ' oder $1')} ${parts.length > 1 ? 'helfen' : 'hilft'}.`;
+  // (M2) Schutz gibt es am Piratennest, sobald man es kennt (ohne Nest in dieser Welt wie früher im Menü)
+  if (!nest(g)) { if (!nestWeg(g)) parts.push('gekaufter Schutz (Menü ☰)'); else if (!parts.length) parts.push('die weiße Flagge 🏳️'); }
+  else parts.push(bekanntesNest(g) ? 'Schutz, den du am Piratennest kaufst,' : 'die weiße Flagge 🏳️');
+  const t = `${parts.length > 1 ? `${parts.slice(0, -1).join(', ')} oder ${parts[parts.length - 1]}` : parts[0]} ${parts.length > 1 ? 'helfen' : 'hilft'}.`;
   return t[0].toUpperCase() + t.slice(1);
 }
 
@@ -300,10 +309,14 @@ function damage(g: Game, t: Target, dmg: number, from: number, fx: number, fy: n
     if (g.players[from]?.pirate && !(s.type ?? '').startsWith('krieg') && s.hp < g.shipMaxHp(s) * 0.4) {
       s.hp = Math.max(s.hp, 5);
       const loot = s.slots.reduce((n, sl) => n + sl.n, 0);
+      const waren: Partial<Record<GoodId, number>> = {};
+      for (const sl of s.slots) if (sl.g && sl.n) waren[sl.g] = (waren[sl.g] ?? 0) + sl.n;
+      if (loot) { const p = g.ships.find((o) => o.owner === from && o.target === s.id); if (p) raub(g, p, waren); } // (M2) Beute fürs Nest
       for (const sl of s.slots) { sl.g = null; sl.n = 0; }
       s.safeUntil = g.time + (loot ? 600 : 1800);
       for (const p of g.ships) if (p.owner === from && p.target === s.id) { p.target = undefined; S.shipChase.delete(p.id); sailAway(g, p); }
       if (s.owner === HUMAN && loot) g.ev.message(`🏴‍☠️ Piraten haben die ${s.name} überfallen und ${loot} t Ladung geraubt! ${pirateAdvice(g)}`, 'bad', at(s.x, s.y));
+      else if (loot && heuer(g)?.ziel === s.owner) g.ev.message(`🏴‍☠️ Die Piraten haben für dich die ${s.name} von ${g.players[s.owner].name} ausgeraubt (${loot} t).`, 'good', at(s.x, s.y)); // (M2)
       return;
     }
     if (s.hp <= 0) sinkShip(g, s, from);
@@ -311,6 +324,7 @@ function damage(g: Game, t: Target, dmg: number, from: number, fx: number, fy: n
     const b = t.b;
     // (S4) Dorf der Ureinwohner: nur der Spieler kann es angreifen, und das hat Folgen (natives.ts)
     if (g.players[b.owner]?.natives && !dorfGetroffen(g, b, from)) return;
+    if (nestBau(b.type) && !nestGetroffen(g, from)) return; // (M2) das Piratennest greift nur der Spieler an
     b.hp = (b.hp ?? g.maxHp(b)) - dmg;
     S.lastHit.set(b.id, g.time);
     // Kanonenkugel in ein Holzgebäude: kann Feuer fangen (wirkt, sobald es die Ereignisse gibt)
@@ -392,6 +406,7 @@ function destroy(g: Game, b: Building, by: number) {
   g.forceRemove(b);
   st(g).lastHit.delete(b.id);
   if (g.players[owner]?.natives) { dorfZerstoert(g, b); return; } // (S4)
+  if (nestBau(b.type)) { nestZerstoert(g, b); return; } // (M2)
   if (byPirate) restIsland(g, owner, b.island, by);
   if (owner === HUMAN) g.ev.message(byPirate ? `🏴‍☠️ Piraten haben ein Gebäude zerstört: ${BUILDINGS[b.type].name}! ${pirateAdvice(g)}` : `🔥 ${BUILDINGS[b.type].name} zerstört`, 'bad', where);
   checkDefeat(g, owner, by);
@@ -815,6 +830,7 @@ function acquire(g: Game, owner: number, x: number, y: number, r: number, opts: 
   if (opts.buildings && !best) {
     for (const b of g.buildings) {
       if ((isl !== undefined && b.island !== isl) || !atWar(g, owner, b.owner) || safe(b)) continue;
+      if (owner !== HUMAN && nestBau(b.type)) continue; // (M2) Computergegner lassen das Piratennest in Ruhe
       const t: Target = { kind: 'bau', b, owner: b.owner };
       const d = dist(g, x, y, t) + (BUILDINGS[b.type].tower ? 0 : BUILDINGS[b.type].paint ? 3 : 1.5);
       if (d < bd) { bd = d; best = t; }
@@ -1023,12 +1039,30 @@ function walkableOrSame(g: Game, u: Unit, x: number, y: number) {
   return k === g.idx(Math.floor(u.x), Math.floor(u.y)) || walkable(g, k);
 }
 
+/** (M2) Ziel für die Kanonen des Piratennests: nur der Spieler – seine Soldaten und seine bewaffneten Schiffe (ohne weiße
+ *  Flagge). Unbewaffnete Schiffe dürfen zum Verhandeln heran, die Schiffe der Computergegner fahren unbehelligt vorbei. */
+function nestZiel(g: Game, owner: number, x: number, y: number, r: number): Target | undefined {
+  if (!atWar(g, owner, HUMAN)) return undefined;
+  let best: Target | undefined, bd = r;
+  for (const u of g.units) {
+    if (u.owner !== HUMAN || u.ship !== undefined) continue;
+    const d = Math.hypot(u.x - x, u.y - y);
+    if (d < bd) { bd = d; best = { kind: 'unit', u, owner: HUMAN }; }
+  }
+  for (const s of g.ships) {
+    if (!nestFeind(g, s) || flagProtects(g, s, owner)) continue;
+    const d = Math.hypot(s.x - x, s.y - y);
+    if (d < bd) { bd = d; best = { kind: 'ship', s, owner: HUMAN }; }
+  }
+  return best;
+}
+
 function tickTower(g: Game, b: Building, dt: number) {
   const tw = BUILDINGS[b.type].tower!;
   b.cd = Math.max(0, (b.cd ?? 0) - dt);
   if (b.cd > 0) return;
   const [cx, cy] = g.center(b);
-  const t = acquire(g, b.owner, cx, cy, tw.range, { ships: true });
+  const t = nestBau(b.type) ? nestZiel(g, b.owner, cx, cy, tw.range) : acquire(g, b.owner, cx, cy, tw.range, { ships: true });
   if (!t) { b.cd = 0.5; return; }
   b.cd = tw.interval;
   const [tx, ty] = targetPos(g, t, cx, cy);
@@ -1054,7 +1088,7 @@ function tickShipCombat(g: Game, s: Ship, dt: number) {
     if (!S.flee.has(s.id) && s.hp < max * PIRATE_FLEE) {
       S.flee.add(s.id);
       s.target = undefined; S.shipChase.delete(s.id);
-      sailAway(g, s);
+      if (!heimwaerts(g, s)) sailAway(g, s); // (M2) heim ins Nest
       if (g.seen[g.idx(Math.floor(s.x), Math.floor(s.y))]) g.ev.message('🏴‍☠️ Das Piratenschiff dreht schwer beschädigt ab!', 'good', at(s.x, s.y));
     }
     if (S.flee.has(s.id)) {
@@ -1143,22 +1177,38 @@ function sailAway(g: Game, s: Ship) {
   }
 }
 
+/** Punkt auf dem Meer, weit weg von allen Kontoren (null = nichts gefunden) */
+function meerPunkt(g: Game): [number, number] | null {
+  const lab = g.seaLabel(), [sx, sy] = g.starts[HUMAN] ?? [0, 0], meer = lab[g.idx(Math.floor(sx), Math.floor(sy))];
+  for (let i = 0; i < 200; i++) {
+    const x = 5 + Math.floor(g.rng() * (g.size - 10)), y = 5 + Math.floor(g.rng() * (g.size - 10));
+    if (lab[g.idx(x, y)] !== meer) continue; // offenes Meer (kein Binnensee)
+    if (g.buildings.some((b) => b.type === 'kontor' && Math.hypot(b.x - x, b.y - y) < 35)) continue;
+    return [x + 0.5, y + 0.5];
+  }
+  return null;
+}
+
 function tickPirates(g: Game, dt: number) {
   const pir = pirates(g);
   if (!pir) return;
   const ships = g.ships.filter((s) => s.owner === pir.id);
   if (!ships.length) {
     g.pirateT -= dt;
-    if (g.pirateT <= 0 && g.time > PIRATE_START) {
+    if (g.pirateT <= 0 && g.time > PIRATE_START && !nestWeg(g)) { // (M2) ohne Nest keine neuen Piraten
       g.pirateT = PIRATE_RESPAWN;
-      // weit weg von allen Kontoren auftauchen
-      for (let i = 0; i < 200; i++) {
-        const x = 5 + Math.floor(g.rng() * (g.size - 10)), y = 5 + Math.floor(g.rng() * (g.size - 10));
-        if (!g.isWater(g.idx(x, y))) continue;
-        if (g.buildings.some((b) => b.type === 'kontor' && Math.hypot(b.x - x, b.y - y) < 35)) continue;
-        g.ships.push({ id: g.nextId++, type: 'pirat' as ShipType, owner: pir.id, name: 'Schwarze Möwe', x: x + 0.5, y: y + 0.5, dir: 0, path: [], slots: [], hp: SHIPS.pirat.hp, guns: SHIPS.pirat.kanonen });
-        break;
+      // (M2) vor dem Nest auslaufen und erst einmal hinaus aufs Meer
+      const nx = auslaufen(g);
+      if (nx) {
+        const s: Ship = { id: g.nextId++, type: 'pirat', owner: pir.id, name: 'Schwarze Möwe', x: nx[0], y: nx[1], dir: 0, path: [], slots: [], hp: SHIPS.pirat.hp, guns: SHIPS.pirat.kanonen };
+        g.ships.push(s);
+        const z = meerPunkt(g);
+        if (z) g.moveShip(s, z[0], z[1]);
+        return;
       }
+      // Welt ohne Nest (alter Spielstand): weit weg von allen Kontoren auftauchen
+      const z = meerPunkt(g);
+      if (z) g.ships.push({ id: g.nextId++, type: 'pirat' as ShipType, owner: pir.id, name: 'Schwarze Möwe', x: z[0], y: z[1], dir: 0, path: [], slots: [], hp: SHIPS.pirat.hp, guns: SHIPS.pirat.kanonen });
     }
     return;
   }
@@ -1168,15 +1218,16 @@ function tickPirates(g: Game, dt: number) {
   S.pirateThinkT = 3;
   for (const s of ships) {
     // erst gesichtet → Warnung
-    if (g.seen[g.idx(Math.floor(s.x), Math.floor(s.y))] && !g.pirateSeen) { g.pirateSeen = true; g.ev.message('🏴‍☠️ Piraten gesichtet! Sie überfallen Schiffe. Schutz kannst du im Menü ☰ kaufen, oder hisse die weiße Flagge.', 'bad', at(s.x, s.y)); }
+    if (g.seen[g.idx(Math.floor(s.x), Math.floor(s.y))] && !g.pirateSeen) { g.pirateSeen = true; g.ev.message(`🏴‍☠️ Piraten gesichtet! Sie überfallen Schiffe. ${nest(g) ? (bekanntesNest(g) ? 'Schutz kannst du an ihrem Nest kaufen' : 'Irgendwo auf einer Insel haben sie ihr Nest – dort kannst du Schutz kaufen') : 'Schutz kannst du im Menü ☰ kaufen'}, oder hisse die weiße Flagge.`, 'bad', at(s.x, s.y)); }
     if (s.target !== undefined || S.flee.has(s.id)) continue;
-    let prey: Ship | undefined, pd = 16;
+    let prey: Ship | undefined, pd = heuer(g) ? 30 : 16; // (M2) geschickt: sie suchen gezielt
     for (const o of g.ships) {
       if (!atWar(g, pir.id, o.owner) || (o.safeUntil ?? 0) > g.time || flagProtects(g, o, pir.id)) continue;
       const d = Math.hypot(o.x - s.x, o.y - s.y);
       if (d < pd) { pd = d; prey = o; }
     }
     if (prey) { shipAttack(g, s, prey.id); continue; }
+    if (kreuzen(g, s, () => meerPunkt(g))) continue; // (M2) heim ins Nest, im Hafen oder unterwegs zum Auftrag
     // ab und zu eine schlecht bewachte Küste beschießen
     if (s.target === undefined && g.time > PIRATE_COAST && g.rng() < 0.08) {
       const b = acquire(g, pir.id, s.x, s.y, 30, { buildings: true, units: false });
@@ -1256,7 +1307,7 @@ export function tickAIMilitary(g: Game) {
     // (bei „leicht“ 30) Minuten später. Die frühere feste Grenze (spätestens ab Minute 90) gibt es nicht mehr.
     const gate = kannSichWehren(g, spaet ? 1800 : 900);
     const mineStr = strength(g, p.id), hisStr = strength(g, HUMAN);
-    const own = per.krieg > 0 && g.time > b.kriegT && gate && mineStr > hisStr * per.mut + 3;
+    const own = per.krieg > 0 && g.time > b.kriegT && gate && mineStr > hisStr * per.mut + 3 && !besaenftigt(g, p.id); // (M2) Geschenke und Handel halten ihn vom Krieg aus eigenem Antrieb ab
     // gereizt (Kontor auf seiner Insel …) gilt dieselbe Frist – bis dahin dienen Soldaten und Söldner des Gegners nur der
     // Verteidigung (KI3: vorher kam der Krieg eines gereizten Gegners gut 3 Minuten nach den ersten 200 Siedlern)
     const provoked = (b.aerger ?? 0) >= per.geduld && mineStr > 0 && gate;
@@ -1274,7 +1325,7 @@ export function tickAIMilitary(g: Game) {
         // erst eine Vorwarnung, drei Minuten später der Krieg
         p.warnAt = g.time + 180;
         const why = provoked && b.anlass ? ` – ${b.anlass}` : '';
-        g.ev.message(`⚠️ ${p.name} rüstet zum Krieg gegen dich${why}! ${defenseAdvice(g)}`, 'bad', kAt);
+        g.ev.message(`⚠️ ${p.name} rüstet zum Krieg gegen dich${why}!${forderungText(g, p.id)} ${defenseAdvice(g)}`, 'bad', kAt);
       }
     }
     // (KI3) Frieden: ein angefangener Überfall ist vorbei (sonst blieben die Soldaten an Bord und das Schiff vergeben)
@@ -1503,7 +1554,7 @@ function raid(g: Game, owner: number, mine: Unit[], soll: number) {
     // nicht das Schiff einer laufenden Erweiterung (es wartet am Kontor mit Material für ein neues Kontor) und kein
     // Schiff mit Kontor-Material an Bord – das ginge sonst mit unter, wenn der Angriff scheitert
     const erw = (g.players[owner]?.brain as Brain | undefined)?.erw?.ship;
-    let free = g.ships.filter((s) => s.owner === owner && !s.path.length && !route(g, s) && s.id !== erw && !hasKontorCargo(g, s));
+    let free = g.ships.filter((s) => s.owner === owner && !s.path.length && !route(g, s) && s.id !== erw && !hasKontorCargo(g, s) && !handelsfahrt(g, s));
     // (KI2b) kein freies Schiff: im Krieg fährt das Schiff der Handelsroute die Truppen (die Route legt die KI danach neu an)
     let routed: Ship | undefined;
     // (KI2c) aber nicht, wenn die Route Nahrung heimbringt (sonst hungert die Heimat, solange das Schiff Truppen fährt)

@@ -44,7 +44,7 @@ export const LOG_SAVE = 30;
 export function important(text: string, kind: MsgKind): boolean {
   if (kind !== 'bad') return false;
   // (S3) Brand und Pest brauchen schnelles Handeln: bleiben stehen wie Kriegsmeldungen
-  return /^(🚨|🏳️|🚩|🏴‍☠️|⚔️ .* erklärt dir|🔥 Feuer auf|💀 Pest auf|⚠️ Nicht angreifen)/u.test(text) || /rüstet zum Krieg|Bankrott|verloren/.test(text);
+  return /^(🚨|🏳️|🚩|🏴‍☠️|⚔️ .* erklärt dir|🔥 Feuer auf|💀 Pest auf|⚠️ Nicht angreifen)/u.test(text) || /rüstet zum Krieg|Bankrott|verloren|kündigt den Handelsvertrag/.test(text);
 }
 
 // ---------- Aufgaben ----------

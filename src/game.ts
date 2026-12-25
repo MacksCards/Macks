@@ -12,6 +12,7 @@ import { Island, LEGACY_SIZE, PFLANZEN, T, WORLD_SIZE, WORLD_SIZES, generateWorl
 import { SCHWIERIGKEIT, stufe } from './schwierigkeit';
 import { book } from './stats';
 import { dorfRadius } from './natives'; // (S4)
+import { nestRadius } from './piraten'; // (M2)
 import { FELD_PREIS, FELD_REIFE, WEIDE_NACH, feldBedarf, feldErtrag, feldFrei, feldPlatz, feldWahl, feldWieder, felderUmstellen, hatFelder, pflegeWald } from './felder'; // (L4)
 import type { Pflanze } from './world';
 import { KEIN_FESTES_LAND, landVorbereiten, trockeneFlaeche } from './landhoehe'; // (KL)
@@ -90,7 +91,7 @@ export function turnable(type: BuildingId): boolean {
   return !NO_TURN.has(type) && !!BUILDINGS[type];
 }
 const NO_TURN = new Set<BuildingId>(['kontor', 'werft', 'grosswerft', 'fischer', 'weg', 'steinweg', 'palisade', 'steinmauer',
-  'holztor', 'steintor_klein', 'steintor', 'huette', 'haeuptling']);
+  'holztor', 'steintor_klein', 'steintor', 'huette', 'haeuptling', 'piratennest', 'piratenturm', 'piratenhuette']);
 
 /** Drehung eines Gebäudes (0–3): gespeicherte Drehung, sonst die Grundrichtung (Wohnhäuser verschieden, sonst 0) */
 export function turnOf(b: { type: BuildingId; id: number; rot?: number }): number {
@@ -987,9 +988,11 @@ export class Game {
     if (this.own.length === NN) this.own.fill(-1); else this.own = new Int8Array(NN).fill(-1);
     if (this.area.length === NN) this.area.fill(0); else this.area = new Uint8Array(NN);
     this.cap.clear();
-    // (S4) Dorfgebiet der Ureinwohner: Es ergibt sich aus ihren Hütten und gilt vor allen Kontoren
-    for (const b of this.buildings) if (b.type === 'haeuptling' || b.type === 'huette') {
-      const [cx, cy] = this.center(b), r = dorfRadius(b.type);
+    // (S4) Dorfgebiet der Ureinwohner und (M2) Land der Piraten: Es ergibt sich aus ihren Hütten und gilt vor allen Kontoren
+    for (const b of this.buildings) {
+      const r = dorfRadius(b.type) || nestRadius(b.type);
+      if (!r) continue;
+      const [cx, cy] = this.center(b);
       for (let y = Math.max(0, Math.floor(cy - r)); y <= Math.min(N - 1, Math.ceil(cy + r)); y++) for (let x = Math.max(0, Math.floor(cx - r)); x <= Math.min(N - 1, Math.ceil(cx + r)); x++) {
         const k = y * N + x;
         if (this.islandOf[k] === b.island && (x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2 <= r * r) this.own[k] = b.owner;
@@ -1861,7 +1864,7 @@ export class Game {
 
   /** Grund, warum auf fremdem Land nicht gebaut werden kann */
   private fremdesLand(k: number): string {
-    return this.players[this.own[k]]?.natives ? 'Das Land gehört den Ureinwohnern' : 'Das Land gehört schon jemand anderem';
+    return this.players[this.own[k]]?.natives ? 'Das Land gehört den Ureinwohnern' : this.players[this.own[k]]?.pirate ? 'Das Land gehört den Piraten' : 'Das Land gehört schon jemand anderem';
   }
 
   canPlace(type: BuildingId, x: number, y: number, owner = HUMAN, ignoreShip = false): Check {
@@ -2077,7 +2080,7 @@ export class Game {
     if (t === T.Wasser || t === T.Berg) return { ok: false, reason: 'Hier geht kein Weg' };
     const upgrade = type === 'steinweg' && this.roads[k] === 1;
     if ((this.roads[k] && !upgrade) || this.occ[k]) return { ok: false, reason: 'Platz ist belegt' };
-    if (this.own[k] !== owner) return { ok: false, reason: this.players[this.own[k]]?.natives ? this.fremdesLand(k) : 'Außerhalb deines Gebiets' };
+    if (this.own[k] !== owner) return { ok: false, reason: this.players[this.own[k]]?.natives || this.players[this.own[k]]?.pirate ? this.fremdesLand(k) : 'Außerhalb deines Gebiets' };
     if (type === 'steinweg' && owner === HUMAN && !this.isUnlocked('steinweg')) return { ok: false, reason: 'Pflasterwege erst ab 15 Siedlern' };
     const c = BUILDINGS[type].cost;
     if (this.players[owner].money < (c.taler ?? 0)) return { ok: false, reason: 'Zu wenig Taler' };

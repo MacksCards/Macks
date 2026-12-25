@@ -14,7 +14,7 @@ import { borderGeometry, borderMaterial } from './border';
 import { LAND_Y, Terrain, TileRect } from './terrain';
 import { Vegetation, windTime } from './vegetation';
 import { calmClock, tickCalm } from './cloth';
-import { ModelLibrary } from './glb';
+import { ModelLibrary, modellArt } from './glb';
 import { ShipLayer } from './ships';
 import { CartLayer } from './carts';
 import { LifeLayer } from './life';
@@ -96,9 +96,9 @@ const MILL_BLADES = (() => {
   return b.geometry();
 })();
 /** Gebäude, die zum Wasser schauen und vor denen Schiffe liegen: Fahne auf der Landseite (siehe landSideMark) */
-const LAND_SIDE_FLAG = new Set<BuildingId>(['kontor', 'werft', 'grosswerft']);
+const LAND_SIDE_FLAG = new Set<BuildingId>(['kontor', 'werft', 'grosswerft', 'piratennest']);
 /** Meshy-Gebäude, die eine große Fahne in Besitzerfarbe tragen (wie die Code-Modelle) */
-const BIG_FLAG = new Set<BuildingId>(['kontor', 'markt', 'werft', 'grosswerft', 'burg', 'grosseburg', 'festung', 'holzturm', 'wachturm', 'triumphbogen']);
+const BIG_FLAG = new Set<BuildingId>(['kontor', 'markt', 'werft', 'grosswerft', 'burg', 'grosseburg', 'festung', 'holzturm', 'wachturm', 'triumphbogen', 'piratennest', 'piratenturm']);
 
 /** (U4) höchstens so viele Vorschau-Felder (Wege, Häuserfeld, Abrissbereich bis 26 × 26) */
 const PREVIEW_MAX = 1200;
@@ -221,7 +221,7 @@ export class View {
       // nur Gebäude neu aufbauen, deren gezeigtes Modell sich wirklich ändert
       // (shownKey stößt beim ersten Mal auch das Laden an: Liste da → gebrauchte Modelle holen)
       for (const b of this.g.buildings) {
-        if (!what.buildings.has(b.type)) continue;
+        if (!what.buildings.has(modellArt(b.type))) continue;
         const v = this.views.get(b.id);
         if (v && this.lib.shownKey(b.type, modellStufe(b)) !== v.glbKey) {
           // wächst das Gebäude gerade noch aus dem Boden, wächst das neue Modell an derselben Stelle weiter
@@ -304,7 +304,7 @@ export class View {
     this.resumeRise.clear();
     // Meshy-Modelle, die das neue Spiel (noch) nicht braucht, aus dem Grafikspeicher nehmen;
     // sie werden bei Bedarf neu geladen. Gebraucht = Gebäudearten im neuen Spiel (geladener Spielstand).
-    this.lib.release(new Set(g.buildings.map((b) => b.type)));
+    this.lib.release(new Set(g.buildings.map((b) => modellArt(b.type))));
     // getönte Vorschau-Oberflächen gehören zu den alten Modellkopien
     this.setGhost(null);
     for (const [a, b] of this.ghostTint.values()) { a.dispose(); b.dispose(); }
@@ -794,7 +794,7 @@ export class View {
   private facingAt(type: BuildingId, x: number, y: number, turn: number): number {
     const g = this.g;
     const s = BUILDINGS[type].size;
-    if (type === 'kontor' || type === 'fischer' || type === 'werft' || type === 'grosswerft') {
+    if (type === 'kontor' || type === 'piratennest' || type === 'fischer' || type === 'werft' || type === 'grosswerft') {
       const sides = [0, 0, 0, 0]; // +z, +x, -z, -x
       for (let k = 0; k < s; k++) {
         if (g.tile(x + k, y + s) === T.Wasser) sides[0]++;

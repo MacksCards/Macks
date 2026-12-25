@@ -7,6 +7,7 @@
 // dann gelten alle Inseln als erkundet, von denen schon etwas entdeckt ist (keine Flut von Karten beim Laden).
 import { HUMAN, type Game } from './game';
 import { bekanntesDorf } from './natives'; // (S4)
+import { bekanntesNest } from './piraten'; // (M2)
 import type { GameSystem } from './systems';
 import { GROESSE_NAME, PFLANZEN, T, depositText, type Island, type Pflanze } from './world';
 
@@ -140,7 +141,7 @@ function besitzerText(g: Game, id: number): { text: string; eigen: boolean } {
   if (g.kontor(HUMAN, id)) return { text: 'Deine Insel', eigen: true };
   const kon = g.buildings.find((b) => b.type === 'kontor' && b.island === id && b.owner !== HUMAN && g.seen[g.idx(b.x, b.y)]);
   if (kon) return { text: `Besiedelt von ${g.players[kon.owner]?.name ?? 'jemandem'}`, eigen: false };
-  return { text: bekanntesDorf(g, id) ? 'Dorf der Ureinwohner' : 'Unbesiedelt', eigen: false }; // (S4)
+  return { text: bekanntesDorf(g, id) ? 'Dorf der Ureinwohner' : bekanntesNest(g, id) ? 'Piratennest' : 'Unbesiedelt', eigen: false }; // (S4)
 }
 
 /** Stand des Erzvorkommens: voll = die Erzmine fördert, tief = oben abgebaut, nur die tiefe Erzmine fördert noch,

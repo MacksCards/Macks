@@ -14,6 +14,7 @@ import { PFLANZEN, type Pflanze } from '../world';
 import { inselHtml } from './inselkarte';
 import { markErkundet } from '../erkunden';
 import { bekannt, bekanntesDorf, dorfOrt, villages } from '../natives'; // (S4)
+import { bekanntesNest, nestOrt, nestWeg } from '../piraten'; // (M2)
 import { SAIL_HINT } from './ship';
 
 export class Windows {
@@ -21,7 +22,7 @@ export class Windows {
 
   openMenu() {
     const ui = this.ui, g = ui.g;
-    const dipl = g.players.some((p) => p.id !== HUMAN && !p.trader && !p.natives && (p.pirate ? g.pirateSeen : ui.met(p.id)));
+    const dipl = g.players.some((p) => p.id !== HUMAN && !p.trader && !p.natives && (p.pirate ? g.pirateSeen || !!bekanntesNest(g) || nestWeg(g) : ui.met(p.id)));
     ui.dialog({
       title: '⚓ Neue Ufer', cls: 'menu',
       body: `<div class="mgrid">
@@ -30,7 +31,7 @@ export class Windows {
         <button class="btn" id="mHelp">❓ Anleitung</button>
         <button class="btn" id="mSet">⚙️ Einstellungen</button>
         <button class="btn" id="mTon" aria-label="Ton an oder aus">${sound.soundOn ? '🔊 Ton an' : '🔇 Ton aus'}</button>
-        ${dipl ? '<button class="btn" id="mDipl">🤝 Krieg &amp; Frieden</button>' : ''}
+        ${dipl ? '<button class="btn" id="mDipl">🤝 Diplomatie</button>' : ''}
         ${ui.score.ready ? '<button class="btn" id="mScore">🏆 Punkte</button>' : ''}
         <button class="btn danger" id="mNew">🏝️ Neues Spiel</button>
       </div>
@@ -171,6 +172,16 @@ export class Windows {
       ctx.font = `${11 * u}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillStyle = '#fff'; ctx.fillText('🪶', o.x * s, o.y * s + u);
     }
+    // (M2) Piratennest, sobald man es kennt: Totenkopf im schwarzen Kreis
+    const nst = bekanntesNest(g);
+    if (nst) {
+      const o = nestOrt(g, nst);
+      ctx.beginPath(); ctx.arc(o.x * s, o.y * s, 9 * u, 0, Math.PI * 2);
+      ctx.fillStyle = '#111'; ctx.fill();
+      ctx.lineWidth = 2 * u; ctx.strokeStyle = '#fff'; ctx.stroke();
+      ctx.font = `${12 * u}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#fff'; ctx.fillText('☠️', o.x * s, o.y * s + u);
+    }
     // Inselnamen und Zeichen für Erz, Gold und Pflanzen (nur entdeckte Inseln)
     ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
     for (const isl of g.islands) {
@@ -252,7 +263,7 @@ export class Windows {
       const layer = this.mapLayer === 'fisch' ? '<p class="sub">Hell türkis = viel Fisch, dunkel = abgefischt. Fischerhütten an hellen Stellen bauen.</p>'
         : this.mapLayer === 'wald' ? '<p class="sub">Hellgrün = ausgewachsener Wald, dunkel = gefällt oder jung.</p>' : '';
       card.innerHTML = `<p class="sub">Tippe auf eine Insel für ihre Info. Tippe aufs Meer, um dorthin zu schauen.</p>${layer}
-        <p class="legend"><span><i style="background:#4a86ff"></i>Dein Land, ⚓ Kontor</span><span><i style="background:#ffe066"></i>Deine Schiffe</span><span><i style="background:#9fd0ff"></i>Deine Soldaten</span>${rivalLegend(g)}${g.islands.some((i) => bekanntesDorf(g, i.id)) ? '<span>🪶 Dorf der Ureinwohner</span>' : ''}<span><i style="background:#ff3b2f"></i>Feinde im Krieg</span><span><i style="background:#111;border:1px solid #fff"></i>Piraten</span>${ui.trade.ready ? '<span><i style="background:#f4f1e8"></i>Händler</span>' : ''}<span><i style="background:#2c3846;border:1px solid #556"></i>Unentdeckt</span></p>
+        <p class="legend"><span><i style="background:#4a86ff"></i>Dein Land, ⚓ Kontor</span><span><i style="background:#ffe066"></i>Deine Schiffe</span><span><i style="background:#9fd0ff"></i>Deine Soldaten</span>${rivalLegend(g)}${g.islands.some((i) => bekanntesDorf(g, i.id)) ? '<span>🪶 Dorf der Ureinwohner</span>' : ''}${bekanntesNest(g) ? '<span>☠️ Piratennest</span>' : ''}<span><i style="background:#ff3b2f"></i>Feinde im Krieg</span><span><i style="background:#111;border:1px solid #fff"></i>Piraten</span>${ui.trade.ready ? '<span><i style="background:#f4f1e8"></i>Händler</span>' : ''}<span><i style="background:#2c3846;border:1px solid #556"></i>Unentdeckt</span></p>
         <p class="legend">${GOOD.erz.icon} Erz · ${GOOD.gold.icon} Gold · Pflanzen auf 100 %: ${(Object.keys(PFLANZEN) as Pflanze[]).map((p) => `${PFLANZEN[p].icon} ${PFLANZEN[p].name}`).join(' · ')}</p>`;
       return;
     }
@@ -294,9 +305,10 @@ export class Windows {
           ${war ? `<li><b>Kampf ⚔️:</b> In der Burg bildest du Soldaten aus (Waffen aus dem Lager). Soldat antippen → aufs Land tippen = hinlaufen, auf Feinde tippen = angreifen, auf dein Schiff tippen = einsteigen. „+ in der Nähe“ wählt mehrere aus.</li>
           <li><b>Eroberung:</b> Fällt das Kontor oder ein Marktplatz des Gegners, während deine Soldaten daneben stehen, gehört es dir – samt Land und Häusern ringsum.</li>
           <li><b>Seeschlacht:</b> Kanonen am Kontor aufs Schiff laden („Bewaffnen“), dann ein feindliches Schiff antippen. Beschädigte Schiffe werden an deiner Werft ausgebessert.</li>
-          <li><b>Krieg &amp; Frieden:</b> im Menü ☰.</li>` : ''}
+          <li><b>Krieg &amp; Frieden:</b> im Menü ☰ unter „Diplomatie“.</li>` : ''}
           ${ui.trade.ready ? `<li><b>Handel ⚖️:</b> Im Kontor unter „Handel“ stellst du ein, was der freie Händler dir verkaufen oder abkaufen soll (Ware, Menge, Preis). Er kommt alle paar Minuten mit seinem Schiff (weiße Flagge). Ab zwei Kontoren fährt ein Schiff auf einer Handelsroute allein hin und her.</li>` : ''}
           ${villages(g).some((v) => bekannt(g, v)) ? '<li><b>Ureinwohner 🪶:</b> Fahre mit einem Schiff zur Häuptlingshütte und tausche Ware gegen Ware. Auch eine Handelsroute kann dort halten. Wer sie angreift, verliert ihren Handel für immer.</li>' : ''}
+          ${ui.trade.ready && g.players.some((p) => p.ai && ui.met(p.id)) ? '<li><b>Diplomatie 🤝:</b> Im Menü ☰ kannst du anderen Taler schenken und Handelsverträge schließen. Mit Vertrag handelst du mit dem Schiff an ihrem Kontor.</li>' : ''}
           ${g.pirateSeen ? `<li><b>Piraten 🏴‍☠️</b> überfallen Schiffe – ${pirateAdvice(g)}</li>` : ''}
           <li><b>Spielstände und neues Spiel:</b> im Menü ☰. Das Spiel sichert sich selbst; auf drei eigenen Plätzen hebst du Stände auf. Bei „Neues Spiel“ wählst du Schwierigkeit, Gegner und Piraten.</li>
           <li>🔇 Kein Ton? Den Stummschalter am iPhone prüfen.</li></ul></div>`,

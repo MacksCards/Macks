@@ -56,6 +56,11 @@ const MIN_DEPTH = 0.35, MIN_HEIGHT = 0.3;
  */
 const MAX_HEIGHT: Record<number, number> = { 1: 1.5, 2: 2.8, 3: 3.6 };
 
+/** (M2) Das Piratennest borgt sich vorerst Modelle: Kontor, Holzturm und Pionierhütte (ohne eigene Dateien) */
+const ERSATZ: Partial<Record<BuildingId, BuildingId>> = { piratennest: 'kontor', piratenturm: 'holzturm', piratenhuette: 'haus' };
+/** Gebäudeart, deren Modell gezeigt wird */
+export const modellArt = (type: BuildingId): BuildingId => ERSATZ[type] ?? type;
+
 export class ModelLibrary {
   private base = 'models/';
   /** Einträge aus manifest.json: „gebäude:stufe“ bzw. Name (Schiffe usw.) */
@@ -96,7 +101,8 @@ export class ModelLibrary {
    * Stößt das Laden fehlender Modelle an. Solange eine höhere Stufe noch lädt, bleibt die nächstniedrige
    * fertige Stufe sichtbar (kein kurzes Zurückspringen auf das Code-Modell beim Aufstieg).
    */
-  shownKey(type: BuildingId, tier = 0): string | null {
+  shownKey(art: BuildingId, tier = 0): string | null {
+    const type = modellArt(art);
     for (let t = tier; t >= 0; t--) {
       const key = `${type}:${t}`;
       if (!this.entries.has(key)) continue;
