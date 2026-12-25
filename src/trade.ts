@@ -21,7 +21,7 @@
 // Sofort-Handel am Kontor bleibt als teurer Notbehelf: notFaktor() = 1,4, sobald Händlerschiffe fahren.
 // Alle Käufe und Verkäufe gehen ins Kassenbuch (stats.book, Art „handel“).
 // Zustand im Spielstand: SaveData.ext.trade (eigene Versionsnummer v; alte Stände ohne Eintrag starten leer).
-import { GOOD, GOODS, GoodId, PRICES, SHIPS } from './data';
+import { GOOD, GOODS, GoodId, PRICES, SHIPS, verb } from './data';
 import { atWar } from './combat';
 import { DOCK_RANGE, HUMAN } from './game';
 import type { Building, Check, Game, Player, Ship } from './game';
@@ -702,7 +702,7 @@ function exchange(g: Game, s: Ship, k: Building, st: RouteStop): { moved: number
     if (want <= 0) continue;
     const t = g.shipAdd(s, gd, Math.min(want, Math.floor(l[gd])));
     l[gd] -= t; moved += t;
-    if (!t) problem ??= Math.floor(l[gd]) < 1 ? `${GOOD[gd].icon} ${GOOD[gd].name} fehlt auf ${isl}` : 'Laderaum voll';
+    if (!t) problem ??= Math.floor(l[gd]) < 1 ? `${GOOD[gd].icon} ${GOOD[gd].name} ${verb([GOOD[gd].name], 'fehlt', 'fehlen')} auf ${isl}` : 'Laderaum voll';
   }
   return { moved, problem };
 }

@@ -318,9 +318,11 @@ while (g.time < start + 185) {
   const leer = stats.stimmung(z, h);
   check('Lager leer: Anzeige sofort ehrlich (kein 😊, sinkt, nennt beides)', h.happy > 0.8 && leer.gesicht !== '😊' && leer.sinkt && leer.fehlt.length === 2 && leer.wert < 0.8, JSON.stringify(leer));
   check('Übersicht: Siedler-Mittel ebenso ehrlich', [stats.popSummary(z, HUMAN).tiers[1]].every((t) => t.houses === 1 && t.ehrlich < 0.8 && t.missing.length === 2));
-  let t = 0; while (t < 60 && !(h.short.stoff && h.short.alkohol)) { z.tick(0.25); t += 0.25; }
-  check('Lager leer: die Bewohner merken es in höchstens 30 Sekunden', t <= 30, `${t} s`);
+  let t = 0; while (t < 60 && h.happy >= 0.85) { z.tick(0.25); t += 0.25; }
+  check('Lager leer: die Bewohner merken es in höchstens 30 Sekunden (unter 85 % zufrieden)', t <= 30, `${t} s`);
   for (let i = 0; i < 120; i++) z.tick(0.25);
+  const nach = stats.stimmung(z, h);
+  check('… Anzeige weiter ehrlich: nennt beides, sinkt, kein 😊, kein Grün', nach.fehlt.length === 2 && nach.sinkt && nach.gesicht !== '😊' && nach.farbe !== '#6c3', JSON.stringify(nach));
   const vor = h.happy, zz = Game.fromSave(JSON.parse(JSON.stringify(z.serialize()))), hh = zz.byId.get(h.id)!;
   zz.ev.message = () => {};
   for (let i = 0; i < 40; i++) zz.tick(0.25);

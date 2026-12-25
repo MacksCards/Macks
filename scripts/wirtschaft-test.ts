@@ -366,6 +366,39 @@ const setHouse = (g: Game, h: Building, tier: number, residents = TIERS[tier].ma
   check('Stoffe kamen an: ✅ und zufrieden damit', houseVorrat(g, p, 'stoff') === 'da' && (p.need.stoff ?? 0) > 0.9);
 }
 
+// ---------- 12b. Kurze Lücke bei Stoffen und Alkohol: ehrlich unzufrieden, aber keine Stadt bricht zusammen ----------
+{
+  /** 6 volle, eben versorgte Siedlerhäuser mit Kapelle, 34 % Steuern; Stoffe und Alkohol (oder nur eins) fehlen ab Sekunde 0 für so viele Sekunden */
+  const stadt = (leer: number, ohneAlkohol = false) => {
+    const { g, k, l } = setup();
+    g.setTaxRate(1, 34);
+    put(g, 'kapelle', k, 0, 6);
+    const hs: Building[] = [];
+    for (let i = 0; i < 6; i++) { const h = put(g, 'haus', k, 3, 13); if (h) hs.push(h); }
+    g.recompute();
+    for (const h of hs) setHouse(g, h, 1);
+    const fuell = () => { l.nahrung = 25; l.holz = 0; };
+    const lauf = (sek: number, da: boolean) => { for (let t = 0; t < sek; t += 0.25) { fuell(); l.stoff = da ? 25 : 0; l.alkohol = da && !ohneAlkohol ? 25 : 0; g.tick(0.25); } };
+    if (!ohneAlkohol) lauf(60, true);
+    for (const h of hs) h.demand = {}; // eben erst versorgt
+    const pop = () => hs.reduce((n, h) => n + h.residents, 0), siedler = () => hs.filter((h) => h.tier === 1).length;
+    const vor = pop(), glueck = () => hs.reduce((n, h) => n + h.happy, 0) / hs.length;
+    lauf(Math.min(30, leer), false);
+    const nach30 = glueck();
+    lauf(leer - 30, false);
+    const ende = pop(), stufe = siedler();
+    lauf(300, true);
+    return { vor, nach30, ende, stufe, wieder: pop(), stufeWieder: siedler() };
+  };
+  const a = stadt(120), b = stadt(240), c = stadt(420), d = stadt(90, true);
+  const txt = (s: typeof a) => `${s.vor} → ${s.ende} Bewohner, danach ${s.wieder}; Siedlerhäuser ${s.stufe} → ${s.stufeWieder}; nach 30 s ${Math.round(s.nach30 * 100)} % zufrieden`;
+  check('Stoffe und Alkohol leer: nach 30 Sekunden nicht mehr voll zufrieden', a.vor === 42 && a.nach30 < 0.85, txt(a));
+  check('2 Minuten leer: niemand zieht aus', a.ende === a.vor && a.stufeWieder === 6 && a.wieder === a.vor, txt(a));
+  check('4 Minuten leer: alle Häuser bleiben Siedler und voll', b.stufeWieder === 6 && b.wieder === b.vor, txt(b));
+  check('7 Minuten leer: jetzt ziehen Bewohner aus', c.ende < c.vor, txt(c));
+  check('frühe Siedlerstadt ohne Alkohol, Stoffe gehen aus: nach 90 Sekunden zieht noch niemand aus', d.ende === d.vor && d.stufe === 6, txt(d));
+}
+
 // ---------- 13. Marktkarren laufen nie durch Gebäude (Regel 19) ----------
 {
   const { g, k } = setup();

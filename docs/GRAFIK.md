@@ -97,5 +97,5 @@ Alles selbst modelliert und berechnet, keine fremden Modelle oder Bilder. Leitge
 
 ## Nächste Grafik-Schritte
 - Figuren und Tiere: Probe (Arbeiter, Soldat, Schaf) liegt in `public/models/figuren/`, vom Nutzer am 24.12.2026 freigegeben, Einbau läuft. Dazu die übrigen Menschen und Tiere, alle mit Skelett und Bewegungen.
-- Die 16 noch fehlenden Gebäude selbst modellieren (Liste in `docs/OFFEN.md`, G5c).
+- Die noch fehlenden 25 Gebäudearten selbst modellieren (Liste in `docs/OFFEN.md`, G5c).
 - Test auf dem iPhone des Nutzers (Grafikspeicher, Bildrate, Akku).

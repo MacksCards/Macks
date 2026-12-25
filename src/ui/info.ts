@@ -523,7 +523,7 @@ export class InfoPanel {
     // was fehlt oder knapp wird – mit „Wo?“: zum Hersteller springen oder das Baumenü öffnen
     // (je ein wechselnder Block: kommt eine Ware an, wird nur der Text getauscht, das Fenster springt nicht)
     let lack = '';
-    for (const gId of missG) lack += `<div class="lackrow"><span>❌ ${GOOD[gId].icon} ${GOOD[gId].name} fehlt</span><button class="btn" data-wgood="${gId}" aria-label="Wo gibt es ${GOOD[gId].name}?">📍 Wo?</button></div>`;
+    for (const gId of missG) lack += `<div class="lackrow"><span>❌ ${GOOD[gId].icon} ${GOOD[gId].name} ${verb([GOOD[gId].name], 'fehlt', 'fehlen')}</span><button class="btn" data-wgood="${gId}" aria-label="Wo gibt es ${GOOD[gId].name}?">📍 Wo?</button></div>`;
     for (const gId of lowG) {
       const v = vorrat(g, b.owner, b.island, gId, fl);
       const why = v.have < 1 ? 'kommt nur knapp an' : `reicht nur noch ${v.minutes !== null && v.minutes < 1 ? 'unter 1' : Math.floor(v.minutes ?? 0)} Min`;
@@ -539,7 +539,7 @@ export class InfoPanel {
       const next = TIERS[b.tier + 1];
       const block = g.upgradeBlocker(b);
       // fehlende Gebäude/Waren stehen gleich darunter in eigenen Zeilen – nicht doppelt nennen
-      const dup = !!block && (block.endsWith('in der Nähe fehlt') || block.endsWith('fehlt im Lager'));
+      const dup = !!block && /(in der Nähe fehlt|(fehlt|fehlen) im Lager)$/.test(block);
       h += `<h4>⬆️ Aufstieg zu ${next.name}</h4><p class="sub">${L.v(dup ? '' : block ? '⏳ ' + block : '⬆️ Steigt gerade auf …')}</p>`;
       // Vorrat muss die Insel samt diesem Haus 2 Minuten versorgen
       for (const r of g.upgradeGoods(b)) {

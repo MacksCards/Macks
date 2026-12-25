@@ -98,11 +98,11 @@ for (const [w, h] of [[852, 393], [667, 375]].filter(([w]) => !process.argv[3] |
   if (await page.$('#hClose')) await tipp('#hClose');
 
   // ---------- 1. Schiff und Kontor-Vorschau, solange die Modelle noch laden ----------
-  const s0 = await J(() => { const v = window.__view, s = [...v.ships.views.values()][0]; return { echt: s.mesh.children.length, unsichtbar: s.mesh.material.colorWrite === false, fahne: s.flag.visible, wartet: v.lib.waitingOther('schiff-handel') }; });
-  check('Schiff lädt noch: nur die Fahne im Wasser, kein altes Schiff', s0.wartet && s0.unsichtbar && s0.fahne, JSON.stringify(s0));
+  const s0 = await J(() => { const v = window.__view, s = [...v.ships.views.values()][0]; return { echt: s.mesh.children.length, unsichtbar: s.mesh.material.colorWrite === false, fahne: s.flag.visible && s.flag.scale.x > 2, umriss: s.mesh.children.some((c) => c.material?.color?.getHex?.() === 0xf4ead2 && c.visible), wartet: v.lib.waitingOther('schiff-handel') }; });
+  check('Schiff lädt noch: Umriss auf dem Wasser und große Fahne, kein altes Schiff', s0.wartet && s0.unsichtbar && s0.fahne && s0.umriss, JSON.stringify(s0));
   await bild('1a-schiff-laedt');
   frei('schiff-handel');
-  check('Schiffsmodell da: echtes Schiff', await warteAuf(() => !window.__view.lib.waitingOther('schiff-handel') && [...window.__view.ships.views.values()][0]?.mesh.children.length >= 4));
+  check('Schiffsmodell da: echtes Schiff', await warteAuf(() => !window.__view.lib.waitingOther('schiff-handel') && [...window.__view.ships.views.values()][0]?.mesh.children.length >= 4 && ![...window.__view.ships.views.values()][0].mesh.children.some((c) => c.material?.color?.getHex?.() === 0xf4ead2)));
 
   // Schiff vor eine Küste mit Platz fürs Kontor setzen (Anfahrt abgekürzt), Insel anfahren
   const ort = await J(() => {
@@ -136,7 +136,7 @@ for (const [w, h] of [[852, 393], [667, 375]].filter(([w]) => !process.argv[3] |
   if (kb) await tipp(`#${kb}`); else await J(() => window.__ui.setMode({ kind: 'build', type: 'kontor', gx: 0, gy: 0, has: false }));
   await page.waitForTimeout(700);
   await blick(ort.x + 1.5, ort.y + 1.5, 24);
-  check('Beim Bauen macht sich die Inselkarte klein, das Schild bleibt', await J(() => document.getElementById('inselkarte').classList.contains('hidden') && !document.getElementById('inselschild').classList.contains('hidden')));
+  check('Beim Bauen macht sich die Inselkarte klein, das Schild bleibt', await warteAuf(() => document.getElementById('inselkarte').classList.contains('hidden') && !document.getElementById('inselschild').classList.contains('hidden'), null, 5000));
   await tippFeld(ort.x + 1.5, ort.y + 1.5);
   const g1 = await J(() => ({ key: window.__view.ghostKey, rahmen: window.__view.place.group.visible, has: window.__ui.mode.has }));
   check('Kontor-Vorschau lädt noch: Grundriss mit Rahmen', g1.key === 'kontor|grundriss' && g1.rahmen && g1.has, JSON.stringify(g1));
@@ -157,6 +157,19 @@ for (const [w, h] of [[852, 393], [667, 375]].filter(([w]) => !process.argv[3] |
   await page.waitForTimeout(900);
   const k1 = await J(() => !document.getElementById('inselkarte').classList.contains('hidden'));
   check('Nach dem Bauen ist die Inselkarte wieder groß', k1);
+  // … aber nur einmal: noch einmal bauen und mit ✕ abbrechen, dann bleibt sie klein und die Aufgabe wieder frei
+  const einmal = await J(async () => {
+    const ui = window.__ui, k = document.getElementById('inselkarte'), warte = (ms) => new Promise((r) => setTimeout(r, ms)), r = [];
+    const vorher = ui.inselkarte.queue.splice(0); // Nachbarinseln, deren Karte noch aussteht, zählen hier nicht
+    for (let i = 0; i < 2; i++) {
+      ui.setMode({ kind: 'build', type: 'holzfaeller', gx: 0, gy: 0, has: false }); ui.updateHud(); await warte(600);
+      document.getElementById('hintX')?.click(); if (ui.mode.kind !== 'none') ui.setMode({ kind: 'none' }); ui.updateHud(); await warte(900);
+      r.push(k.classList.contains('hidden'));
+    }
+    ui.inselkarte.queue.push(...vorher); ui.updateHud();
+    return r;
+  });
+  check('… und das nur einmal: nach dem nächsten Bauen bleibt sie klein', einmal.every(Boolean), JSON.stringify(einmal));
   // alle wartenden Karten wegtippen (nahe beieinander liegende Inseln)
   for (let i = 0; i < 4 && await J(() => !document.getElementById('inselkarte').classList.contains('hidden')); i++) { await tipp('#inselkarte .ikx'); await page.waitForTimeout(500); }
 
@@ -168,10 +181,16 @@ for (const [w, h] of [[852, 393], [667, 375]].filter(([w]) => !process.argv[3] |
   await tipp('#inselschild');
   check('Tipp auf das Schild öffnet die Inselkarte', await J((n) => { const k = document.getElementById('inselkarte'); return !k.classList.contains('hidden') && k.textContent.includes(n) && /Im Berg|Berg/.test(k.textContent); }, ort.name));
   await J(() => window.__ui.inselkarte.hide()); await page.waitForTimeout(500);
+  // eine Pflanze mit halbem Ertrag gibt es nicht auf jeder Heimatinsel: hier fest vorgeben
+  await J((il) => { const f = window.__game().islands[il].frucht, k = Object.keys(f).find((x) => f[x] === 0) ?? Object.keys(f)[0]; f[k] = 50; }, ort.il);
   await tipp('#mapBtn');
   const wl = await J(() => [...document.querySelectorAll('#wmCard [data-wisl]')].map((b) => b.textContent.trim()));
   check('Weltkarte: entdeckte Inseln als Knöpfe', wl.length >= 1 && wl.some((t) => t.includes(ort.name)), wl.join(' | '));
+  const leg = await J(() => ({ text: [...document.querySelectorAll('#wmCard .legend')].map((x) => x.textContent).join(' '), halb: document.querySelectorAll('#wmCard .wisl .ikz.halb sub').length }));
+  const soll = await J(() => { const g = window.__game(); return [...document.querySelectorAll('#wmCard [data-wisl]')].reduce((n, b) => n + Object.values(g.islands[Number(b.dataset.wisl)].frucht).filter((p) => p > 0 && p < 100).length, 0); });
+  check('Weltkarte: Legende erklärt Stein und ½, halb wachsende Pflanzen tragen ½', /🪨 Stein/.test(leg.text) && /½ =/.test(leg.text) && soll > 0 && leg.halb === soll, `${leg.halb} von ${soll} halb`);
   await bild('3c-weltkarte');
+  await J(() => { const s = document.querySelector('#worldMap .wside'); if (s) s.scrollTop = s.scrollHeight; }); await bild('3d-weltkarte-legende'); await J(() => { const s = document.querySelector('#worldMap .wside'); if (s) s.scrollTop = 0; });
   await tipp(`#wmCard [data-wisl="${ort.il}"]`);
   check('… Tipp zeigt die Vorkommen', await J((n) => document.getElementById('wmCard').textContent.includes(n) && !!document.querySelector('#wmCard .ikberg'), ort.name));
   await tipp('#wmX');
@@ -239,9 +258,11 @@ for (const [w, h] of [[852, 393], [667, 375]].filter(([w]) => !process.argv[3] |
   check('Haus ohne Stoffe und Alkohol: kein 😊', !hz.text.includes('😊'), hz.text);
   check('… Balken nicht voll und nicht grün', hz.breite < 80 && !/rgb\(102, 204, 51\)|#6c3/.test(hz.farbe), `${hz.breite} %, ${hz.farbe}`);
   check('… sagt, was fehlt und dass die Zufriedenheit sinkt', /Stoffe/.test(hz.text) && /Alkohol/.test(hz.text) && /Zufriedenheit sinkt/.test(hz.text));
+  check('… „Stoffe fehlen“, nicht „Stoffe fehlt“', await J(() => { const t = document.getElementById('info').innerText.replace(/\s+/g, ' '); return /Stoffe fehlen/.test(t) && !/Stoffe fehlt/.test(t); }));
   await bild('2a-haus');
-  const merk = await J((id) => { const g = window.__game(), x = g.byId.get(id); let t = 0; while (t < 120 && !(x.short.stoff && x.short.alkohol)) { g.tick(0.25); t += 0.25; } const nach = t; while (t < nach + 30) { g.tick(0.25); t += 0.25; } return { nach, happy: x.happy }; }, stadt.haus);
-  check('Spielwert merkt das leere Lager in höchstens 30 Sekunden', merk.nach <= 30, `nach ${merk.nach} s; 30 s später ${Math.round(merk.happy * 100)} % zufrieden`);
+  const merk = await J((id) => { const g = window.__game(), x = g.byId.get(id); let t = 0; while (t < 120 && x.happy >= 0.85) { g.tick(0.25); t += 0.25; } const nach = t, vor = x.residents; while (t < 120) { g.tick(0.25); t += 0.25; } return { nach, vor, bew: x.residents, stufe: x.tier, happy: x.happy }; }, stadt.haus);
+  check('Spielwert merkt das leere Lager in höchstens 30 Sekunden', merk.nach <= 30, `nach ${merk.nach} s; nach 2 Minuten ${Math.round(merk.happy * 100)} % zufrieden`);
+  check('… aber in 2 Minuten zieht niemand aus und kein Haus verfällt', merk.bew >= merk.vor && merk.stufe === 1, JSON.stringify(merk));
   if (await page.$('#pop')) {
     await J(() => { window.__ui.select(null); if (window.__ui.stats.ready) window.__ui.stats.open('einwohner'); });
     await page.waitForTimeout(500);

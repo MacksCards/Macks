@@ -2,7 +2,7 @@
 // Wie im Vorbild hat jede Insel ihr eigenes Lager (je Spieler); Geld ist global.
 import {
   BUILDINGS, BUILD_GOODS, BuildingDef, BuildingId, Cost, GOOD, GOODS, GoodId, KONTOR_LEVELS, PRICES, Res, SHIPS, SLOT_CAP,
-  START_CARGO, START_MONEY, ShipType, TIERS, UnitType,
+  START_CARGO, START_MONEY, ShipType, TIERS, UnitType, verb,
 } from './data';
 import { findSeaPath, seaNodes, seaPass, seaReach } from './path';
 import { seeVorbereiten, thinkAI } from './ai';
@@ -81,8 +81,12 @@ export interface Building {
   pflanzT?: number;
 }
 
-/** nach so vielen Sekunden mit leerem Lager (und ohne Herstellung) gilt eine Ware für die Bewohner als fehlend */
-const LEER_MERKEN = 20;
+/** nach so vielen Sekunden mit leerem Lager (und ohne Herstellung) merken es die Bewohner … */
+const LEER_MERKEN = 15;
+/** … und die Zufriedenheit sinkt, zuerst aber nur bis hierher: kein Zuzug, kein Aufstieg, etwas weniger Steuern.
+ *  Weiter sinkt sie (Auszug, Verfall) erst, wenn einem Haus eine ganze Tonne fehlt (short, siehe tickHouse) –
+ *  eine kurze Lücke bringt keine Stadt zu Fall. */
+const LEER_ZUFRIEDEN = 0.8;
 /** Waren, die Bewohner irgendeiner Stufe verbrauchen */
 const BEWOHNER_WAREN = [...new Set(TIERS.flatMap((t) => Object.keys(t.consumes)))] as GoodId[];
 
@@ -529,7 +533,7 @@ export class Game {
   private useT = -1;
   /** je Lager („besitzer:insel“) und Ware: Sekunden ohne Vorrat und ohne Herstellung (siehe tickLeer; nicht gespeichert) */
   private leer = new Map<string, Partial<Record<GoodId, number>>>();
-  private leerT = 1; // gleich beim ersten Rechenschritt zählen (auch nach dem Laden)
+  private leerT = 1; // gleich beim ersten Rechenschritt zählen
   /** letzte Meldung „Bewohner ziehen aus“ je Insel (Spielzeit), damit sie nicht ständig kommt */
   private leaveMsgT = new Map<string, number>();
 
@@ -728,6 +732,7 @@ export class Game {
       decR(d.res.trees, g.trees); decR(d.res.fish, g.fish); decR(d.res.wild, g.wild); decR(d.res.weide, g.weide);
     }
     g.checkUnlocks(true);
+    g.tickLeer(LEER_MERKEN); // was jetzt leer ist, haben die Bewohner schon vor dem Speichern gemerkt
     for (const s of SYSTEMS) s.load?.(g, d.ext?.[s.id]);
     landVorbereiten(g); // (KL) wie in create
     g.seaLabel(); seeVorbereiten(g);
@@ -2885,17 +2890,19 @@ export class Game {
         if (l && l[g] >= 1) { l[g] -= 1; h.demand[g]! -= 1; h.short[g] = false; }
         else { h.short[g] = true; break; }
       }
-      // Lager schon eine Weile leer und kein Nachschub: das merken die Bewohner bald – nicht erst nach Minuten,
-      // wenn wieder eine ganze Tonne fällig ist. Kommt etwas an, ist es gleich wieder gut.
-      // Einmal gemerkt, gilt es weiter, solange nichts da ist (auch nach dem Laden eines Spielstands).
-      if (h.demand[g]! < 1) { const leer = this.leerSeit(h.owner, h.island, g); h.short[g] = leer >= LEER_MERKEN || (leer > 0 && !!h.short[g]); }
       const target = h.short[g] ? 0 : 1;
       const cur = h.need[g] ?? 1;
       h.need[g] = cur + (target - cur) * Math.min(1, dt / 25);
     }
     const supply = this.supplyShare(h), hunger = this.hungry(h);
     const over = this.taxRate(h.tier, h.owner) - this.bearableTax(h);
-    const target = this.happyZiel(h);
+    let target = this.happyZiel(h);
+    // Lager schon eine Weile leer und kein Nachschub: das merken die Bewohner bald, nicht erst nach Minuten.
+    // Kommt etwas an, ist es gleich wieder gut.
+    if (target > LEER_ZUFRIEDEN) {
+      const leer = (Object.keys(tier.consumes) as GoodId[]).filter((g) => this.leerSeit(h.owner, h.island, g) >= LEER_MERKEN);
+      if (leer.length) target = Math.min(target, Math.max(LEER_ZUFRIEDEN, this.happyZiel(h, leer)));
+    }
     h.happy += (target - h.happy) * Math.min(1, dt / 8);
 
     if (h.happy > 0.85 && h.residents < tier.maxResidents) {
@@ -2954,7 +2961,7 @@ export class Game {
     const tier = TIERS[h.tier];
     if (this.hungry(h)) return 'Nahrung fehlt';
     const goods = (Object.keys(tier.consumes) as GoodId[]).filter((g) => (h.need[g] ?? 1) < 0.6);
-    if (goods.length) return `${goods.map((g) => GOOD[g].name).join(', ')} fehlt`;
+    if (goods.length) { const n = goods.map((g) => GOOD[g].name); return `${n.join(', ')} ${verb(n, 'fehlt', 'fehlen')}`; }
     const cov = this.coverage.get(h.id) ?? new Set();
     const svc = tier.services.filter((s) => !cov.has(s));
     if (svc.length) return `${svc.map((s) => BUILDINGS[s].name).join(', ')} in der Nähe fehlt`;
@@ -2985,7 +2992,7 @@ export class Game {
     for (const s of tier.next?.services ?? []) if (!cov.has(s)) return `${BUILDINGS[s].name} in der Nähe fehlt`;
     for (const r of this.upgradeGoods(h)) {
       if (r.ok) continue;
-      if (r.have < 1) return `${r.group.map((g) => GOOD[g].name).join(' oder ')} fehlt im Lager`;
+      if (r.have < 1) { const n = r.group.map((g) => GOOD[g].name); return `${n.join(' oder ')} ${verb(n, 'fehlt', 'fehlen')} im Lager`; }
       return `Zu wenig ${GOOD[r.good].name} im Lager (${Math.floor(r.have)} von ${Math.ceil(r.need)} t – reicht keine 2 Minuten)`;
     }
     if (BUILD_GOODS.some((k) => (next.upgradeCost[k] ?? 0) > 0) && this.matLocked(h.owner, h.island)) return 'Baumaterial gesperrt (Schalter am Kontor)';

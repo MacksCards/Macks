@@ -16,7 +16,7 @@ import type { UI } from '../ui';
 
 /** so lange (echte Millisekunden, ohne Fenster davor) steht die Karte beim Anfahren bzw. nach einem Tipp */
 const ZEIT_ANFAHRT = 30000, ZEIT_TIPP = 45000;
-/** wird sie nach dem Bauen wieder groß, bleibt sie mindestens noch so lange */
+/** nach dem Bauen wird sie einmal wieder groß, und nur noch so lange (danach reicht das Inselschild) */
 const ZEIT_WIEDER = 10000;
 /** wartet schon die nächste Insel (man ist weitergefahren), steht die Karte der vorigen nur so lange */
 const ZEIT_WECHSEL = 9000;
@@ -72,13 +72,18 @@ export function inselHtml(g: Game, id: number, mode: 'karte' | 'info' | 'welt' =
 }
 
 /** Was es auf der Insel gibt, als kurze Reihe von Zeichen (Berg zuerst, dann die Pflanzen, die beste zuerst) */
-export function inselZeile(i: InselInfo): { icon: string; name: string }[] {
-  const r: { icon: string; name: string }[] = [];
+export function inselZeile(i: InselInfo): { icon: string; name: string; halb?: boolean }[] {
+  const r: { icon: string; name: string; halb?: boolean }[] = [];
   if (i.berg) r.push({ icon: '🪨', name: 'Stein' });
   if (i.erz && i.erzStand !== 'leer') r.push({ icon: '⛏️', name: 'Erz' });
   if (i.gold) r.push({ icon: '🥇', name: 'Gold' });
-  for (const p of [...i.pflanzen].sort((a, b) => b.prozent - a.prozent)) if (p.id !== 'getreide' && p.prozent > 0) r.push({ icon: p.icon, name: p.name });
+  for (const p of [...i.pflanzen].sort((a, b) => b.prozent - a.prozent)) if (p.id !== 'getreide' && p.prozent > 0) r.push({ icon: p.icon, name: p.name, halb: p.prozent < 100 });
   return r;
+}
+
+/** diese Zeichen als HTML; was nur mit halbem Ertrag wächst, ist kleiner und trägt „½“ */
+export function zeichenHtml(z: ReturnType<typeof inselZeile>): string {
+  return z.map((x) => `<i class="ikz${x.halb ? ' halb' : ''}" title="${x.name}${x.halb ? ' (50 %)' : ''}">${x.icon}${x.halb ? '<sub>½</sub>' : ''}</i>`).join('');
 }
 
 export class Inselkarte {
@@ -89,8 +94,10 @@ export class Inselkarte {
   /** so lange (ms) bleibt die Karte noch; gezählt wird nur, solange man sie wirklich sieht */
   private rest = 0;
   private uhr = 0;
-  /** beim Bauen klein gemacht: diese Insel wird danach wieder groß gezeigt (-1 = keine) */
+  /** beim Bauen klein gemacht: diese Insel wird danach einmal wieder groß gezeigt (-1 = keine) */
   private spaeter = -1;
+  /** steht sie gerade zum zweiten Mal da (nach dem Bauen)? Dann kommt sie beim nächsten Bauen nicht noch einmal */
+  private wieder = false;
   /** beim Bauen vom Spieler selbst geöffnet: bleibt offen bis zum nächsten Tipp auf die Karte */
   private gewollt = false;
   /** Karte kam von selbst beim Anfahren (nicht nach einem Tipp) */
@@ -165,8 +172,8 @@ export class Inselkarte {
     if (!i) return;
     const z = inselZeile(i);
     s.dataset.insel = String(id);
-    s.setAttribute('aria-label', `${i.name}: Was gibt es hier? ${z.map((x) => x.name).join(', ') || 'keine Vorkommen'}`);
-    s.innerHTML = `<b>🏝️ ${i.name}</b><small>${z.length ? `Hier gibt es: ${z.slice(0, 7).map((x) => `<i>${x.icon}</i>`).join('')}` : 'Was gibt es hier?'} <u>▸</u></small>`;
+    s.setAttribute('aria-label', `${i.name}: Was gibt es hier? ${z.map((x) => x.name + (x.halb ? ' (50 %)' : '')).join(', ') || 'keine Vorkommen'}`);
+    s.innerHTML = `<b>🏝️ ${i.name}</b><small>${z.length ? `Hier gibt es: ${zeichenHtml(z.slice(0, 7))}` : 'Was gibt es hier?'} <u>▸</u></small>`;
   }
 
   /**
@@ -182,6 +189,7 @@ export class Inselkarte {
     box.classList.toggle('neu', anfahrt);
     this.shown = id;
     this.vonSelbst = anfahrt;
+    this.wieder = false;
     this.fit();
     requestAnimationFrame(() => this.fit());
     clearTimeout(this.timer);
@@ -240,16 +248,16 @@ export class Inselkarte {
     const now = performance.now(), dt = Math.min(1000, now - this.uhr), baut = this.baut();
     this.uhr = now;
     if (this.shown >= 0) {
-      // beim Bauen klein machen (das Schild unten links bleibt), danach wieder groß
-      if (baut && !this.gewollt) this.klein(true);
+      // beim Bauen klein machen (das Schild unten links bleibt), danach einmal wieder groß
+      if (baut && !this.gewollt) this.klein(!this.wieder);
       else if (!document.hidden && !document.querySelector('#modal:not(.hidden), #worldMap:not(.hidden)')) {
         this.rest -= dt;
         if (this.rest <= 0 || (this.vonSelbst && this.queue.length && this.rest < ZEIT_ANFAHRT - ZEIT_WECHSEL)) this.hide();
       }
     } else if (!baut && this.spaeter >= 0) {
-      const id = this.spaeter, rest = this.rest;
-      this.show(id);
-      this.rest = Math.max(ZEIT_WIEDER, rest);
+      this.show(this.spaeter);
+      this.wieder = true;
+      this.rest = ZEIT_WIEDER;
     }
     this.updateSchild();
     const ids = neuErkundet(this.ui.g);

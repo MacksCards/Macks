@@ -19,7 +19,7 @@
 //                                 alle 5 s als Meldung (je Ware und Insel höchstens alle 5 Minuten), mit „⚠️“ (Alarmton)
 //                                 und Ort (Tipp auf die Meldung springt hin).
 // Gespeichert wird im Spielstand unter ext.stats (ab Spielstand-Version 4 vorgesehen; ältere Stände beginnen leer).
-import { BUILDINGS, GOOD, GOODS, PRICES, SHIPS, SHIP_GUN, TIERS, UNITS, type BuildingId, type GoodId } from './data';
+import { BUILDINGS, GOOD, GOODS, PRICES, SHIPS, SHIP_GUN, TIERS, UNITS, verb, type BuildingId, type GoodId } from './data';
 import { HUMAN, type Building, type Game, type MsgAt } from './game';
 import { atWar, unitUpkeep } from './combat';
 import type { GameSystem } from './systems';
@@ -596,9 +596,7 @@ export function rivals(g: Game): Rival[] {
 
 // ---------- Warnungen ----------
 
-/** Namen in der Mehrzahl (für „fehlen“ statt „fehlt“) */
-const PLURAL = new Set(['Steine', 'Stoffe', 'Gewürze', 'Tabakwaren', 'Schweine', 'Schwerter', 'Musketen', 'Kanonen']);
-export const verb = (names: string[], one: string, many: string) => (names.length > 1 || PLURAL.has(names[0]) ? many : one);
+export { verb };
 
 const minText = (m: number) => (m < 1 ? 'weniger als 1 Minute' : `etwa ${Math.round(m)} Minute${Math.round(m) === 1 ? '' : 'n'}`);
 

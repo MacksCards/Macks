@@ -34,6 +34,9 @@ body.building .ikarte { right: calc(var(--in-r) + var(--nav-w) + 190px); }
 .ischild b { font: 15px/1.1 var(--display); color: var(--gold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ischild small { font-size: 12.5px; line-height: 1.25; color: var(--pergament-2); white-space: nowrap; }
 .ischild i { font-style: normal; font-size: 14px; margin-left: 2px; }
+.ikz { font-style: normal; white-space: nowrap; margin-right: 3px; }
+.ikz.halb { font-size: .86em; }
+.ikz sub { font-size: 1em; line-height: 0; vertical-align: -.15em; color: #e8b93a; font-weight: 700; }
 .ischild u { text-decoration: none; color: var(--gold); }
 /* offenes Baumenü: es steht an derselben Stelle */
 body:has(#buildPanel:not(.hidden)) .ischild { display: none; }
