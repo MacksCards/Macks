@@ -424,12 +424,13 @@ export class WeideLeben {
   /** Es wurde gebaut oder abgerissen: Weide neu bestimmen; wer im Neubau stünde, zieht um */
   private auffrischen(b: Building, h: Herde, art: string) {
     h.fassung = this.g.buildVersion;
+    const vorher = h.felder;
     h.felder = this.weiden(b, h.tiere.map((t) => this.g.idx(Math.floor(t.x), Math.floor(t.z))), h.felder); h.liste = [...h.felder];
     h.tiere = h.tiere.filter((t) => {
       const g = this.g, k = g.idx(Math.floor(t.x), Math.floor(t.z));
       // unter ihm ist Wald nachgewachsen: Es bleibt und geht zu Fuß hinaus (plane)
-      // auch Kopf und Hinterteil dürfen nicht im Neubau stecken (näher als 0,16 geht ein Tier nie an eine alte Wand: Wer dort steht, bleibt)
-      if ((h.felder.has(k) || g.tiles[k] === T.Wald && !g.occ[k] && !g.roads[k]) && !ECKEN.some(([i, j]) => g.occ[g.idx(Math.floor(t.x + i * 0.15), Math.floor(t.z + j * 0.15))])) { if (t.bahn && !this.nochFrei(h, t)) this.setze(t, 'stehen', 1 + this.rnd() * 3); return true; } // (meist wurde ganz woanders gebaut)
+      // auch Kopf und Hinterteil dürfen nicht im Neubau stecken. Eine alte Wand (vorher schon keine Weide) zählt nicht: Wer dort steht, bleibt
+      if ((h.felder.has(k) || g.tiles[k] === T.Wald && !g.occ[k] && !g.roads[k]) && !ECKEN.some(([i, j]) => { const q = g.idx(Math.floor(t.x + i * 0.15), Math.floor(t.z + j * 0.15)); return g.occ[q] && vorher.has(q); })) { if (t.bahn && !this.nochFrei(h, t)) this.setze(t, 'stehen', 1 + this.rnd() * 3); return true; } // (meist wurde ganz woanders gebaut)
       this.platz.weg(t);
       const o = this.ort(h); if (!o) return false;
       [t.x, t.z] = o; this.setze(t, 'grasen', t.dauer); this.platz.setze(t); return true;

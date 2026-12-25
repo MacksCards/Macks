@@ -634,6 +634,45 @@ async function main() {
     zeig(b.treffer + 0.6); fx.update(1 / 60, 400); const p1 = f.muendung()!, y1 = roh.glow.pos[1];
     pruefe('Blitz sitzt an der Mündung und bleibt daran', orte.length === 1 && Math.hypot(orte[0][0] - p0.x, orte[0][1] - p0.y, orte[0][2] - p0.z) < 1e-6 && Math.abs(p1.y - p0.y) > 0.02 && Math.abs(y1 - y0 - (p1.y - p0.y)) < 0.005, `${orte.length} Blitz, Lauf ${(p1.y - p0.y).toFixed(3)}, Blitz ${(y1 - y0).toFixed(3)}`);
   }
+
+  // 12) Solange Modelle laden, sind nie die alten einfachen Figuren zu sehen (Regel 19); nur wenn es wirklich keine gibt
+  {
+    const eb = new FigurenEbene(), wer = ['schaf', 'soldat']; let da: (() => void)[] = [];
+    pruefe('Ohne Modelliste: abwarten', eb.kommt('schaf') && !eb.bereit('schaf'));
+    eb.lade = (id) => new Promise((r) => da.push(() => r(ersatz(metas.get(id)!))));
+    eb.setze(new Map(wer.map((id) => [id, { file: id, meta: metas.get(id)! }])));
+    pruefe('Modell lädt: abwarten; unbekannte Art: einfache Figur', eb.kommt('schaf') && !eb.kommt('gibtsnicht') && !eb.kommt('schaf', 'gibtsnicht'));
+    da.forEach((f) => f()); da = []; await new Promise((r) => setTimeout(r, 30));
+    pruefe('Modell da: zeichnen', eb.bereit('schaf') && !eb.kommt('schaf'));
+    let versuche = 0; eb.nochmal = [5, 5]; eb.lade = async (id) => (++versuche < 3 ? null : ersatz(metas.get(id)!)); eb.kommt('soldat'); await new Promise((r) => setTimeout(r, 80));
+    pruefe('Funkloch: noch einmal versuchen', versuche === 3 && eb.bereit('soldat'), `${versuche} Versuche`);
+    const e0 = new FigurenEbene(); e0.offen = false; pruefe('Gar keine Modelle: einfache Figuren', !e0.kommt('schaf'));
+  }
+
+  // 13) Zehn Angreifer auf einem Punkt: Im Bild macht jeder Platz, zu Fuß und nie in das Haus hinein; danach steht alles still
+  {
+    const { g: w, voll: v } = neueWelt(777), eb = new FigurenEbene(), ids = ['soldat', 'pferd', 'reiter', 'musketier']; v();
+    eb.setze(new Map(ids.map((id) => [id, { file: id, meta: metas.get(id)! }]))); eb.lade = async (id) => ersatz(metas.get(id)!); eb.vorladen(ids); await new Promise((r) => setTimeout(r, 30));
+    const k = w.kontor(0, w.players[0].home ?? 0) ?? w.buildings.find((b) => b.type === 'kontor')!, n = BUILDINGS[k.type].size, [px, pz] = [[k.x - 0.3, k.y + n / 2], [k.x + n + 0.3, k.y + n / 2], [k.x + n / 2, k.y - 0.3], [k.x + n / 2, k.y + n + 0.3]].find(([x, y]) => { const q = w.idx(Math.floor(x), Math.floor(y)); return !w.occ[q] && (w.tiles[q] === 1 || w.tiles[q] === 2); })!;
+    w.units.length = 0;
+    const arten: UnitType[] = ['infanterie', 'infanterie', 'infanterie', 'infanterie', 'musketier', 'musketier', 'reiter', 'reiter', 'infanterie', 'infanterie'];
+    arten.forEach((type, i) => w.units.push({ id: 9000 + i, type, owner: 0, x: px + (i % 3) * 0.02, y: pz + (i % 2) * 0.02, hp: 10, cd: 5, dir: 0, path: [], target: 99999 } as unknown as (typeof w.units)[number]));
+    const ul = new UnitLayer(w, () => 0.3, eb); let t = 0, sprung = 0, haus = 0; const alt = new Map<number, [number, number]>();
+    const stand = () => w.units.map((u) => { const f = eb.kennt(u.type === 'reiter' ? 'pferd' : u.type === 'musketier' ? 'musketier' : 'soldat', u.id)!; return { u, x: f.x, z: f.z }; });
+    let ruhig: { x: number; z: number }[] = [], rest = 0;
+    for (let i = 0; i < 30 * 12; i++) {
+      t += dt; eb.beginn(dt, dt); ul.update(t); eb.ende(kam);
+      const st = stand();
+      for (const s of st) { const o = alt.get(s.u.id); if (o && Math.hypot(s.x - o[0], s.z - o[1]) > 0.07) sprung++; alt.set(s.u.id, [s.x, s.z]); if (w.occ[w.idx(Math.floor(s.x), Math.floor(s.z))]) haus++; }
+      if (i === 30 * 10) ruhig = st; else if (i > 30 * 10) st.forEach((s, j) => { rest = Math.max(rest, Math.hypot(s.x - ruhig[j].x, s.z - ruhig[j].z)); });
+    }
+    const st = stand(); let nah = 9; for (let a = 0; a < st.length; a++) for (let b = 0; b < a; b++) nah = Math.min(nah, Math.hypot(st[a].x - st[b].x, st[a].z - st[b].z));
+    pruefe('Zehn Angreifer auf einem Punkt stehen nicht ineinander', nah > 0.22 && haus === 0 && sprung === 0, `kleinster Abstand ${nah.toFixed(2)} Felder, ${haus} im Haus, ${sprung} Sprünge`);
+    pruefe('… und stehen danach ruhig', rest < 0.02, `noch ${rest.toFixed(3)} Felder in 2 s`);
+    for (const u of w.units) u.path = [[u.x, u.y]];
+    for (let i = 0; i < 60; i++) { t += dt; eb.beginn(dt, dt); ul.update(t); eb.ende(kam); }
+    pruefe('… beim Weiterlaufen gehen alle auf ihren Weg zurück', stand().every((s) => Math.hypot(s.x - s.u.x, s.z - s.u.y) < 0.02));
+  }
   console.log(fehler ? `\n${fehler} Prüfung(en) fehlgeschlagen` : '\nAlles in Ordnung');
   process.exit(fehler ? 1 : 0);
 }

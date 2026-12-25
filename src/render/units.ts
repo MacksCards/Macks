@@ -2,6 +2,7 @@
 // Jede Figur besteht aus wenigen Teilen (Körper, Beine, Waffenarm …); jedes Teil ist eine Instanzen-Gruppe,
 // damit auch 200 Soldaten flüssig laufen. Teile in Besitzerfarbe werden pro Soldat eingefärbt.
 import * as THREE from 'three';
+import { T } from '../world';
 import type { UnitType } from '../data';
 import type { Game, Unit } from '../game';
 import { Builder, M, Paint } from './kit';
@@ -296,7 +297,11 @@ function kanonier(): Kind {
 const KINDS: Record<UnitType, () => Kind> = { infanterie, reiter, musketier, kanonier };
 
 /** sx, sz = wie weit ein Reiter gerade zur Seite ausweicht (nur im Bild) */
-interface Track { x: number; y: number; ph: number; mv: number; sx: number; sz: number }
+interface Track { x: number; y: number; ph: number; mv: number; sx: number; sz: number;
+  /** um so viel steht er im Bild neben seinem Punkt, damit im Gedränge keiner im anderen steckt */
+  ox: number; oz: number;
+  /** dorthin drängen ihn die anderen (seit seinem letzten Schritt) */
+  px: number; pz: number }
 interface Dying { group: THREE.Group; t: number; mats: THREE.Material[]; axis: THREE.Vector3 }
 /** gefallener Soldat mit Skelett: fällt, bleibt kurz liegen und versinkt dann im Boden */
 interface Gefallen { type: UnitType; id: number; x: number; z: number; dir: number; color: number; t: number; dazu?: [number, number, number] }
@@ -308,6 +313,8 @@ const wenden = (von: number, nach: number, max: number) => { let d = nach - von;
 const LIEGT = 5, VERSINKT = 2.5;
 /** Reiter gegen Reiter: jeder reitet so weit links am Gegner vorbei (Felder) – der steht dann rechts vorn, wo der Säbel hinschlägt */
 const VORBEI = 0.24, VORBEI_AB = 3;
+/** halber Platz, den einer im Gedränge braucht (Felder), und wie schnell er dorthin rückt (Felder je Sekunde) */
+const LEIB: Record<UnitType, number> = { infanterie: 0.15, musketier: 0.16, reiter: 0.26, kanonier: 0.3 }, RUECKT = 0.6;
 /** Dauer eines Rechenschritts des Spiels (s, wie in main.ts) */
 const TICK = 0.25;
 
@@ -379,6 +386,9 @@ export class UnitLayer {
     return !!e && e.bereit(s.art, s.dazu);
   }
 
+  /** noch nicht alle da, aber unterwegs */
+  private laedt(t: UnitType): boolean { const s = SOLDATEN[t]; return !!this.figuren?.kommt(s.art, s.dazu); }
+
   /** Soldat mit Skelett zeigen: laufen, stehen, zuschlagen – der Treffer sitzt genau, wenn Schaden und Geräusch kommen */
   private zeigeFigur(u: Unit, x: number, z: number, dir: number, color: number) {
     const e = this.figuren!, S2 = SOLDATEN[u.type], g = this.g, jetzt = g.time + g.alpha * TICK;
@@ -404,6 +414,46 @@ export class UnitLayer {
     const wx = zx - tr.sx, wz = zz - tr.sz, w = Math.hypot(wx, wz), s = Math.min(1, ((this.figuren?.dt ?? 0) * 0.7) / Math.max(1e-6, w));
     tr.sx += wx * s; tr.sz += wz * s;
     return [x + tr.sx, z + tr.sz];
+  }
+  /** Wer steht in diesem Bild wo? (je Feld, für den Abstand) */
+  private dicht = new Map<number, { u: Unit; tr: Track; x: number; z: number }[]>();
+  /**
+   * Greifen viele dasselbe Gebäude an, stehen sie im Spiel fast auf demselben Punkt. Im Bild macht jeder Platz: Wer steht, rückt
+   * zu Fuß ein Stück zur Seite, bis keiner mehr im anderen steckt (nie in Häuser oder Wasser); beim Weiterlaufen geht das zurück.
+   */
+  private abstand(u: Unit, tr: Track, x: number, z: number, dt: number) {
+    const g = this.g, N = g.size;
+    if (dt > 0 && u.path.length) {
+      const w = Math.hypot(tr.ox, tr.oz), s = Math.max(0, w - dt * RUECKT) / Math.max(1e-6, w);
+      tr.ox *= s; tr.oz *= s; tr.px = tr.pz = 0;
+    } else if (dt > 0) {
+      let px = 0, pz = 0;
+      const kx = Math.floor(x), kz = Math.floor(z);
+      for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) for (const o of this.dicht.get((kz + j) * N + kx + i) ?? []) {
+        if (o.u === u || o.u.path.length || (u.type === 'reiter' && o.u.type === 'reiter' && (o.u.target === u.id || u.target === o.u.id))) continue;
+        const dx = x + tr.ox - o.x - o.tr.ox, dz = z + tr.oz - o.z - o.tr.oz, d = Math.hypot(dx, dz), eng = LEIB[u.type] + LEIB[o.u.type] - d;
+        if (eng < 0.015) continue;
+        // genau aufeinander: jeder in seine eigene Richtung
+        const a = zufall(u.id) * 6.283, ex = d > 0.02 ? dx / d : Math.sin(a), ez = d > 0.02 ? dz / d : Math.cos(a);
+        px += ex * eng; pz += ez * eng;
+        o.tr.px -= ex * eng; o.tr.pz -= ez * eng; // der andere rückt genauso weit (im nächsten Bild)
+      }
+      px += tr.px; pz += tr.pz; tr.px = tr.pz = 0;
+      const w = Math.hypot(px, pz);
+      if (w > 1e-4) { const s = Math.min(w / 3, dt * RUECKT) / w; this.ruecke(tr, x, z, px * s, pz * s); }
+    }
+    const k = Math.floor(z) * N + Math.floor(x), l = this.dicht.get(k);
+    if (l) l.push({ u, tr, x, z }); else this.dicht.set(k, [{ u, tr, x, z }]);
+  }
+  private ruecke(tr: Track, x: number, z: number, dx: number, dz: number) {
+    const g = this.g;
+    for (const [a, b] of [[dx, dz], [dx, 0], [0, dz]]) {
+      const ox = tr.ox + a, oz = tr.oz + b, kx = Math.floor(x + ox), kz = Math.floor(z + oz);
+      if (Math.hypot(ox, oz) > 0.75 || !g.inMap(kx, kz)) continue;
+      const k = g.idx(kx, kz);
+      if (k !== g.idx(Math.floor(x), Math.floor(z)) && (g.occ[k] || g.tiles[k] === T.Wasser || g.tiles[k] === T.Berg)) continue;
+      tr.ox = ox; tr.oz = oz; return;
+    }
   }
   /** steht der Soldat so, dass er gleich wieder zuschlägt? (Ziel in Reichweite – sonst holt er schon beim Hinlaufen aus) */
   private zielt(u: Unit): boolean {
@@ -546,6 +596,7 @@ export class UnitLayer {
     alive.clear();
     this.shown.length = 0;
     const far = cam ? Math.max(40, cam.dist * 2.2) : 1e9;
+    this.dicht.clear();
     this.reiter.clear();
     for (const u of g.units) if (u.type === 'reiter') this.reiter.set(u.id, u);
     for (const u of g.units) {
@@ -554,7 +605,7 @@ export class UnitLayer {
       let [ux, uy] = g.ip(u);
       const udir = g.ipDir(u);
       let tr = this.track.get(u.id);
-      if (!tr) { tr = { x: ux, y: uy, ph: Math.random() * 6, mv: 0, sx: 0, sz: 0 }; this.track.set(u.id, tr); }
+      if (!tr) { tr = { x: ux, y: uy, ph: Math.random() * 6, mv: 0, sx: 0, sz: 0, ox: 0, oz: 0, px: 0, pz: 0 }; this.track.set(u.id, tr); }
       const moved = Math.hypot(ux - tr.x, uy - tr.y);
       tr.x = ux; tr.y = uy;
       // Beine bewegen sich, solange der Soldat einen Weg hat (nicht nur bei Positionsänderung im Bild)
@@ -565,12 +616,14 @@ export class UnitLayer {
       if (neu && u.type === 'reiter') { const v = this.vorbei(u, tr, ux, uy); ux = v[0]; uy = v[1]; }
       if (!this.visible(u)) continue;
       if (cam && Math.abs(ux - cam.x) > far && Math.abs(uy - cam.z) > far) continue;
+      if (neu) { this.abstand(u, tr, ux, uy, dt); ux += tr.ox; uy += tr.oz; }
       const k = this.kinds.get(u.type);
       if (!k) continue;
       const color = g.players[u.owner]?.color ?? 0xffffff;
       const gy = Math.max(0.02, this.height(ux, uy));
       const i = counts.get(u.type) ?? 0;
       if (neu) this.zeigeFigur(u, ux, uy, udir, color);
+      else if (this.laedt(u.type)) this.fuss.setze(ux, gy, uy, udir, 0.15, 0.14); // nur der Schatten, bis das Modell da ist
       else {
       if (i >= MAX) continue;
       counts.set(u.type, i + 1);
@@ -622,6 +675,7 @@ export class UnitLayer {
       this.gefallen.push({ type: u.type, id: u.id, x, z, dir: da ? f.dreh : this.g.ipDir(u), color: this.g.players[u.owner]?.color ?? 0xffffff, t: 0, dazu: k && !k.neu ? [k.x, k.z, k.dreh] : undefined });
       return;
     }
+    if (this.laedt(u.type)) return;
     const grp = new THREE.Group();
     const mats: THREE.Material[] = [];
     const color = this.g.players[u.owner]?.color ?? 0xffffff;

@@ -498,7 +498,7 @@ export class LifeLayer {
     for (const h of this.herds) {
       if (Math.abs(h.x - cx0) >= R || Math.abs(h.z - cz0) >= R) continue;
       if (this.wild?.zeige(h.k, h.x, h.z, g.wild[h.k])) continue;
-      if (g.wild[h.k] < 0.5) continue; // (bis die Modelle geladen sind: die alten Hirsche)
+      if (g.wild[h.k] < 0.5 || this.figuren?.kommt(...TIERE.deer)) continue; // (die alten Hirsche nur, wenn es keine Modelle gibt)
       for (let i = 0; i < h.tracks.length; i++) {
         const tr = h.tracks[i];
         if (tr.length < 4) continue;
@@ -530,8 +530,8 @@ export class LifeLayer {
       if (!nah) { if (b.type === 'schaffarm') this.figuren?.art(TIERE.sheep[0]); else if (b.type === 'schweinezucht') this.figuren?.art(TIERE.pigs[0]); continue; }
       if (b.type === 'schaffarm' || b.type === 'schweinezucht') {
         const kind = b.type === 'schaffarm' ? 'sheep' : 'pigs';
-        // Tiere mit Skelett weiden rings um den Hof; bis das Modell geladen ist, die alten
-        if (this.weide?.zeige(b, TIERE[kind][0])) continue;
+        // Tiere mit Skelett weiden rings um den Hof; die alten nur, wenn es kein Modell gibt
+        if (this.weide?.zeige(b, TIERE[kind][0]) || this.figuren?.kommt(TIERE[kind][0])) continue;
         // innerhalb des Zauns (Hof 3×3) umherlaufen
         const RR = d.size / 2 - 0.35;
         for (let i = 0; i < 5; i++) {
@@ -549,7 +549,9 @@ export class LifeLayer {
       const res = d.harvest.res;
       if (res === 'baum' ? this.leute?.zeige(b, BERUFE.baum.art) : res === 'wild' ? this.jaeger?.zeige(b) : res === 'fisch' ? this.fischer?.zeige(b) : false) continue;
       if (!b.loaded || b.target === undefined) continue;
-      // ab hier: einfache Figuren, bis die Modelle geladen sind
+      const B = res === 'baum' ? BERUFE.baum : res === 'wild' ? BERUFE.wild : res === 'fisch' ? BERUFE.fisch : undefined;
+      if (B && this.figuren?.kommt(B.art, 'dazu' in B ? B.dazu : undefined)) continue;
+      // ab hier: einfache Figuren, falls es keine Modelle gibt
       const p = Math.min(1, g.ipProgress(b) / d.prod.time);
       const tx = (b.target % N) + 0.5, tz = ((b.target / N) | 0) + 0.5;
       // Weg: 0–30 % hin, Arbeit bis 80 %, dann zurück

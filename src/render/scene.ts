@@ -18,7 +18,7 @@ import { ModelLibrary } from './glb';
 import { ShipLayer } from './ships';
 import { CartLayer } from './carts';
 import { LifeLayer } from './life';
-import { FigurenEbene, GLEICH } from './figuren';
+import { FigurenEbene, figurenZu, GLEICH } from './figuren';
 import { buildingMaterial } from './materials';
 import { Builder, ModelDef } from './kit';
 import { Level, Quality, QualityMode } from './quality';
@@ -237,14 +237,14 @@ export class View {
       // Vorschau beim Platzieren: Meshy-Modell ist jetzt da → austauschen
       if (this.ghostArgs && what.buildings.has(this.ghostArgs[0])) this.setGhost(...this.ghostArgs);
     };
-    // Figuren mit Skelett: Liste merken; ein Modell kommt erst, wenn eine solche Figur zu sehen ist (bis dahin die alte)
+    // Figuren mit Skelett: Liste merken; ein Modell kommt erst, wenn eine solche Figur zu sehen ist (bis dahin ist sie unsichtbar, nie die alte)
     // Leute und Tiere, die gleich zu Beginn gebraucht werden, sofort laden; Soldaten und Vieh erst, wenn es sie gibt
-    this.lib.onFiguren = (l) => { this.figuren.setze(l); this.figuren.vorladen(GLEICH); };
+    this.lib.onFiguren = (l) => { this.figuren.setze(l); this.figuren.vorladen(GLEICH); this.figurenVorrat(); };
     this.figuren.lade = (datei) => this.lib.figur(datei);
     this.figuren.vorbereiten = (o) => this.figurVorbereiten(o);
     this.figuren.fertig = () => { this.dirty = true; };
     this.scene.add(this.figuren.group);
-    void this.lib.load();
+    void this.lib.load().finally(() => { this.figuren.offen = false; }); // keine Liste da (Vorschau ohne Dateien): dann die einfachen Figuren
 
     this.scene.add(this.place.group, this.feldVorschau.group);
 
@@ -303,8 +303,12 @@ export class View {
   lib = new ModelLibrary();
 
   /** Alles (neu) aufbauen – z. B. nach "Neues Spiel" */
+  /** Vieh und Soldaten zu den Gebäuden laden, die schon stehen (gespeichertes Spiel) */
+  private figurenVorrat() { if (this.g) for (const t of new Set(this.g.buildings.map((b) => b.type))) this.figuren.vorladen(figurenZu(t)); }
+
   setGame(g: Game) {
     this.g = g;
+    this.figurenVorrat();
     for (const v of this.views.values()) this.scene.remove(v.mesh);
     this.views.clear();
     this.marks.clear();
@@ -1270,6 +1274,7 @@ export class View {
       this.workRing.show(0, 0, 0, 0, this.hAt);
       return;
     }
+    this.figuren.vorladen(figurenZu(type));
     const d = BUILDINGS[type];
     const key = `${type}|${this.lib.shownKey(type, 0) ?? 'code'}`;
     if (this.ghostKey !== key) {

@@ -209,3 +209,11 @@ Was noch fehlt, damit „Neue Ufer“ den ganzen Umfang von 1602 hat (Regel 4/11
 - Von Hand zugeklappt bleibt „Kontor bauen“ an der Küste verborgen.
 - Schneller Doppeltipp auf „Schiff antippen“ schickt das Schiff ein Stück los; Wischen ab der Aufschrift verschiebt die Karte nicht.
 - Testprogramme warten unnötig auf den Knopf `#hClose`.
+
+## Figuren (Version 16) – kleine Reste aus der Prüfung vom 25.12.2026
+- Im Dorf der Ureinwohner gehen Holzfäller durch das Netzgestell und Soldaten durch den Speicher (Hausrat ist für die Wegsuche nicht gesperrt).
+- Holzfäller gehen selten kurz durch reifes Getreide; Schafe weichen Soldaten nicht aus.
+- Das Fischerboot fährt manchmal kurz in das Schiff, das am Kontor liegt.
+- Der Wasserring beim Netzwurf leuchtet aus der Nähe zu grell.
+- Hirsche stehen nach einer Flucht manchmal im flachen Wasser.
+- Möwen und Fische sind noch einfache Formen.

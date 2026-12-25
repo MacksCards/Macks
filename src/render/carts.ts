@@ -254,7 +254,7 @@ export class CartLayer {
   wo(id: number) { const f = this.fahrten.get(id); return f && f.an && !f.frisch ? { x: f.ort.x, z: f.ort.z, dreh: f.dreh, g: f.g } : null; }
 
   update(t: number) {
-    const alive = new Set<number>(), E = this.figuren, modell = !!E && E.bereit(BERUFE.karren.art, BERUFE.karren.dazu);
+    const alive = new Set<number>(), E = this.figuren, modell = !!E && E.bereit(BERUFE.karren.art, BERUFE.karren.dazu), wartet = !modell && !!E?.kommt(BERUFE.karren.art, BERUFE.karren.dazu);
     for (const c of this.g.carts) {
       alive.add(c.id);
       let m = this.meshes.get(c.id);
@@ -294,6 +294,7 @@ export class CartLayer {
       this.last.set(c.id, [cx, cy]);
       const bob = m.visible && moving ? Math.abs(Math.sin(t * 9 + c.id)) * 0.015 : 0;
       m.position.set(cx, Math.max(this.height(cx, cy), 0.05) + 0.03 + bob, cy);
+      if (wartet) m.visible = false; // Modell lädt noch
       if (modell) {
         const an = m.visible;
         m.visible = false;

@@ -8,13 +8,14 @@
 //
 // Benutzung je gezeichnetem Bild:
 //   ebene.beginn(spielDt, echtDt);
-//   const f = ebene.figur('soldat', schluessel);      // null = Modell (noch) nicht da → alte Figur zeichnen
+//   const f = ebene.figur('soldat', schluessel);      // null = Modell (noch) nicht da; ebene.kommt('soldat') = es lädt noch → nichts zeichnen
 //   if (f) { f.ort(x, z, drehung).farbe(0xc03030); f.geht(); }        // oder f.tut('hacken', sekunden)
 //   ebene.ende(kamera);
 //
 // Welche Art wo eingesetzt wird, steht in den Tabellen SOLDATEN, TIERE und BERUFE – dort trägt man neue Modelle ein.
 import * as THREE from 'three';
-import type { UnitType } from '../data';
+import { BUILDINGS } from '../data';
+import type { BuildingId, UnitType } from '../data';
 import { FussSchatten } from './fussschatten';
 
 // ---------- Zuordnung: wer wird womit gezeichnet? ----------
@@ -23,7 +24,7 @@ import { FussSchatten } from './fussschatten';
  * Soldaten. `art` = Hauptmodell (steht am Ort des Soldaten, spielt stehen/gehen/laufen/angreifen/fallen). `dazu` = zweites Modell:
  * Der Reiter steht genau auf dem Platz des Pferdes und macht dieselbe Bewegung zur selben Zeit (so sind beide gemacht);
  * das Geschütz fährt vor dem Kanonier her, er geht zum Laden daneben (siehe units.ts).
- * Erst wenn alle Modelle einer Zeile geladen sind, wird umgestellt; bis dahin bleibt die alte Figur.
+ * Erst wenn alle Modelle einer Zeile geladen sind, wird umgestellt; bis dahin ist nur der Schatten am Boden zu sehen (kommt).
  */
 export const SOLDATEN: Record<UnitType, { art: string; dazu?: string }> = {
   infanterie: { art: 'soldat' },
@@ -40,6 +41,13 @@ export const BERUFE = {
 } as const;
 /** diese Arten kommen in jedem Spiel gleich am Anfang vor: schon beim Start laden, damit die alten Figuren gar nicht erst zu sehen sind */
 export const GLEICH = ['karrenzieher', 'karren', 'arbeiter', 'fischer', 'fischerboot', 'jaeger', 'hirsch', 'hirschkuh'];
+
+/** Wer ein solches Gebäude bauen will oder schon hat, sieht gleich danach diese Figuren: rechtzeitig laden */
+export function figurenZu(type: BuildingId): readonly string[] {
+  if (type === 'schaffarm') return TIERE.sheep;
+  if (type === 'schweinezucht') return TIERE.pigs;
+  return BUILDINGS[type].trains ? Object.values(SOLDATEN).flatMap((s) => (s.dazu ? [s.art, s.dazu] : [s.art])) : [];
+}
 
 /** Besonderheiten je Art (alles andere steht in der JSON-Datei des Modells) */
 interface ArtWahl {
@@ -659,7 +667,9 @@ export class FigurenEbene {
 
   constructor() { this.group.add(this.fuss.mesh); }
 
-  setze(liste: Map<string, Eintrag>) { this.liste = liste; }
+  /** Modelliste noch unterwegs: Bis sie da ist, weiß niemand, ob es ein Modell gibt */
+  offen = true;
+  setze(liste: Map<string, Eintrag>) { this.liste = liste; this.offen = false; }
   /** steht die Art in der Liste (also: gibt es ein Modell)? */
   gibt(id: string): boolean { return this.liste.has(id); }
 
@@ -672,11 +682,27 @@ export class FigurenEbene {
   }
   /** sind alle diese Arten da? (stößt das Laden aller an) */
   bereit(...ids: (string | undefined)[]): boolean { let ok = true; for (const id of ids) if (id && !this.art(id)) ok = false; return ok; }
+  /**
+   * Fehlt noch ein Modell, das aber unterwegs ist? Dann zeichnen Leute, Tiere, Karren und Soldaten lieber einen Augenblick nichts als
+   * die alten einfachen Figuren (Regel 19). Die gibt es nur noch, wenn ein Modell wirklich nicht zu bekommen ist.
+   */
+  kommt(...ids: (string | undefined)[]): boolean {
+    let fehlt = false;
+    for (const id of ids) {
+      if (!id || this.art(id)) continue;
+      if (this.arten.get(id) === false || (!this.offen && !this.liste.has(id))) return false;
+      fehlt = true;
+    }
+    return fehlt;
+  }
+  /** Wartezeiten (ms) bis zum nächsten Versuch, wenn das Laden misslingt (Funkloch); für Tests änderbar */
+  nochmal = [1500, 5000, 15000];
 
   private async hole(id: string) {
     const e = this.liste.get(id)!;
     try {
-      const d = await this.lade(e.file);
+      let d = await this.lade(e.file);
+      for (const ms of this.nochmal) { if (d) break; await new Promise((r) => setTimeout(r, ms)); d = await this.lade(e.file); }
       if (!d) throw new Error('Datei fehlt');
       const g = new THREE.Group();
       const a = new FigurArt({ ...(e.meta ?? { id }), id }, d, g);
