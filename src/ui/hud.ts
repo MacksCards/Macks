@@ -557,6 +557,9 @@ export class Hud {
     const b = this.ui.selected;
     // Gebäude: Oberkante wie beim Auswahl-Dreieck, Halbmesser bis zu den Ecken der Grundfläche
     if (b) { const [bx, by] = this.ui.g.center(b), an = v.selAnchor; add(bx, LAND_Y, an.on ? an.p.y : LAND_Y + 2.5, by, BUILDINGS[b.type].size * 0.71); }
+    // Inselschild oben links (ui/inselkarte.ts)
+    const sr = document.getElementById('inselschild')?.getBoundingClientRect();
+    if (sr && sr.width) out.push({ l: sr.left, t: sr.top, r: sr.right, b: sr.bottom });
     if (this.arrowTo) for (const [id, w] of v.mitteSyms) {
       const il = this.ui.g.islands[id];
       if (!il || il.cx !== this.arrowTo[0] || il.cy !== this.arrowTo[1]) continue;

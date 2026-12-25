@@ -6,14 +6,14 @@
 // Regel 13: Gesten bauen nie aus Versehen – Bereiche entstehen aus zwei Tipps und werden mit ✓ bestätigt.
 import './build.css';
 import { BUILDINGS, BuildingId, CATEGORIES, Category, Cost, TIERS } from '../data';
-import { Building, HUMAN, UNDO_SECONDS, turnOf, turnable } from '../game';
+import { Building, HUMAN, UNDO_SECONDS, turnOf, drehGrund, turnable } from '../game';
 import { T } from '../world';
 import { FELD_PREIS, abrissFelder, feldBedarf, feldErtrag, hatFelder, weideVerlust } from '../felder';
 import { clampSpan, everBuilt, fieldPlan, markBuilt } from '../bedienung';
 import { sound } from '../audio';
 import { placeClear } from '../render/trees';
 import type { UI } from '../ui';
-import { $, costText, el } from './util';
+import { $, costText, el, kleinAnfang } from './util';
 
 export type Mode =
   | { kind: 'none' }
@@ -189,7 +189,9 @@ export class BuildTool {
   /** ⟳: Vorschau um eine Vierteldrehung weiterdrehen und die Richtung für diese Gebäudeart merken (baut nie) */
   private turn() {
     const ui = this.ui, m = ui.mode;
-    if (m.kind !== 'build' || !turnable(m.type)) return;
+    if (m.kind !== 'build') return;
+    // Kontor, Werft und Fischer: der graue Knopf sagt, warum sie sich nicht drehen lassen
+    if (!turnable(m.type)) { ui.toast(`⟳ Nicht drehbar: ${BUILDINGS[m.type].name} ${kleinAnfang(drehGrund(m.type))}`, 'info'); return; }
     // weiter ab der Richtung, die gerade zu sehen ist
     this.turns[m.type] = ((m.has ? this.shownTurn : this.turnShown(m.type)) + 1) % 4;
     try { localStorage.setItem(TURN_KEY, JSON.stringify(this.turns)); } catch { /* nur Bequemlichkeit */ }
@@ -212,7 +214,7 @@ export class BuildTool {
     const hint = el('div', 'hint hidden', `<div id="hintText"></div>`);
     hint.id = 'hint';
     topmid.appendChild(hint);
-    const btns = el('div', 'hintbtns hidden', `<button id="roadUndo" class="btn hidden" aria-label="Letzten Schritt zurücknehmen">↶</button><button id="hintAlt" class="btn alt hidden"></button><button id="hintTurn" class="btn turn hidden" aria-label="Drehen">⟳</button><button id="hintOk" class="btn ok" aria-label="Bauen">✓</button><button id="hintX" class="btn" aria-label="Abbrechen">✕</button>`);
+    const btns = el('div', 'hintbtns hidden', `<button id="roadUndo" class="btn hidden" aria-label="Letzten Schritt zurücknehmen">↶</button><button id="hintAlt" class="btn alt hidden"></button><button id="hintTurn" class="btn turn hidden" aria-label="Drehen">⟳<small>Drehen</small></button><button id="hintOk" class="btn ok" aria-label="Bauen">✓</button><button id="hintX" class="btn" aria-label="Abbrechen">✕</button>`);
     btns.id = 'hintBtns';
     hud.appendChild(btns);
     $('#hintOk').addEventListener('click', () => this.confirm());
@@ -259,8 +261,11 @@ export class BuildTool {
     $('#hintOk').classList.toggle('hidden', !ok);
     $('#hintOk').setAttribute('aria-label', m.kind === 'frame' ? 'Wählen' : m.kind === 'demolish' ? 'Abreißen' : 'Bauen');
     $('#roadUndo').classList.add('hidden');
-    // ⟳ nur beim Bauen drehbarer Gebäude (Kontor, Werften, Fischer schauen immer zum Wasser)
-    $('#hintTurn').classList.toggle('hidden', !(m.kind === 'build' && turnable(m.type)));
+    // ⟳ beim Bauen; bei Kontor, Werften und Fischer grau (sie schauen immer zum Wasser – ein Tipp sagt es)
+    $('#hintTurn').classList.toggle('hidden', m.kind !== 'build');
+    const fest = m.kind === 'build' && !turnable(m.type);
+    $('#hintTurn').classList.toggle('fest', fest);
+    $('#hintTurn').setAttribute('aria-label', fest ? 'Drehen geht hier nicht – warum?' : 'Drehen');
     if (m.kind === 'build') v.preloadModel(m.type);
     if (m.kind === 'felder') this.showFelder(); else v.showRadius(0);
     this.updateHint();
@@ -309,7 +314,7 @@ export class BuildTool {
     if (m.kind === 'build') {
       const d = BUILDINGS[m.type];
       const chk = m.has ? g.canPlace(m.type, m.gx, m.gy) : g.canAfford(d.cost);
-      let msg = !m.has ? 'Tippe auf die Insel, wo es stehen soll.' : chk.ok ? `Nochmal auf dieselbe Stelle tippen oder ✓ zum Bauen.${turnable(m.type) ? ' ⟳ dreht.' : ''}` : `⚠️ ${chk.reason}`;
+      let msg = !m.has ? `Tippe auf die Insel, wo es stehen soll.${turnable(m.type) ? '' : ` ${drehGrund(m.type)}.`}` : chk.ok ? `Nochmal auf dieselbe Stelle tippen oder ✓ zum Bauen.${turnable(m.type) ? ' ⟳ dreht.' : ` ${drehGrund(m.type)}.`}` : `⚠️ ${chk.reason}`;
       let scale = '', felder = '';
       const weg = m.has && chk.ok ? g.felderUnter(m.gx, m.gy, d.size) : 0;
       if (weg) msg = `⚠️ ${weg} ${weg === 1 ? 'Ackerfeld geht' : 'Ackerfelder gehen'} verloren (orange). ` + msg;
@@ -504,6 +509,7 @@ export class BuildTool {
     if (cat) p.appendChild(el('h3', 'ptitle', `${cat.icon} ${cat.name}`));
     for (const d of Object.values(BUILDINGS)) {
       if (d.category !== c || !g.isUnlocked(d.id)) continue;
+      this.ui.view.preloadModel(d.id, false); // Modell schon holen, dann ist die Vorschau gleich echt
       const neu = this.isNew(d.id);
       const card = el('button', 'card', `<span class="ic">${d.icon}</span><b>${d.name}${neu ? ' <i class="neu">NEU</i>' : ''}</b><small class="cost">${costText(d.cost)}<span class="why"></span></small><small class="desc">${d.desc}</small>`);
       card.dataset.type = d.id;

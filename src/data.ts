@@ -31,7 +31,7 @@ export const GOODS: GoodDef[] = [
   { id: 'schweine', name: 'Schweine', icon: '🐖' },
   { id: 'zuckerrohr', name: 'Zuckerrohr', icon: '🎋' },
   { id: 'tabak', name: 'Tabak', icon: '🍂' },
-  { id: 'erz', name: 'Erz', icon: '🪨' },
+  { id: 'erz', name: 'Erz', icon: '⛏️' },
   { id: 'eisen', name: 'Eisen', icon: '⚙️' },
   { id: 'gold', name: 'Gold', icon: '🥇' },
   { id: 'schwerter', name: 'Schwerter', icon: '🗡️' },

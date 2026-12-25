@@ -81,6 +81,11 @@ export interface Building {
   pflanzT?: number;
 }
 
+/** nach so vielen Sekunden mit leerem Lager (und ohne Herstellung) gilt eine Ware für die Bewohner als fehlend */
+const LEER_MERKEN = 20;
+/** Waren, die Bewohner irgendeiner Stufe verbrauchen */
+const BEWOHNER_WAREN = [...new Set(TIERS.flatMap((t) => Object.keys(t.consumes)))] as GoodId[];
+
 /**
  * Lässt sich diese Gebäudeart drehen (Regel 18)? Nicht: Kontor, Werften und Fischerhütte (schauen immer zum
  * Wasser), Wege, Mauern und Tore (richten sich nach ihren Nachbarn) und die Hütten der Ureinwohner.
@@ -91,6 +96,12 @@ export function turnable(type: BuildingId): boolean {
 }
 const NO_TURN = new Set<BuildingId>(['kontor', 'werft', 'grosswerft', 'fischer', 'weg', 'steinweg', 'palisade', 'steinmauer',
   'holztor', 'steintor_klein', 'steintor', 'huette', 'haeuptling']);
+
+/** Warum sich diese Gebäudeart nicht drehen lässt, als Satz für den Spieler ('' = sie lässt sich drehen) */
+export function drehGrund(type: BuildingId): string {
+  if (turnable(type)) return '';
+  return type === 'kontor' || type === 'werft' || type === 'grosswerft' || type === 'fischer' ? 'Schaut immer zum Wasser' : 'Richtet sich nach den Nachbarn';
+}
 
 /** Drehung eines Gebäudes (0–3): gespeicherte Drehung, sonst die Grundrichtung (Wohnhäuser verschieden, sonst 0) */
 export function turnOf(b: { type: BuildingId; id: number; rot?: number }): number {
@@ -516,6 +527,9 @@ export class Game {
   /** Verbrauch der Bewohner je Ware und Minute, je Besitzer und Insel (einmal je Spielsekunde neu gezählt) */
   private useCache = new Map<string, Partial<Record<GoodId, number>>>();
   private useT = -1;
+  /** je Lager („besitzer:insel“) und Ware: Sekunden ohne Vorrat und ohne Herstellung (siehe tickLeer; nicht gespeichert) */
+  private leer = new Map<string, Partial<Record<GoodId, number>>>();
+  private leerT = 1; // gleich beim ersten Rechenschritt zählen (auch nach dem Laden)
   /** letzte Meldung „Bewohner ziehen aus“ je Insel (Spielzeit), damit sie nicht ständig kommt */
   private leaveMsgT = new Map<string, number>();
 
@@ -2479,13 +2493,13 @@ export class Game {
     return v;
   }
 
-  /** Wie gut ein Haus mit Waren versorgt ist (0..1): Grundbedarf zählt doppelt */
-  supplyShare(h: Building): number {
+  /** Wie gut ein Haus mit Waren versorgt ist (0..1): Grundbedarf zählt doppelt. ohne = Waren, die als fehlend gelten sollen */
+  supplyShare(h: Building, ohne?: readonly GoodId[]): number {
     const tier = TIERS[h.tier];
     let sum = 0, n = 0;
     for (const g of Object.keys(tier.consumes) as GoodId[]) {
       const w = tier.core.includes(g) ? 2 : 1;
-      sum += w * Math.max(0, Math.min(1, h.need[g] ?? 1));
+      sum += ohne?.includes(g) ? 0 : w * Math.max(0, Math.min(1, h.need[g] ?? 1));
       n += w;
     }
     return n ? sum / n : 1;
@@ -2493,9 +2507,24 @@ export class Game {
 
   /** Höchster Steuersatz (%), den die Bewohner dieses Hauses klaglos zahlen: voll versorgt der Höchstsatz der
    *  Stufe, mit fehlenden Waren deutlich weniger (z. B. Bürger mit der Hälfte ihrer Waren etwa 20 %) */
-  bearableTax(h: Building): number {
-    const s = this.supplyShare(h);
+  bearableTax(h: Building, ohne?: readonly GoodId[]): number {
+    const s = this.supplyShare(h, ohne);
     return TIERS[h.tier].maxTax * (0.25 + 0.75 * s * s);
+  }
+
+  /**
+   * Zufriedenheit (0..1), auf die ein Haus gerade zusteuert: Waren, öffentliche Gebäude, Steuern, Hunger (siehe tickHouse).
+   * ohne = Waren, die im Lager fehlen: so weiß die Anzeige schon jetzt, wohin die Zufriedenheit sinkt.
+   */
+  happyZiel(h: Building, ohne?: readonly GoodId[]): number {
+    const tier = TIERS[h.tier], cov = this.coverage.get(h.id);
+    const svcFrac = tier.services.filter((s) => cov?.has(s)).length / tier.services.length;
+    let target = this.supplyShare(h, ohne) * 0.7 + svcFrac * 0.3;
+    const over = this.taxRate(h.tier, h.owner) - this.bearableTax(h, ohne);
+    if (over > 0) target -= over * 0.03 + Math.max(0, over - 5) * 0.03;
+    else target += Math.min(0.1, -over * 0.01);
+    if (this.hungry(h) || ohne?.includes('nahrung')) target = Math.min(target, 0.3);
+    return Math.max(0, Math.min(1, target));
   }
 
   /** Hungert das Haus? (Nahrung fehlt schon eine Weile) */
@@ -2505,6 +2534,25 @@ export class Game {
   houseTax(h: Building): number {
     const t = TIERS[h.tier];
     return h.residents * t.tax * (this.taxRate(h.tier, h.owner) / t.taxStd) * Math.pow(Math.max(0, Math.min(1, h.happy)), 1.3);
+  }
+
+  /** Seit wie vielen Sekunden liegt von dieser Ware nichts im Lager (unter 1 t), ohne dass ein Betrieb der Insel sie herstellt? */
+  private leerSeit(owner: number, island: number, g: GoodId): number {
+    return this.leer.get(`${owner}:${island}`)?.[g] ?? 0;
+  }
+
+  /** leere Lager weiterzählen (einmal je Spielsekunde, für alle Besitzer gleich) */
+  private tickLeer(dt: number) {
+    const da = new Set<string>();
+    for (const b of this.buildings) {
+      const p = this.def(b).prod;
+      if (p && !b.off && b.active > 0.02) da.add(`${b.owner}:${b.island}:${p.output}`);
+    }
+    for (const [key, l] of Object.entries(this.lager)) {
+      let m = this.leer.get(key);
+      if (!m) { m = {}; this.leer.set(key, m); }
+      for (const g of BEWOHNER_WAREN) m[g] = l[g] >= 1 || da.has(`${key}:${g}`) ? 0 : (m[g] ?? 0) + dt;
+    }
   }
 
   /** Verbrauch der Bewohner einer Insel je Ware und Minute (einmal je Spielsekunde neu gezählt) */
@@ -2639,6 +2687,8 @@ export class Game {
       for (const s of this.myShips()) this.reveal(s.x, s.y, SHIP_SIGHT);
       if (this.seenDirty) { this.seenDirty = false; this.ev.seen(); }
     }
+    this.leerT += dt;
+    if (this.leerT >= 1) { this.tickLeer(this.leerT); this.leerT = 0; }
     for (const b of this.buildings) {
       if (b.type === 'haus') this.tickHouse(b, dt);
       else if (this.def(b).prod) this.tickProduction(b, dt);
@@ -2835,20 +2885,17 @@ export class Game {
         if (l && l[g] >= 1) { l[g] -= 1; h.demand[g]! -= 1; h.short[g] = false; }
         else { h.short[g] = true; break; }
       }
+      // Lager schon eine Weile leer und kein Nachschub: das merken die Bewohner bald – nicht erst nach Minuten,
+      // wenn wieder eine ganze Tonne fällig ist. Kommt etwas an, ist es gleich wieder gut.
+      // Einmal gemerkt, gilt es weiter, solange nichts da ist (auch nach dem Laden eines Spielstands).
+      if (h.demand[g]! < 1) { const leer = this.leerSeit(h.owner, h.island, g); h.short[g] = leer >= LEER_MERKEN || (leer > 0 && !!h.short[g]); }
       const target = h.short[g] ? 0 : 1;
       const cur = h.need[g] ?? 1;
       h.need[g] = cur + (target - cur) * Math.min(1, dt / 25);
     }
-    const cov = this.coverage.get(h.id) ?? new Set();
-    const svcFrac = tier.services.filter((s) => cov.has(s)).length / tier.services.length;
-    const supply = this.supplyShare(h);
-    let target = supply * 0.7 + svcFrac * 0.3;
+    const supply = this.supplyShare(h), hunger = this.hungry(h);
     const over = this.taxRate(h.tier, h.owner) - this.bearableTax(h);
-    if (over > 0) target -= over * 0.03 + Math.max(0, over - 5) * 0.03;
-    else target += Math.min(0.1, -over * 0.01);
-    const hunger = this.hungry(h);
-    if (hunger) target = Math.min(target, 0.3);
-    target = Math.max(0, Math.min(1, target));
+    const target = this.happyZiel(h);
     h.happy += (target - h.happy) * Math.min(1, dt / 8);
 
     if (h.happy > 0.85 && h.residents < tier.maxResidents) {

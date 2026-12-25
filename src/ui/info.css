@@ -35,6 +35,10 @@
 .info .ifoot:has(> .btn.turn:first-child):not(:has(> .btn:nth-child(4))) > .btn:nth-child(3):last-child { grid-column: auto; }
 .info .ifoot .btn.turn { padding: 2px; font-size: 20px; line-height: 1; }
 .info .ifoot .btn.turn small { font-size: 11px; margin-top: 1px; }
+.info .btn.fest { opacity: .62; border-style: dashed; }
+.info .ifoot .festz { grid-column: 1 / -1; margin: 0; font-size: 12.5px; line-height: 1.2; text-align: center; white-space: nowrap; }
+.info .lagerh { margin-top: 2px; }
+.info .mangel p { margin: 2px 0 4px; }
 .info .ifoot .btn { min-height: var(--tap); min-width: 0; padding: 3px 6px; font-size: 14px; line-height: 1.15; overflow-wrap: break-word; }
 .info .ifoot .btn small { display: block; font-size: 12px; font-weight: 400; color: var(--pergament-2); }
 .info .ifoot .btn.ok small { color: #dfe9c8; }

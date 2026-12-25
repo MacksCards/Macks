@@ -228,7 +228,7 @@ export class UI {
 
   private tap(x: number, y: number) {
     if (this.build.catOpen) { this.build.closeCat(); return; }
-    if (this.mode.kind !== 'none') { this.build.tap(x, y); return; }
+    if (this.mode.kind !== 'none') { this.inselkarte.klein(true); this.build.tap(x, y); return; } // selbst geöffnete Inselkarte wegklappen
     const g = this.g;
     this.selUnits = this.selUnits.filter((u) => g.units.includes(u) && u.ship === undefined);
     const sel = this.selUnits;

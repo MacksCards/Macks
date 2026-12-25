@@ -229,6 +229,8 @@ export class ShipLayer {
 
   /** Liefert ein geladenes Meshy-Schiffsmodell (Kopie) oder null */
   models: ((id: string) => THREE.Object3D | null) | null = null;
+  /** Lädt dieses Schiffsmodell noch? Dann ist statt des Schiffs nur seine Fahne an einer Stange zu sehen (nie das einfache Schiff aus Code) */
+  waiting: ((id: string) => boolean) | null = null;
   private hidden = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
   private darkMats = new Map<THREE.Material, THREE.MeshStandardMaterial>();
   /** Mastspitze je Meshy-Modell (Lage im Schiff) */
@@ -294,7 +296,17 @@ export class ShipLayer {
     ring.visible = false;
     const wake = new THREE.Mesh(this.wakeGeo, this.wakeMat);
     // echtes 3D-Modell, wenn vorhanden: das Code-Schiff bleibt unsichtbar (für Antippen und Bewegung)
-    const real = this.realModel(s.type === 'krieg_klein' || s.type === 'krieg_gross' || pirate, pirate);
+    const war = s.type === 'krieg_klein' || s.type === 'krieg_gross' || pirate;
+    const real = this.realModel(war, pirate);
+    const soon = !real && !!this.waiting?.(war ? 'schiff-krieg' : 'schiff-handel');
+    if (soon) {
+      (mesh as THREE.Mesh).material = this.hidden as unknown as THREE.MeshStandardMaterial;
+      mesh.castShadow = false; guns.visible = false;
+      // Fahnenstange aus dem Wasser: hier liegt das Schiff, gleich ist es zu sehen
+      staff.scale.set(2.2, 1 / STAFF_H, 2.2);
+      staff.position.set(0, -0.1, 0);
+      flag.position.set(0, 0.88, 0);
+    }
     if (real) {
       (mesh as THREE.Mesh).material = this.hidden as unknown as THREE.MeshStandardMaterial;
       mesh.castShadow = false; guns.visible = false; mesh.add(real);
@@ -309,7 +321,7 @@ export class ShipLayer {
     const geo = mesh.geometry;
     if (!geo.boundingBox) geo.computeBoundingBox();
     const half = real ? 0.95 : Math.max(geo.boundingBox!.max.z, -geo.boundingBox!.min.z);
-    v = { mesh, ring, wake, flag, staff, guns, key, hpFrac: 1, real: !!real, top, half };
+    v = { mesh, ring, wake, flag, staff, guns, key, hpFrac: 1, real: !!real || soon, top, half };
     this.group.add(mesh, ring, wake);
     this.views.set(s.id, v);
     return v;

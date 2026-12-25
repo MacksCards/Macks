@@ -5,6 +5,7 @@
 import './tax.css';
 import { TIERS } from '../data';
 import { Building, Game, HUMAN, TAX_MAX } from '../game';
+import { fehlendeWaren, flows } from '../stats';
 import { Live } from './live';
 import { fmt } from './util';
 
@@ -14,9 +15,13 @@ export const STEP = 5;
 /** mittlerer tragbarer Satz der Häuser einer Stufe (insel = -1: alle Inseln); null = keine Häuser */
 export function bearableOfTier(g: Game, tier: number, island = -1): number | null {
   let sum = 0, n = 0;
+  const fls = new Map<number, ReturnType<typeof flows>>();
   for (const b of g.buildings) {
     if (b.owner !== HUMAN || b.type !== 'haus' || b.tier !== tier || (island >= 0 && b.island !== island)) continue;
-    sum += g.bearableTax(b); n++;
+    let fl = fls.get(b.island);
+    if (!fl) { fl = flows(g, HUMAN, b.island); fls.set(b.island, fl); }
+    // fehlende Waren gleich mitrechnen (die Bewohner merken es erst nach und nach) – sonst lachte das Gesicht noch
+    sum += g.bearableTax(b, fehlendeWaren(g, b, fl)); n++;
   }
   return n ? sum / n : null;
 }
