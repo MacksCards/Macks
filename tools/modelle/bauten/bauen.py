@@ -12,7 +12,7 @@ import numpy as np
 
 HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HIER, '..'))
-from bauten import oberflaechen, modelle, werkstaetten  # noqa: E402,F401  (werkstaetten trägt seine Gebäude in modelle.MODELLE ein)
+from bauten import oberflaechen, modelle, werkstaetten, plantagen, oeffentlich  # noqa: E402,F401  (jede Datei trägt ihre Gebäude in modelle.MODELLE ein)
 from dorf import netzbau  # noqa: E402
 
 

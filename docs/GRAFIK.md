@@ -119,6 +119,19 @@ Werkzeugschmiede, Schwertschmiede, Büchsenmacher, Schneiderei, Goldschmied, Rum
 - **Gemessen** (Welt 5, 1100 × 620, gleiche Stadt mit allen sieben, vorher Code-Modelle; am Testrechner): Zeichenaufrufe Stadt 94 → 93, fern 78 → 77. Dreiecke Stadt 403 000 → 573 000, fern 412 000 → 582 000 (also zusammen 170 000 mehr, wenn alle sieben im Bild stehen). Bilder im Grafikspeicher unverändert (30). Je Gebäude: Werkzeugschmiede 18 700 Dreiecke, Schwertschmiede 19 300, Büchsenmacher 19 400, Rumbrennerei 25 300, Schneiderei 26 400, Goldschmied 26 400, Badehaus 36 500. Dateien 0,34 bis 0,66 MB. Bildrate auf dem iPhone noch nicht gemessen.
 - **Bilder:** `scripts/bauten-bilder.mjs` kennt jetzt `--stadt=<Gebäude, mit Komma>` und `--rauch=1` (alle Betriebe arbeiten).
 
+## Selbst modellierte Gebäude, drittes Los (G5c, Stand 25.12.2026)
+Gewürzplantage, Kakaoplantage, Baumwollplantage (je 3 × 3), Feuerwehr, Arzt (2 × 2), Galgen und Denkmal (1 × 1). Gleiche Bausteine und dieselbe Bilder-Datei `bau-stoff.glb` (unverändert).
+- **Die drei Höfe unterscheiden sich schon am Haus:**
+  - **Gewürzplantage:** ockergelbes Steinhaus mit Bogengang, Balkon und Ziegeldach; bunte Trockenmatten im Hof, Schnüre mit Pfefferschoten und Zimtbündel unter dem Strohdach, Waage und offene Säcke, runder Mahltrog mit Läuferstein, Palme, Pfefferranken.
+  - **Kakaoplantage:** Pfahlhaus mit großem Strohdach, Veranda und Hängematte; Trockenboden mit geharkten Bohnen unter einem Schiebedach auf Schienen, Gärkästen in Stufen, Berg aus gelben und roten Schoten, Hackklotz mit aufgeschlagenen Früchten, Kakaobäume mit Schoten am Stamm.
+  - **Baumwollplantage:** weißes Bretterhaus mit Säulenvorbau, Gauben und zwei Backstein-Kaminen; Scheune, aus der die Baumwolle quillt, hohe Presse mit Holzschraube und zwei langen Zugbäumen, verschnürte Ballen, voller Leiterwagen, blühende Sträucher am Zaun.
+- **Feuerwehr:** Spritzenhaus aus Backstein mit offenem Bogentor und Schild (Äxte und Eimer), Schlauchturm mit Glocke und trocknenden Schläuchen, Pumpwagen mit kupfernem Kessel, Eimerreihen, Leitern, Feuerhaken, Wasserbottich.
+- **Arzt:** Apotheke mit Bogenfenster und Gläsern, salbeigrünes Fachwerk mit Erker unter Kupferdach, goldener Schlangenstab, großer Bronzemörser, Kräutergarten in vier Beeten mit Sonnenuhr, Laube mit Kräuterbündeln, Bienenkörbe. Der Schornstein raucht immer leicht.
+- **Galgen:** Podest aus Bruchstein und Bohlen mit Falltür, Treppe und Geländer, Pranger, Laterne, zwei Raben; niemand hängt daran.
+- **Denkmal:** Bronzefigur eines Siedlers mit Axt auf hellem Steinsockel, Tafel mit Schiff, Kränze, Kette zwischen Steinpfosten. Die Figur ist der eigene Arbeiter aus `public/models/figuren/`, in seiner Haltung eingefroren und in Bronze mit Grünspan bemalt.
+- **Gemessen** (Welt 5, 1100 × 620, gleiche Stadt mit allen sieben, vorher Code-Modelle; am Testrechner): Zeichenaufrufe unverändert (Stadt 100 → 100, andere Seite 102 → 102, fern 82 → 82). Dreiecke Stadt 430 000 → 580 000, fern 437 000 → 587 000 (also zusammen 150 000 mehr, wenn alle sieben im Bild stehen). Bilder im Grafikspeicher unverändert (30). Je Gebäude: Galgen 6 700 Dreiecke, Denkmal 14 900, Feuerwehr 25 800, Arzt 29 800, Kakaoplantage 32 900, Gewürzplantage 33 500, Baumwollplantage 38 100. Dateien 0,12 bis 0,63 MB. Bildrate auf dem iPhone noch nicht gemessen.
+- **Bilder:** `scripts/bauten-bilder.mjs` kennt jetzt auch Grundstücke mit 3 × 3 und 1 × 1 Feldern.
+
 ## Nächste Grafik-Schritte
 - Figuren und Tiere: Probe (Arbeiter, Soldat, Schaf) liegt in `public/models/figuren/`, vom Nutzer am 24.12.2026 freigegeben, Einbau läuft. Dazu die übrigen Menschen und Tiere, alle mit Skelett und Bewegungen.
 - Die drei noch fehlenden Plantagen (Kakao, Baumwolle, Gewürze) selbst modellieren (`docs/OFFEN.md`, G5c).

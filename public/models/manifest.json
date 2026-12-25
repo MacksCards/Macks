@@ -699,5 +699,115 @@
     0.617
    ]
   ]
+ },
+ "gewuerzplantage": {
+  "file": "gewuerzplantage.glb",
+  "art": "gebaeude",
+  "building": "gewuerzplantage",
+  "tier": 0,
+  "size": 3,
+  "mass": true,
+  "stoff": "bau-stoff.glb",
+  "fahne": [
+   -0.438,
+   1.5,
+   -0.708
+  ]
+ },
+ "kakaoplantage": {
+  "file": "kakaoplantage.glb",
+  "art": "gebaeude",
+  "building": "kakaoplantage",
+  "tier": 0,
+  "size": 3,
+  "mass": true,
+  "stoff": "bau-stoff.glb",
+  "fahne": [
+   -0.597,
+   1.55,
+   -0.607
+  ]
+ },
+ "baumwollplantage": {
+  "file": "baumwollplantage.glb",
+  "art": "gebaeude",
+  "building": "baumwollplantage",
+  "tier": 0,
+  "size": 3,
+  "mass": true,
+  "stoff": "bau-stoff.glb",
+  "fahne": [
+   -0.593,
+   1.513,
+   -0.751
+  ]
+ },
+ "feuerwehr": {
+  "file": "feuerwehr.glb",
+  "art": "gebaeude",
+  "building": "feuerwehr",
+  "tier": 0,
+  "size": 2,
+  "mass": true,
+  "stoff": "bau-stoff.glb",
+  "fahne": [
+   0.683,
+   1.97,
+   -0.546
+  ]
+ },
+ "arzt": {
+  "file": "arzt.glb",
+  "art": "gebaeude",
+  "building": "arzt",
+  "tier": 0,
+  "size": 2,
+  "mass": true,
+  "stoff": "bau-stoff.glb",
+  "fahne": [
+   -0.153,
+   1.717,
+   -0.422
+  ],
+  "rauch": [
+   [
+    -0.631,
+    1.723,
+    -0.595
+   ],
+   [
+    -0.559,
+    1.723,
+    -0.595
+   ]
+  ]
+ },
+ "galgen": {
+  "file": "galgen.glb",
+  "art": "gebaeude",
+  "building": "galgen",
+  "tier": 0,
+  "size": 1,
+  "mass": true,
+  "stoff": "bau-stoff.glb",
+  "fahne": [
+   0.389,
+   0.852,
+   -0.389
+  ]
+ },
+ "denkmal": {
+  "file": "denkmal.glb",
+  "art": "gebaeude",
+  "building": "denkmal",
+  "tier": 0,
+  "size": 1,
+  "mass": true,
+  "stoff": "bau-stoff.glb",
+  "fahne": [
+   -0.319,
+   0.89,
+   -0.194
+  ]
  }
 }

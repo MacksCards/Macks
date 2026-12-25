@@ -96,28 +96,34 @@ def fachwerkstock(b, R, z0, z1, fenster=None, holzfarbe=1.0, fuell='putz', farbe
                     b.balken((x, 0.10, z0 - 0.018), (x, -0.014, z0 - 0.018), 0.034, 0.036, 0.95 * np.asarray(holzfarbe))
 
 
-def fachwerkgiebel(b, R, seite, z, zf, fuell='putz', farbe=KALK, holzfarbe=1.0, muster='bund', fenster=None):
-    """Giebeldreieck mit Balken. zf = Firsthöhe des Dachs. fenster = (Breite, Höhe)."""
+def fachwerkgiebel(b, R, seite, z, zf, fuell='putz', farbe=KALK, holzfarbe=1.0, muster='bund', fenster=None, kappe=1.0):
+    """Giebeldreieck mit Balken. zf = Firsthöhe des Dachs. fenster = (Breite, Höhe). kappe < 1: nur der untere Teil steht (Krüppelwalm darüber)."""
     p, q = ring(b, *R)[seite]
     with b.seite(p, q) as l:
         h = zf - z - 0.03
-        b.giebel(0, l, z, h, fuell, farbe)
+        if kappe < 1:
+            t = np.linspace(0, kappe, 4)
+            P = np.stack([np.stack([np.linspace(l / 2 * a, l - l / 2 * a, 5), np.zeros(5), np.full(5, z + h * a)], -1) for a in t])
+            b.gitter(P, P[..., 0] + 0.3, (t * h / b.bild.hoehe(fuell))[:, None], fuell, farbe, normal=(0, -1, 0))
+        else:
+            b.giebel(0, l, z, h, fuell, farbe)
         m = l / 2
         hoch = lambda x: z + h * (1 - abs(x - m) / m)  # noqa: E731
         weit = lambda zz: m * (1 - (zz - z) / h)  # noqa: E731
-        lagen = [z + h * 0.40, z + h * 0.70]
-        for zz in lagen:
+        lagen = [z + h * min(0.40, kappe - .03), z + h * 0.70]
+        for zz in lagen[:2 if kappe == 1 else 1]:
             b.holz((m - weit(zz), zz), (m + weit(zz), zz), 0.042, 0.016, 0, holzfarbe)
         for s in (-1, 1):
-            b.holz((m + s * 0.115, z), (m + s * 0.115, hoch(m + 0.115) - 0.03), 0.040, 0.015, 0, holzfarbe)
+            b.holz((m + s * 0.115, z), (m + s * 0.115, min(hoch(m + 0.115) - 0.03, z + h * kappe)), 0.040, 0.015, 0, holzfarbe)
             if muster == 'bund':
                 b.holz((m + s * weit(lagen[0]) * 0.98, z + 0.02), (m + s * 0.13, lagen[0]), 0.034, 0.013, 0, holzfarbe)
             else:       # Rauten
                 x0, x1 = m + s * 0.135, m + s * weit(lagen[0])
                 b.holz((x0, z + 0.03), (x1, lagen[0] - 0.02), 0.032, 0.013, 0, holzfarbe)
                 b.holz((x1, z + 0.03), (x0, lagen[0] - 0.02), 0.032, 0.012, 0, holzfarbe)
-            b.holz((m + s * (m - 0.01), z), (m + s * 0.01, z + h - 0.005), 0.05, 0.020, 0, holzfarbe)
-        b.holz((m, lagen[1]), (m, z + h - 0.03), 0.036, 0.014, 0, holzfarbe)
+            b.holz((m + s * (m - 0.01), z), (m + s * (m - 0.01) * (1 - kappe) + s * 0.01 * kappe, z + (h - 0.005) * kappe), 0.05, 0.020, 0, holzfarbe)
+        if kappe == 1:
+            b.holz((m, lagen[1]), (m, z + h - 0.03), 0.036, 0.014, 0, holzfarbe)
         if fenster:
             b.fenster(m, z + 0.05, *fenster, 0, rahmen=0.018, bank='balken')
 

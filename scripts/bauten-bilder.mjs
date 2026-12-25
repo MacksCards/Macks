@@ -24,8 +24,10 @@ await page.route('**/fonts.g*apis.com/**', (r) => r.abort());
 await page.route('**/fonts.gstatic.com/**', (r) => r.abort());
 await page.goto(`http://localhost:${port}/`);
 await page.waitForFunction(() => window.__view && window.__game && window.__ui, null, { timeout: 120000 });
+// Grundfläche: Marktplatz und Höfe 3 × 3, Denkmal, Galgen und Brunnen 1 × 1, alles andere 2 × 2
+const GROSS = { markt: 3, kontor: 3, badehaus: 3, tabakplantage: 3, weingut: 3, getreidefarm: 3, zuckerrohrplantage: 3, gewuerzplantage: 3, kakaoplantage: 3, baumwollplantage: 3, galgen: 1, denkmal: 1, brunnen: 1 };
 const STADT = flag.stadt?.split(',') ?? ['markt', 'weberei', 'baeckerei', 'fleischerei', 'haus0', 'haus1', 'jagdhuette', 'brauerei', 'kapelle', 'haus2'], BERG = ['steinbruch', 'erzmine', 'tiefeErzmine', 'goldmine'];
-const orte = await page.evaluate(async ([welt, STADT, BERG]) => {
+const orte = await page.evaluate(async ([welt, STADT, BERG, GROSS]) => {
   const G = window.__game().constructor, g = G.create(welt, 0), v = window.__view;
   window.__ui.onNewGame(g); window.__ui.closeModal();
   await new Promise((r) => { const t0 = performance.now(); const f = () => (!v.preparing || performance.now() - t0 > 90000) ? r() : setTimeout(f, 50); f(); });
@@ -33,7 +35,7 @@ const orte = await page.evaluate(async ([welt, STADT, BERG]) => {
   g.speed = 0; g.seen.fill(1);
   for (const i of g.islands) g.reveal?.(i.x0, i.y0, 1);
   g.ev.seen?.();
-  const frei = (x, y, n) => { const gr = (b) => (['markt', 'kontor', 'badehaus'].includes(b.type) ? 3 : 2); return !g.buildings.some((b) => x < b.x + gr(b) && x + n > b.x && y < b.y + gr(b) && y + n > b.y) && !belegt.some(([a, c]) => a >= x && a < x + n && c >= y && c < y + n); };
+  const frei = (x, y, n) => { const gr = (b) => (GROSS[b.type] ?? 2); return !g.buildings.some((b) => x < b.x + gr(b) && x + n > b.x && y < b.y + gr(b) && y + n > b.y) && !belegt.some(([a, c]) => a >= x && a < x + n && c >= y && c < y + n); };
   const belegt = [];
   g.isUnlocked = () => true; g.isReady = () => true; g.fertility = () => 1;
   const berge = (i) => { let n = 0; for (let k = 0; k < g.tiles.length; k++) if (g.islandOf[k] === i.id && g.tiles[k] === 4) n++; return n; };
@@ -44,7 +46,7 @@ const orte = await page.evaluate(async ([welt, STADT, BERG]) => {
   g.players[0].money = 1e6; const lager = (g.lager[`0:${isl.id}`] ??= {}); for (const w of ['holz', 'stein', 'werkzeug']) lager[w] = 500;
   const orte = {}, neu = [];
   const setz = (t, ziel, art = t, berg = false) => {
-    const n = t === 'markt' || t === 'badehaus' ? 3 : 2;
+    const n = GROSS[t] ?? 2;
     let f = null, bd = 1e9;
     for (let y = isl.y0; y <= isl.y1; y++) for (let x = isl.x0; x <= isl.x1; x++) {
       const d = Math.hypot(x - ziel[0], y - ziel[1]); if (d >= bd || !frei(x, y, n)) continue;
@@ -82,7 +84,7 @@ const orte = await page.evaluate(async ([welt, STADT, BERG]) => {
   window.bild = (n = 1, dt = 0) => { for (let i = 0; i < n; i++) { uhr += 0.05; v.frame(uhr, dt); } };
   window.schau = (x, z, dist, yaw) => { const r = v.rig; r.tx = x; r.tz = z; r.dist = dist; r.yaw = yaw; v.updateCamera(); };
   return { orte };
-}, [+(flag.welt || 5), STADT, BERG]);
+}, [+(flag.welt || 5), STADT, BERG, GROSS]);
 console.log(Object.keys(orte.orte).join(' '));
 const zeig = async (name, x, z, d, yaw) => {
   await page.evaluate(([x, z, d, yaw]) => { window.schau(x, z, d, yaw); window.bild(4, 0.05); }, [x, z, d, yaw]);
