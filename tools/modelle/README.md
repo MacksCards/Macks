@@ -142,6 +142,21 @@ node tools/modelle/dorf/schau.mjs public/models/dorf.glb <bild.png> [huette-a,bo
 - `modelle.py`: die vier Häuser und sechs Teile (Feuerstelle, Sitzplatz, Boot, Netzgestell, Fischgestell, Speicher). Vorderseite −y, Boden z = 0.
 - Neue Teile: Funktion in `modelle.py`, in `MODELLE` oder `TEILE` eintragen; Häuser zusätzlich in `public/models/manifest.json` (`knoten`, `size` = größte Breite ÷ 0,96, `hoehe`).
 
+## Gebäude der Siedler (`bauten/`)
+
+Wie das Dorf, aber die Bilder liegen in **einer** gemeinsamen Datei für alle Gebäude; jede Gebäude-Datei enthält nur die Form.
+
+```bash
+$BLENDER_PY tools/modelle/bauten/bauen.py <ordner> [bilder[=ziegel,fels]] [nur=weberei,markt] [grob]
+node tools/modelle/bauten/schau.mjs <bild.png> weberei markt --ordner=<ordner>/roh [--winkel=35,215] [--steil=35] [--nah=1.75] [--reihe]
+PAKETE=<ordner mit npm-paketen> node tools/modelle/bauten/einbauen.mjs <ordner> [weberei …]
+```
+
+- `oberflaechen.py`: die gemeinsamen Streifen (1024 × 4096, 512 Bildpunkte je Feld): Bruchstein, Quader, Putz, Backstein, Balken, Bretter, Ziegel, Schindeln, Pflaster, Fels, Tuch, Eisen, Fell, Fleisch, Erz, Gold, Wasser, Fenster, Türen und mehr. Alles gerechnet (etwa 20 Sekunden). Der Platz ist voll; Neues über Punktfarben auf `glatt`, `tuch`, `bretter`.
+- `baukasten.py` (`Werk`): `wand` mit Öffnungen, `fachwerk`, `giebel`, `ecke`, `satteldach`, `pultdach`, `schornstein` (merkt sich den Rauchpunkt), `fenster`, `tuer`, `bretterwand`, `felswand`, `brocken`, `steinblock`, `plane`, `tuchbahn`, `fass`, `kiste`, `sack`, `korb`, `rad`, `leiter`, `handkarren`, `gras`, `umriss` (ausgesägtes Brett), `wimpelmast` (dort hängt die Fahne in Besitzerfarbe).
+- `modelle.py`: ein Gebäude je Funktion, eingetragen in `MODELLE`; Grundstücke größer als 2 × 2 in `FELDER`. Vorderseite −y, Boden z = 0, ein Feld = 1, ein Mensch ist 0,5 hoch; Mauern reichen bis −0,45 (Hang). Was über das Grundstück ragt, wird beim Bauen gleichmäßig verkleinert.
+- Raucht der Betrieb, muss seine Art in `SMOKE_STYLE` (`src/render/citysigns.ts`) stehen.
+
 ## Schaf (`schaf/`)
 
 `$BLENDER_PY tools/modelle/schaf/bauen.py <arbeitsordner>` baut alles; einzelne Stufen anhängen, um Zeit zu sparen

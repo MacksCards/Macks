@@ -350,6 +350,7 @@ export class View {
     }
     this.terrain = new Terrain(g);
     this.scene.add(this.terrain.group);
+    this.kerben(); // vor Bäumen und Gras, damit sie auf dem richtigen Boden stehen
     if (!this.ships) { this.ships = new ShipLayer(g); this.scene.add(this.ships.group); this.ships.models = (id) => this.lib.other(id); }
     const h = (x: number, z: number) => this.terrain.heightAt(x, z);
     if (!this.carts) { this.carts = new CartLayer(g, h); this.scene.add(this.carts.group); } else this.carts.setGame(g, h);
@@ -839,12 +840,25 @@ export class View {
     return this.g.players[owner]?.color ?? 0x2f6fd0;
   }
 
+  /** Bauplätze von Steinbruch und Minen in den Hang schneiden (mit Vorschau: auch dort, wo gerade gebaut werden soll) */
+  private kerben(vorschau?: { x: number; y: number; s: number }, um?: Building) {
+    const list = this.g.buildings.filter((b) => BUILDINGS[b.type].needs === 'berg' && this.g.byId.has(b.id)).map((b) => ({ x: b.x, y: b.y, s: BUILDINGS[b.type].size }));
+    if (vorschau) list.push(vorschau);
+    this.ghostKerbe = !!vorschau;
+    if (this.terrain.setKerben(list)) this.dirty = true;
+    // Bäume und Gras ringsum auf den neuen Boden stellen (die Kerbe reicht drei Felder über den Bauplatz hinaus)
+    if (um) for (const dy of [-3, 0, 4]) for (const dx of [-3, 0, 4]) if (this.g.inMap(um.x + dx, um.y + dy)) this.veg.markTile(this.g.idx(um.x + dx, um.y + dy));
+  }
+  /** liegt gerade eine Kerbe für die Bauvorschau im Hang? */
+  private ghostKerbe = false;
+
   /**
    * Gebäude darstellen. neighbors = true heißt „wirklich neu gebaut“ (Ereignis aus dem Spiel): dann auch
    * Mauer-Nachbarn anpassen und – wenn es im Bild ist – die kurze Bau-Animation zeigen.
    */
   addBuilding(b: Building, neighbors = true) {
     const d = BUILDINGS[b.type];
+    if (d.needs === 'berg') this.kerben(undefined, neighbors ? b : undefined);
     const isWall = WALLS.has(b.type), isGate = !!d.gate;
     const mask = isWall ? this.wallMask(b) : isGate ? this.gateTurn(b) : 0;
     const level = b.level ?? 0;
@@ -988,6 +1002,7 @@ export class View {
   removeBuilding(b: Building, neighbors = true) {
     const v = this.views.get(b.id);
     if (!v) return;
+    if (neighbors && BUILDINGS[b.type].needs === 'berg') this.kerben(undefined, b); // der Hang kommt zurück
     this.anims.finish(b.id, false);
     this.anims.detach(v.mesh);
     this.views.delete(b.id);
@@ -1227,6 +1242,8 @@ export class View {
    */
   setGhost(type: BuildingId | null, x = 0, y = 0, ok = true, turn = 0) {
     this.dirty = true;
+    if (type && ok && BUILDINGS[type].needs === 'berg') this.kerben({ x, y, s: BUILDINGS[type].size });
+    else if (this.ghostKerbe) this.kerben();
     if (!type) {
       if (this.ghost) this.scene.remove(this.ghost);
       this.ghost = null;

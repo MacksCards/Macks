@@ -5,7 +5,7 @@ Ziel (Regel 2 + 6 in CLAUDE.md): realistischer, detailreicher Look wie die moder
 ## Arbeitsteilung
 | Was | Wer / womit |
 |---|---|
-| Neue Modelle: Menschen, Soldaten, Tiere, die 16 fehlenden Gebäude | **Claude selbst** in Blender (Werkbank `tools/modelle/`, Ablauf in `tools/modelle/README.md`): fein modellieren, leichte Fassung fürs Handy, Oberflächen übertragen, Skelett, Bewegungen, Prüfer, Bilder im Spiel-Licht |
+| Neue Modelle: Menschen, Soldaten, Tiere, die Gebäude ohne eigenes Modell (sechs Arten und zwei Minen fertig, zehn offen) | **Claude selbst** in Blender (Werkbank `tools/modelle/`, Ablauf in `tools/modelle/README.md`): fein modellieren, leichte Fassung fürs Handy, Oberflächen übertragen, Skelett, Bewegungen, Prüfer, Bilder im Spiel-Licht |
 | Vorhandene Gebäude- und Schiffsmodelle | vom KI-Dienst **Meshy** (gekündigt am 23.12.2026, Regel 20) – sie bleiben im Spiel, es kommen keine neuen dazu |
 | Insel, Berge, Strand, Gras, Wege, Wasser, Wellen, Himmel, Licht, Schatten, Wind, Rauch | Claude per Programm (`src/render/terrain.ts`, `water.ts`, `border.ts`, `vegetation.ts`, `scene.ts`) |
 | Platzhalter, solange ein Modell fehlt | einfache Modelle aus Code (`src/render/models/`) |
@@ -95,7 +95,17 @@ Alles selbst modelliert und berechnet, keine fremden Modelle oder Bilder. Leitge
 - **Gemessen** (Welt 3, 1100 × 620, gleiche Ansichten vorher/nachher; vorher = schlichte Ersatzhäuser im Wald): nah 51 → 53 Zeichenaufrufe und 526 000 → 550 000 Dreiecke, Spielabstand 65 → 66 und 279 000 → 341 000, fern 64 → 68 und 309 000 → 371 000. Beim Aufbau einer Welt kommen einmalig etwa 20 ms dazu (Lageplan und Pfadbild, am Testrechner). Bildrate auf dem iPhone noch nicht gemessen.
 - **Bilder und Messung:** `PORT=4194 node scripts/dorf-bilder.mjs <ordner>` (nah, Spielabstand, fern, Strand; `--welt`, `--dorf`, `--punkt`).
 
+## Selbst modellierte Gebäude (G5c, erstes Los, Stand 24.12.2026)
+Marktplatz, Weberei, Jagdhütte, Fleischerei, Steinbruch, Erzmine, Tiefe Erzmine und Goldmine. Alles selbst modelliert und berechnet, keine fremden Modelle oder Bilder; Tücher in Ocker, Salbei, Walnuss, Leinen und verblichenem Rosé, kein Rot und kein Blau (Spielerfarben).
+- **Aussehen:** Dächer aus einzeln gelegten Ziegeln oder Schindeln (jeder etwas anders gedreht, gefärbt, bemoost), Fachwerk mit Holznägeln, Bruchstein mit Eckquadern, tief sitzende Fenster und Türen, dunkle Ecken und Spritzwasser unten. Man erkennt den Betrieb am Hof: Tuchbahnen, Färbekessel und Webstuhl; Schweinehälften, Schinken, Räucherkamin; Fellrahmen, Geweih, Zielscheibe; Tretradkran und Steinblöcke; Stollen mit Türstöcken, Gleis und Lore, dazu Förderturm (tief) oder Waschrinne und Quarz mit Goldadern (Gold).
+- **Marktplatz:** Brunnen in der Mitte, vier Stände, Töpferware und Handkarren nur in den Ecken. Von der Mitte jeder Seite führt eine 0,9 Felder breite, leere Gasse zum Brunnen. Karren fahren ohnehin nur bis an den Rand des Platzes (`src/render/carts.ts` zeichnet sie nicht auf bebauten Feldern), also nie durch Stände.
+- **Ein Satz Bilder für alle:** `public/models/bau-stoff.glb` (0,9 MB, Farbe 1024 × 4096, Relief und Glanz halb so groß, zusammen etwa 32 MB Grafikspeicher). Die Gebäude-Dateien enthalten nur die Form (0,2 bis 0,6 MB, ein Zeichenaufruf je Gebäude). Weitere Gebäude kosten dadurch keinen zusätzlichen Bildspeicher.
+- **`manifest.json`:** `stoff` nennt die Bilder-Datei, `mass: true` heißt: schon in Feldern gemessen, nicht strecken, y = 0 ist der Boden (`src/render/glb.ts`). Damit entfällt auch die Höhenprüfung, an der ein flacher Platz scheitern würde.
+- **Bauplatz am Berg** (`terrain.ts`, `setKerben`): Unter Steinbruch und Minen wird der Hang eben abgetragen und steigt dahinter steil an, auch schon in der Bauvorschau. Vorher standen diese Gebäude halb im Fels. Beim Abriss kommt der alte Hang zurück.
+- **Gemessen** (Welt 5, 1100 × 620, gleiche Stadt mit den alten Code-Modellen und mit den neuen; am Testrechner): Zeichenaufrufe unverändert (Stadt 91 → 91, Bergwerke 71 → 71, fern 75 → 75). Dreiecke Stadt 415 000 → 479 000, Bergwerke 489 000 → 575 000, fern 424 000 → 488 000. Drei Bilder mehr im Grafikspeicher, gleich viele für ein oder alle neuen Gebäude. Je Gebäude: Jagdhütte 11 200 Dreiecke, Steinbruch 16 200, Goldmine 16 900, Fleischerei 17 200, Tiefe Erzmine 17 600, Erzmine 17 900, Weberei 19 100, Marktplatz 22 600 (zum Vergleich: Bäckerei 15 800, Kontor 26 500). Bildrate auf dem iPhone noch nicht gemessen.
+- **Bilder und Messung:** `PORT=4195 node scripts/bauten-bilder.mjs <ordner>` (kleine Stadt neben vorhandenen Modellen und Bergwerke am Hang; `--manifest=<alte manifest.json>` für den Vergleich).
+
 ## Nächste Grafik-Schritte
 - Figuren und Tiere: Probe (Arbeiter, Soldat, Schaf) liegt in `public/models/figuren/`, vom Nutzer am 24.12.2026 freigegeben, Einbau läuft. Dazu die übrigen Menschen und Tiere, alle mit Skelett und Bewegungen.
-- Die 16 noch fehlenden Gebäude selbst modellieren (Liste in `docs/OFFEN.md`, G5c).
+- Die zehn noch fehlenden Gebäude selbst modellieren (Liste in `docs/OFFEN.md`, G5c).
 - Test auf dem iPhone des Nutzers (Grafikspeicher, Bildrate, Akku).

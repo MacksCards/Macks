@@ -118,12 +118,12 @@ const mk = (type: BuildingId, over: Partial<Building> = {}): Building => ({
 
 // 7) Rauchpunkte der Meshy-Modelle (manifest.json „rauch“)
 {
-  const man = JSON.parse(readFileSync('public/models/manifest.json', 'utf8')) as Record<string, { building?: BuildingId; rauch?: number[][] }>;
+  const man = JSON.parse(readFileSync('public/models/manifest.json', 'utf8')) as Record<string, { building?: BuildingId; rauch?: number[][]; mass?: boolean; size?: number }>;
   const withSmoke = Object.entries(man).filter(([, e]) => e.rauch);
   check('Rauchpunkte für mehrere Meshy-Modelle', withSmoke.length >= 10, String(withSmoke.length));
   for (const [id, e] of withSmoke) {
     const okType = !!e.building && !!SMOKE_STYLE[e.building];
-    const okPts = e.rauch!.every((p) => p.length === 3 && p.every((v) => Math.abs(v) <= 1.2) && p[1] > 0.2);
+    const okPts = e.rauch!.every((p) => p.length === 3 && p.every((v) => Math.abs(v) <= (e.mass ? e.size ?? 1 : 1.2)) && p[1] > 0.2); // mass: in Feldern gemessen
     check(`${id}: raucht (Art bekannt) und Punkte liegen oben im Modell`, okType && okPts, JSON.stringify(e.rauch));
   }
   // jedes Meshy-Modell einer rauchenden Gebäudeart hat Rauchpunkte (sonst raucht das Meshy-Gebäude nie)

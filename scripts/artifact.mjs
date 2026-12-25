@@ -23,11 +23,15 @@ if (existsSync('dist/models/manifest.json')) {
   const man = JSON.parse(readFileSync('dist/models/manifest.json', 'utf8'));
   const done = new Set();
   for (const e of Object.values(man)) {
-    if (!done.has(e.file)) {
-      writeFileSync(`dist/artifact-models/${e.file}.txt`, readFileSync(`dist/models/${e.file}`).toString('base64'));
-      done.add(e.file);
+    // file = Form (und meist Bilder), stoff = geteilte Oberflächenbilder mehrerer Gebäude
+    for (const teil of ['file', 'stoff']) {
+      if (!e[teil]) continue;
+      if (!done.has(e[teil])) {
+        writeFileSync(`dist/artifact-models/${e[teil]}.txt`, readFileSync(`dist/models/${e[teil]}`).toString('base64'));
+        done.add(e[teil]);
+      }
+      e[teil] += '.txt';
     }
-    e.file = e.file + '.txt';
   }
   writeFileSync('dist/artifact-models/manifest.json', JSON.stringify(man));
   console.log('dist/artifact-models:', done.size, 'Modelle als Text');
