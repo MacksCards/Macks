@@ -41,7 +41,9 @@ const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=sw
 const WAECHTER = () => {
   window.__alt = [];
   const hat = new Set(['haus', 'kontor', 'kapelle', 'wirtshaus', 'schule', 'kirche', 'theater', 'hochschule', 'holzfaeller', 'fischer', 'schweinezucht', 'getreidefarm', 'muehle', 'baeckerei', 'schaffarm', 'weingut',
-    'tabakplantage', 'zuckerrohrplantage', 'brauerei', 'tabakwaren', 'erzschmelze', 'kanonengiesserei', 'werft', 'grosswerft', 'holzturm', 'wachturm', 'burg', 'grosseburg', 'festung', 'triumphbogen', 'huette', 'haeuptling']);
+    'tabakplantage', 'zuckerrohrplantage', 'brauerei', 'tabakwaren', 'erzschmelze', 'kanonengiesserei', 'werft', 'grosswerft', 'holzturm', 'wachturm', 'burg', 'grosseburg', 'festung', 'triumphbogen', 'huette', 'haeuptling',
+    'markt', 'weberei', 'jagdhuette', 'fleischerei', 'steinbruch', 'erzmine', 'tiefeErzmine', 'goldmine', 'schmiede', 'schwertschmiede', 'buechsenmacher', 'schneiderei', 'goldschmied', 'rumbrennerei', 'badehaus',
+    'gewuerzplantage', 'kakaoplantage', 'baumwollplantage', 'feuerwehr', 'arzt', 'galgen']);
   const see = () => {
     const v = window.__view, g = window.__game?.();
     if (!v || !g || window.__waechterAus) return;
@@ -259,7 +261,7 @@ for (const [w, h] of [[852, 393], [667, 375]].filter(([w]) => !process.argv[3] |
   await waehle(stadt.haus);
   const hz = await J(() => { const i = document.getElementById('infoBody'), b = i.querySelector('.bar i').style; return { text: i.innerText.replace(/\s+/g, ' ').slice(0, 260), breite: parseFloat(b.width), farbe: b.background }; });
   check('Haus ohne Stoffe und Alkohol: kein 😊', !hz.text.includes('😊'), hz.text);
-  check('… Balken nicht voll und nicht grün', hz.breite < 80 && !/rgb\(102, 204, 51\)|#6c3/.test(hz.farbe), `${hz.breite} %, ${hz.farbe}`);
+  check('… Balken nicht voll und nicht grün', hz.breite <= 80 && !/rgb\(102, 204, 51\)|#6c3/.test(hz.farbe), `${hz.breite} %, ${hz.farbe}`);
   check('… sagt, was fehlt und dass die Zufriedenheit sinkt', /Stoffe/.test(hz.text) && /Alkohol/.test(hz.text) && /Zufriedenheit sinkt/.test(hz.text));
   check('… „Stoffe fehlen“, nicht „Stoffe fehlt“', await J(() => { const t = document.getElementById('info').innerText.replace(/\s+/g, ' '); return /Stoffe fehlen/.test(t) && !/Stoffe fehlt/.test(t); }));
   await bild('2a-haus');
@@ -314,7 +316,7 @@ for (const [w, h] of [[852, 393], [667, 375]].filter(([w]) => !process.argv[3] |
   const alt1 = await J(() => [...new Set(window.__alt)]);
   check('Bis hier war nirgends ein altes Ersatzmodell zu sehen', alt1.length === 0, alt1.join(', '));
   for (const n of ['kontor', 'haus-0', 'haus-1', 'haus-2', 'haus-3', 'fischer', 'kapelle', 'schiff-handel']) halt.add(n);
-  // Werft: kommt nach zwei Fehlern doch noch; Fischer: kommt nie (erst nach mehreren Versuchen das Ersatzmodell)
+  // Werft: kommt nach zwei Fehlern doch noch; Fischer: lange kein Netz (bleibt Baustelle, nie das alte Modell)
   fehler.set('werft', 2); halt.delete('fischer'); fehler.set('fischer', 99);
   await J(async () => { window.__game().save(); await new Promise((r) => setTimeout(r, 2500)); });
   await page.reload();
@@ -329,8 +331,10 @@ for (const [w, h] of [[852, 393], [667, 375]].filter(([w]) => !process.argv[3] |
   frei('kontor', 'haus-0', 'haus-1', 'haus-2', 'haus-3', 'kapelle', 'schiff-handel');
   check('… dann überall echte Modelle', await warteAuf(() => { const g = window.__game(); return g.buildings.filter((b) => ['kontor', 'haus', 'kapelle'].includes(b.type) && b.owner === 0).every((b) => window.__view.views.get(b.id)?.glbKey); }, null, 40000));
   check('Werft: nach zwei Ladefehlern still erneut versucht, dann echt', await warteAuf(() => { const b = window.__game().buildings.find((x) => x.type === 'werft'); return window.__view.views.get(b.id)?.glbKey === 'werft:0'; }, null, 40000));
-  check('Auch beim Laden kein altes Ersatzmodell', altW.filter((x) => !/fischer/.test(x)).length === 0, altW.join(', '));
-  check('Fischer: lässt sich gar nicht laden – erst nach mehreren Versuchen das Ersatzmodell', await warteAuf(() => { const b = window.__game().buildings.find((x) => x.type === 'fischer'); const v = window.__view.views.get(b.id); return !v.site && !v.glbKey; }, null, 60000) && (fehler.get('fischer') ?? 0) <= 95, `${99 - (fehler.get('fischer') ?? 0)} Versuche`);
+  check('Auch beim Laden kein altes Ersatzmodell', altW.length === 0, altW.join(', '));
+  for (let i = 0; i < 90 && (fehler.get('fischer') ?? 0) > 93; i++) await page.waitForTimeout(1000);
+  const fi = await J(() => { const b = window.__game().buildings.find((x) => x.type === 'fischer'), v = window.__view.views.get(b.id); return { site: !!v.site, glb: v.glbKey ?? null, alt: [...new Set(window.__alt)] }; });
+  check('Fischer: lässt sich lange nicht laden – bleibt Baustelle, nie das alte Modell', fi.site && !fi.glb && !fi.alt.length && (fehler.get('fischer') ?? 0) <= 93, `${99 - (fehler.get('fischer') ?? 0)} Versuche, ${JSON.stringify(fi)}`);
   fehler.delete('fischer');
   check('… und sobald es geht, doch das echte', await warteAuf(() => { const b = window.__game().buildings.find((x) => x.type === 'fischer'); return window.__view.views.get(b.id)?.glbKey === 'fischer:0'; }, null, 60000));
   await page.waitForTimeout(2200);

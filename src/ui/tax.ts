@@ -103,12 +103,15 @@ export function reachedTiers(g: Game): boolean[] {
   return r;
 }
 
+/** Trägt schon eine Stufe ihren Steuersatz nicht mehr? Dann nicht zu noch höheren Steuern raten */
+const zuHoch = (g: Game) => TIERS.some((_, i) => { const b = bearableOfTier(g, i); return b !== null && g.taxRate(i) > b; });
+
 /** Hinweis „Kasse leer? Steuern erhöhen“, wenn das Geld schwindet; '' = alles gut */
 export function cashHint(g: Game): string {
   const inc = g.incomePerMinute();
   const bal = inc.tax - inc.upkeep;
-  if (g.money < 0) return `💸 Kasse im Minus! Steuern erhöhen, Betriebe ohne Arbeit ruhen lassen oder Waren verkaufen. Über 10 000 Taler Schulden für 10 Minuten bedeuten Bankrott.`;
-  if (bal < 0) return `💸 Du gibst mehr aus, als du einnimmst (−${fmt(-bal)} je Minute). Kasse leer? Steuern erhöhen – solange die Gesichter lachen, bleiben alle.`;
+  if (g.money < 0) return `💸 Kasse im Minus! ${zuHoch(g) ? 'Die Steuern sind schon zu hoch: Fehlende Waren besorgen, Betriebe' : 'Steuern erhöhen, Betriebe'} ohne Arbeit ruhen lassen oder Waren verkaufen. Über 10 000 Taler Schulden für 10 Minuten bedeuten Bankrott.`;
+  if (bal < 0) return `💸 Du gibst mehr aus, als du einnimmst (−${fmt(-bal)} je Minute). ${zuHoch(g) ? 'Die Steuern sind schon zu hoch: Sorge für fehlende Waren, lass Betriebe ohne Arbeit ruhen oder verkaufe Waren.' : 'Kasse leer? Steuern erhöhen – solange die Gesichter lachen, bleiben alle.'}`;
   return '';
 }
 

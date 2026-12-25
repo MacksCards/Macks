@@ -303,7 +303,7 @@ interface Track { x: number; y: number; ph: number; mv: number; sx: number; sz: 
   /** dorthin drängen ihn die anderen (seit seinem letzten Schritt) */
   px: number; pz: number;
   /** ist gerade dabei, Platz zu machen */
-  rueckt?: boolean }
+  rueckt?: boolean; rz?: number }
 interface Dying { group: THREE.Group; t: number; mats: THREE.Material[]; axis: THREE.Vector3 }
 /** gefallener Soldat mit Skelett: fällt, bleibt kurz liegen und versinkt dann im Boden */
 interface Gefallen { type: UnitType; id: number; x: number; z: number; dir: number; color: number; t: number; dazu?: [number, number, number] }
@@ -428,7 +428,7 @@ export class UnitLayer {
     const g = this.g, N = g.size;
     if (dt > 0 && u.path.length) {
       const w = Math.hypot(tr.ox, tr.oz), s = Math.max(0, w - dt * RUECKT) / Math.max(1e-6, w);
-      tr.ox *= s; tr.oz *= s; tr.px = tr.pz = 0;
+      tr.ox *= s; tr.oz *= s; tr.px = tr.pz = 0; tr.rz = 0;
     } else if (dt > 0) {
       let px = 0, pz = 0;
       const kx = Math.floor(x), kz = Math.floor(z);
@@ -442,10 +442,14 @@ export class UnitLayer {
         o.tr.px -= ex * eng; o.tr.pz -= ez * eng; // der andere rückt genauso weit (im nächsten Bild)
       }
       px += tr.px; pz += tr.pz; tr.px = tr.pz = 0;
-      // wer gerade zuschlägt oder schießt, rückt erst danach (sonst sähe man den Hieb nicht); kleine Reste sind keinen Schritt wert
+      // Wer tief im anderen steckt, macht gleich Platz (auch mitten im Hieb – sonst stünden schnelle Schläger für immer ineinander);
+      // wer zuschlägt, bleibt bei kleinen Überlappungen stehen, damit man den Hieb sieht; kleine Reste sind keinen Schritt wert
       const w = Math.hypot(px, pz), schlaegt = (u.atk !== undefined && g.time + g.alpha * TICK - u.atk < 0.6) || (this.zielt(u) && u.cd < 0.7);
-      if (!schlaegt && w > (tr.rueckt ? 0.02 : 0.05)) {
-        tr.rueckt = true; const s = Math.min(w / 2, dt * RUECKT) / w;
+      // eingeklemmt (Hauswand, dichtes Gedränge): nach drei Sekunden stehen bleiben statt ewig hin und her zu treten
+      if (w < 0.02) tr.rz = 0;
+      const eng = (tr.rz ?? 0) > 3 ? 0.25 : tr.rueckt ? 0.02 : schlaegt ? 0.09 : 0.05;
+      if (w > eng) {
+        tr.rueckt = true; tr.rz = (tr.rz ?? 0) + dt; const s = Math.min(w / 2, dt * RUECKT) / w;
         this.ruecke(tr, x, z, px * s, pz * s);
       } else tr.rueckt = false;
     }

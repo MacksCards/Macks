@@ -685,6 +685,27 @@ async function main() {
     for (let i = 0; i < 60; i++) { t += dt; eb.beginn(dt, dt); ul.update(t); eb.ende(kam); }
     pruefe('… beim Weiterlaufen gehen alle auf ihren Weg zurück', stand().every((s) => Math.hypot(s.x - s.u.x, s.z - s.u.y) < 0.02));
   }
+
+  // 14) Wie im Spiel: acht Schwertkämpfer (alle 0,8 s ein Hieb) bzw. vier mit zwei Reitern auf einem Punkt – auch im Dauerkampf macht jeder Platz
+  for (const arten of [Array(8).fill('infanterie'), ['infanterie', 'infanterie', 'infanterie', 'infanterie', 'reiter', 'reiter']] as UnitType[][]) {
+    const { g: w, voll: v } = neueWelt(777), eb = new FigurenEbene(), ids = ['soldat', 'pferd', 'reiter']; v();
+    eb.setze(new Map(ids.map((id) => [id, { file: id, meta: metas.get(id)! }]))); eb.lade = async (id) => ersatz(metas.get(id)!); eb.vorladen(ids); await new Promise((r) => setTimeout(r, 30));
+    const k = w.kontor(0, w.players[0].home ?? 0) ?? w.buildings.find((b) => b.type === 'kontor')!, n = BUILDINGS[k.type].size, [px, pz] = [[k.x - 0.3, k.y + n / 2], [k.x + n + 0.3, k.y + n / 2], [k.x + n / 2, k.y - 0.3], [k.x + n / 2, k.y + n + 0.3]].find(([x, y]) => { const q = w.idx(Math.floor(x), Math.floor(y)); return !w.occ[q] && (w.tiles[q] === 1 || w.tiles[q] === 2); })!;
+    w.units.length = 0;
+    arten.forEach((type, i) => w.units.push({ id: 9100 + i, type, owner: 0, x: px, y: pz, hp: 10, cd: 0.1 * (i % 3), dir: 0, path: [], target: 99999 } as unknown as (typeof w.units)[number]));
+    const ul = new UnitLayer(w, () => 0.3, eb); let t = 0, ruhe = 0, bilder = 0; const alt = new Map<number, [number, number]>();
+    const stand = () => w.units.map((u) => { const f = eb.kennt(u.type === 'reiter' ? 'pferd' : 'soldat', u.id)!; return { u, x: f.x, z: f.z, l: u.type === 'reiter' ? 0.26 : 0.15 }; });
+    for (let i = 0; i < 30 * 12; i++) {
+      t += dt; w.time += dt;
+      for (const u of w.units) { u.aim = w.time; u.cd -= dt; if (u.cd <= 0) { u.cd = u.type === 'reiter' ? 1 : 0.8; u.atk = w.time; } }
+      eb.beginn(dt, dt); ul.update(t); eb.ende(kam);
+      if (i > 30 * 4) for (const s of stand()) { const o = alt.get(s.u.id); bilder++; if (o && Math.hypot(s.x - o[0], s.z - o[1]) < 1e-4) ruhe++; }
+      for (const s of stand()) alt.set(s.u.id, [s.x, s.z]);
+    }
+    const st = stand(); let schlimm = 0; for (let a = 0; a < st.length; a++) for (let b = 0; b < a; b++) schlimm = Math.max(schlimm, st[a].l + st[b].l - Math.hypot(st[a].x - st[b].x, st[a].z - st[b].z));
+    pruefe(`Dauerkampf (${arten.length} Mann): niemand steckt im anderen`, schlimm < 0.1, `tiefste Überlappung ${schlimm.toFixed(2)} Felder`);
+    pruefe('… und nach 4 s stehen sie beim Zuschlagen still', ruhe / bilder > 0.95, `${Math.round(ruhe / bilder * 100)} % der Zeit`);
+  }
   console.log(fehler ? `\n${fehler} Prüfung(en) fehlgeschlagen` : '\nAlles in Ordnung');
   process.exit(fehler ? 1 : 0);
 }

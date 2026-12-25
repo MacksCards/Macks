@@ -500,7 +500,7 @@ export class InfoPanel {
     let h = `<h3>🏠 Haus der ${tier.name}</h3>
       <div class="row hhead"><span>Bewohner <b>${L.v(`${b.residents}\u00a0/\u00a0${tier.maxResidents}`)}</b></span><span>${L.v(s0.gesicht)} Zufrieden <b>${L.v(s0.sinkt ? `${pz(s0.jetzt)} ↘ ${pz(s0.ziel)}` : pz(s0.jetzt))}</b></span></div>
       ${L.bar(s0.jetzt, s0.farbe)}
-      <div class="mangel">${L.v(s0.fehlt.length ? `<p class="sub neg">❌ ${und(s0.fehlt)} ${verb(s0.fehlt, 'fehlt', 'fehlen')} – ${s0.sinkt ? 'die Zufriedenheit sinkt, solange das so bleibt.' : 'darum sind die Bewohner nicht richtig zufrieden.'}</p>` : '')}</div>
+      <div class="mangel">${L.v(s0.fehlt.length ? `<p class="sub neg">❌ ${und(s0.fehlt)} ${verb(s0.fehlt, 'fehlt', 'fehlen')} – ${s0.sinkt ? 'die Zufriedenheit sinkt, solange das so bleibt.' : s0.jetzt < 0.45 ? 'darum sind die Bewohner verärgert.' : 'darum sind die Bewohner nicht richtig zufrieden.'}</p>` : '')}</div>
       <div class="row"><span>🍖 Satt</span><b ${L.cls(hungry || leer ? 'neg' : '')}>${L.v(hungry ? 'Hunger!' : leer ? 'Vorrat leer!' : `${Math.round(food * 100)} %`)}</b></div>
       ${L.bar(food, hungry || leer ? '#e2553f' : food < 0.85 ? '#e8b93a' : '#7cc95a')}
       <h4>Bedürfnisse</h4><div class="chips">`;
@@ -533,7 +533,7 @@ export class InfoPanel {
     for (const s of missS) h += `<div class="lackrow"><span>❌ ${BUILDINGS[s].icon} ${BUILDINGS[s].name} fehlt</span><button class="btn" data-wsvc="${s}" aria-label="Wo ist ${BUILDINGS[s].name}?">📍 Wo?</button></div>`;
     const warn: string[] = [];
     if (hungry) warn.push('🍖 Hunger! Ohne Nahrung ziehen die Bewohner aus.');
-    if ((b.downT ?? 0) > 20 && b.tier > 0) warn.push(`🏚️ Das Haus verfällt bald zu ${TIERS[b.tier - 1].name}: ${g.houseLack(b)}.`);
+    if ((b.downT ?? 0) > 20 && b.tier > 0) warn.push(`🏚️ Das Haus verfällt bald zu einem Haus der ${TIERS[b.tier - 1].name}: ${g.houseLack(b)}.`);
     h += `<div class="warnlines">${L.v(warn.map((w) => `<p class="sub neg">${w}</p>`).join(''))}</div>`;
     if (b.tier < TIERS.length - 1) {
       const next = TIERS[b.tier + 1];

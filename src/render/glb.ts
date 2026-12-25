@@ -67,8 +67,10 @@ const MIN_DEPTH = 0.35, MIN_HEIGHT = 0.3;
  */
 const MAX_HEIGHT: Record<number, number> = { 1: 1.5, 2: 2.8, 3: 3.6 };
 
-/** Wartezeiten (Sekunden) vor dem nächsten Versuch; nach VERSUCHE Fehlschlägen kommt die Form aus Code */
-const PAUSEN = [0.7, 2, 5, 15, 40, 90, 180, 300], VERSUCHE = 4;
+/** Wartezeiten (Sekunden) vor dem nächsten Versuch (die letzte wiederholt sich). Nach VERSUCHE Fehlschlägen macht ein Modell den
+ *  anderen Platz; die Baustelle bleibt stehen, bis es da ist (Regel 19: nie das alte Klötzchen-Gebäude). Die Form aus Code kommt nur,
+ *  wenn es die Datei wirklich nicht gibt (404, oder Seite ohne Server geöffnet). */
+const PAUSEN = [0.7, 2, 5, 15, 30], VERSUCHE = 4;
 /** so lange (ms) darf eine Datei höchstens brauchen, sonst gilt der Versuch als Fehlschlag */
 const GEDULD = 60000;
 /** so viele Modelle laden höchstens zugleich (auf Vorrat weniger: das Kontor soll zuerst fertig sein) */
@@ -77,6 +79,14 @@ const ZUGLEICH = 5, ZUGLEICH_VORRAT = 2;
 const ZUERST = ['schiff-handel', 'kontor:0', 'haus:0', 'holzfaeller:0', 'fischer:0'];
 
 const warte = (s: number) => new Promise<void>((r) => setTimeout(r, s * 1000));
+/** warten – aber sofort weiter, sobald das Netz wieder da ist */
+const warteAufNetz = (s: number) => new Promise<void>((r) => {
+  const fertig = () => { clearTimeout(t); removeEventListener('online', fertig); r(); };
+  const t = setTimeout(fertig, s * 1000);
+  addEventListener('online', fertig);
+});
+/** Gibt es die Datei wirklich nicht (statt: gerade kein Netz)? */
+const gibtsNicht = (err: unknown) => location.protocol === 'file:' || /\b(404|410)\b/.test(String((err as Error)?.message ?? err));
 
 export class ModelLibrary {
   private base = 'models/';
@@ -87,8 +97,10 @@ export class ModelLibrary {
   /** Modelle, die geholt werden sollen (Wert 0 = wird jetzt gebraucht, 1 = auf Vorrat), und die gerade laden */
   private wanted = new Map<string, 0 | 1>();
   private running = new Set<string>();
-  /** mehrmals nicht geladen: Form aus Code zeigen (im Hintergrund wird weiter versucht) */
+  /** mehrmals nicht geladen: hält die anderen nicht mehr auf (im Hintergrund wird weiter versucht) */
   private failed = new Set<string>();
+  /** Dateien, die es auf dem Server nicht gibt (dann die Form aus Code) */
+  private fehlt = new Set<string>();
   /** Namen aller Modelle dieser Spieldatei – bekannt, bevor die Liste geladen ist; null = Liste ist da (oder fehlt endgültig) */
   private expected: Set<string> | null = loadLoader ? new Set(__MODELLLISTE__) : null;
   /** jede Datei nur einmal laden (mehrere Gebäude können dieselbe Datei nutzen) */
@@ -104,7 +116,7 @@ export class ModelLibrary {
   /** Nur die Liste lesen – die Modelle selbst kommen erst, wenn sie gebraucht werden */
   async load(base = 'models/') {
     this.base = base;
-    let manifest: Record<string, Entry> | null = null;
+    let manifest: Record<string, Entry> | null = null, weg = false;
     // ohne Modelle in dieser Spieldatei genügt ein Versuch, sonst still wiederholen
     for (let i = 0; !manifest; i++) {
       try {
@@ -112,11 +124,12 @@ export class ModelLibrary {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const m = await res.json();
         if (m && typeof m === 'object') manifest = m;
-      } catch { /* gleich noch einmal */ }
+      } catch (err) { weg = gibtsNicht(err); /* gleich noch einmal */ }
       if (manifest) break;
-      if (!loadLoader || i >= PAUSEN.length) { this.giveUpList(); return; }
-      if (i + 1 >= VERSUCHE) this.giveUpList();
-      await warte(PAUSEN[i]);
+      if (!loadLoader) { this.giveUpList(); return; }
+      // kein Netz: Leute und Tiere vorerst einfach, Gebäude bleiben Baustellen; gar keine Liste auf dem Server: Form aus Code
+      if (i + 1 >= VERSUCHE) { if (weg) this.giveUpList(); else this.ohneFiguren(); }
+      await warteAufNetz(PAUSEN[Math.min(i, PAUSEN.length - 1)]);
     }
     if (!Object.keys(manifest).length) { this.giveUpList(); return; }
     if (!loadLoader) { console.warn('Modelle vorhanden, aber diese Datei wurde ohne Modell-Lader gebaut (npm run build neu ausführen).'); return; }
@@ -134,7 +147,7 @@ export class ModelLibrary {
     this.preloadFirst();
   }
 
-  /** Liste nicht zu bekommen: alle Gebäude in ihrer Form aus Code zeigen */
+  /** Es gibt keine Liste: alle Gebäude in ihrer Form aus Code zeigen */
   private giveUpList() {
     this.ohneFiguren();
     if (!this.expected) return;
@@ -152,7 +165,7 @@ export class ModelLibrary {
 
   /**
    * Kommt für dieses Gebäude noch ein echtes Modell? Dann zeigt das Spiel so lange eine Baustelle bzw. den Grundriss.
-   * false = es ist schon da, es gibt keines oder es ließ sich mehrmals nicht laden.
+   * false = es ist schon da oder es gibt keines.
    */
   waiting(type: BuildingId, tier = 0): boolean {
     let soon = false;
@@ -169,7 +182,8 @@ export class ModelLibrary {
 
   private comes(key: string): boolean {
     if (this.expected) return this.expected.has(key);
-    return this.entries.has(key) && this.ready.get(key) === undefined && !this.failed.has(key);
+    const e = this.entries.get(key);
+    return !!e && this.ready.get(key) === undefined && !(this.failed.has(key) && (this.fehlt.has(e.file) || (!!e.stoff && this.fehlt.has(e.stoff))));
   }
 
   /**
@@ -260,14 +274,13 @@ export class ModelLibrary {
       [datei, stoff] = await Promise.all([this.file(e.file), e.stoff ? this.file(e.stoff) : null]);
       if (datei && (stoff || !e.stoff)) break;
       if (i + 1 >= VERSUCHE && !this.failed.has(key)) {
-        // mehrmals nicht geklappt: Form aus Code zeigen, Platz für andere machen, in Ruhe weiter versuchen
+        // mehrmals nicht geklappt: Platz für andere machen, in Ruhe weiter versuchen (Baustelle bleibt, siehe comes)
         this.failed.add(key);
         this.running.delete(key);
         this.tell(key);
         this.pump();
       }
-      if (i >= PAUSEN.length) { this.ready.set(key, false); this.wanted.delete(key); return; }
-      await warte(PAUSEN[i]);
+      await warteAufNetz(PAUSEN[Math.min(i, PAUSEN.length - 1)]);
     }
     let raw = e.knoten ? knoten(datei, e.knoten) : datei;
     if (raw && e.stoff && !(stoff && beziehen(raw, stoff))) raw = null; // ohne Oberflächen lieber das Code-Modell
@@ -323,6 +336,7 @@ export class ModelLibrary {
         } catch (err) {
           console.warn('Modell konnte nicht geladen werden (nächster Versuch folgt):', name, err);
           this.files.delete(name); // beim nächsten Versuch wirklich neu laden
+          if (gibtsNicht(err)) this.fehlt.add(name); else this.fehlt.delete(name);
           return null;
         }
       })();
