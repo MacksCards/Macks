@@ -10,6 +10,8 @@ import { FELD_GLSL, feldUni } from './feldbild';
 
 export const LAND_Y = 0.3;
 const RES = 2; // Gitterpunkte pro Kachel
+/** Gefälle der aufgeschütteten Böschung um einen Bauplatz am Strand (Höhe je Feld Abstand) */
+const BOESCHUNG = 0.8;
 
 function blur(src: Float32Array, N: number, passes: number): Float32Array {
   let a = src;
@@ -357,6 +359,8 @@ interface Chunk {
 
 /** Rechteck in Feldern (einschließlich) */
 export interface TileRect { x0: number; y0: number; x1: number; y1: number }
+/** Bauplatz: obere linke Ecke und Seitenlänge in Feldern */
+export interface Platz { x: number; y: number; s: number }
 
 export class Terrain {
   group = new THREE.Group();
@@ -365,8 +369,8 @@ export class Terrain {
   private W: number; // Punkte pro Zeile der ganzen Welt
   private H: Float32Array;
   private bergB: Float32Array;
-  /** eben abgetragene Bauplätze am Berg und die ursprünglichen Höhen dort (siehe setKerben) */
-  private kerben = new Map<string, { x: number; y: number; s: number }>();
+  /** eingeebnete Bauplätze und die ursprünglichen Höhen dort (siehe setKerben) */
+  private kerben = new Map<string, Platz>();
   private hang = new Map<number, number>();
   private mat: THREE.MeshStandardMaterial;
   /** Wald/Sand je Feld und weichgezeichnet (für die Bodenfarbe), entdeckt je Feld (für den Nebel) */
@@ -554,29 +558,43 @@ if (vFog < 0.999) {
     }
   }
 
+  /** Ist dieser Bauplatz schon eingeebnet (siehe setKerben)? */
+  hatKerbe(x: number, y: number, s: number): boolean { return this.kerben.has(`${x},${y},${s}`); }
+
   /**
-   * Bauplätze am Berg (Steinbruch, Minen): Der Hang wird unter dem Gebäude eben abgetragen und steigt dahinter
-   * steil wieder an, sonst steckte das Gebäude halb im Fels. list = alle Plätze, die es gerade gibt; fällt einer
-   * weg (Abriss, Vorschau weitergeschoben), kommt der alte Hang zurück. true = etwas hat sich geändert.
+   * Bauplätze eben machen, damit offene Höfe und Plätze weder schweben noch im Hang stecken: Am Berg wird der Hang
+   * unter dem Gebäude abgetragen und steigt dahinter steil wieder an; am Strand wird der Boden auf die Höhe des
+   * Landes aufgeschüttet und fällt ringsum als Böschung ab. list = alle Plätze, die es gerade gibt; fällt einer
+   * weg (Abriss, Vorschau weitergeschoben), kommt der alte Boden zurück. Zurück kommen die Plätze, an denen sich der Boden geändert hat.
+   * Nur im Bild: Die Spiellogik rechnet weiter mit dem ursprünglichen Boden (src/landhoehe.ts).
    */
-  setKerben(list: { x: number; y: number; s: number }[]): boolean {
+  setKerben(list: Platz[]): Platz[] {
     const neu = new Map(list.map((p) => [`${p.x},${p.y},${p.s}`, p])), W = this.W, H = this.H, M = 3;
     const anders = [...neu].filter(([k]) => !this.kerben.has(k)).concat([...this.kerben].filter(([k]) => !neu.has(k)));
-    if (!anders.length) return false;
+    if (!anders.length) return [];
     this.kerben = neu;
+    const geaendert: Platz[] = [];
     for (const [, p] of anders) {
       const i0 = Math.max(0, (p.x - M) * RES), i1 = Math.min(W - 1, (p.x + p.s + M) * RES);
       const j0 = Math.max(0, (p.y - M) * RES), j1 = Math.min(W - 1, (p.y + p.s + M) * RES);
+      // nur Bauplätze, die bis hierher wirken (sonst dauert das Laden einer großen Stadt zu lange)
+      const nah = [...neu.values()].filter((q) => q.x < p.x + p.s + 2 * M && q.x + q.s > p.x - 2 * M && q.y < p.y + p.s + 2 * M && q.y + q.s > p.y - 2 * M);
+      let hier = false;
       for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
         const k = j * W + i, alt = this.hang.get(k) ?? H[k];
-        let h = alt;
-        for (const q of neu.values()) {
+        let oben = Infinity, unten = -Infinity;
+        for (const q of nah) {
           const d = Math.hypot(Math.max(q.x - i / RES, i / RES - q.x - q.s, 0), Math.max(q.y - j / RES, j / RES - q.y - q.s, 0));
-          if (d < M) h = Math.min(h, LAND_Y + 0.02 + d + 1.2 * d * d);
+          if (d >= M) continue;
+          oben = Math.min(oben, LAND_Y + 0.02 + d + 1.2 * d * d);
+          unten = Math.max(unten, LAND_Y - BOESCHUNG * d);
         }
-        if (h < alt) this.hang.set(k, alt); else this.hang.delete(k);
-        H[k] = h;
+        let h = Math.min(oben, Math.max(unten, alt));
+        if (Math.abs(h - alt) < 1e-4) { h = alt; this.hang.delete(k); } else this.hang.set(k, alt);
+        if (H[k] !== Math.fround(h)) { H[k] = h; hier = true; }
       }
+      if (!hier) continue;
+      geaendert.push(p);
       const hAt = (i: number, j: number) => H[Math.min(W - 1, Math.max(0, j)) * W + Math.min(W - 1, Math.max(0, i))];
       this.forChunks(i0 - 1, j0 - 1, i1 + 1, j1 + 1, (ch, a0, b0, a1, b1) => {
         const at = ch.mesh.geometry.attributes, pos = at.position as THREE.BufferAttribute, nrm = at.normal as THREE.BufferAttribute;
@@ -590,7 +608,7 @@ if (vFog < 0.999) {
         for (const x of [pos, nrm, at.splat as THREE.BufferAttribute]) this.upload(x, ch.w, b0, b1);
       });
     }
-    return true;
+    return geaendert;
   }
 
   /** nur die Zeilen b0..b1 eines Datenfeldes zur Grafikkarte schicken */

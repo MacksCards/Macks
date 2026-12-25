@@ -32,6 +32,8 @@ const TAKT = 0.35;
 interface Feld {
   k: number; sorte: Sorte; s: number; dir: number;
   m: Float32Array; x: number; y: number; z: number;
+  /** Bodenhöhe in der Feldmitte, für die m gilt */
+  boden: number;
   zufall: number;
   /** zuletzt gesehene Reife, schon einmal geerntet, Mähfortschritt (0 = nein), Auftauchen (1 = ganz da) */
   reife: number; alt: number; maeh: number; auf: number;
@@ -89,14 +91,14 @@ export class FelderEbene implements RenderLayer {
   rebuild(_r?: TileRect) { this.neu = true; }
 
   /** Form der Kachel: Drehung in Reihenrichtung (dazu halbe Drehungen zur Abwechslung) und Neigung des Bodens */
-  private lage(k: number, dir: number): { m: Float32Array; x: number; y: number; z: number } {
+  private lage(k: number, dir: number): { m: Float32Array; x: number; y: number; z: number; boden: number } {
     const N = this.g.size, x = k % N, z = (k / N) | 0, h = this.h;
     const a = h(x + 0.12, z + 0.12), b = h(x + 0.88, z + 0.12), c = h(x + 0.12, z + 0.88), d = h(x + 0.88, z + 0.88);
     const kx = (b + d - a - c) / 1.52, kz = (c + d - a - b) / 1.52, y = (a + b + c + d + h(x + 0.5, z + 0.5) * 2) / 6 - 0.008;
     const q = dir + (hash(k) < 0.5 ? 2 : 0), co = [1, 0, -1, 0][q], si = [0, 1, 0, -1][q];
     // Spalten: Bild der Kachel-Achsen x, y, z in der Welt (Drehung um die Hochachse, dann Neigung)
     const m = new Float32Array([co, co * kx + si * kz, si, 0, 0, 1, 0, 0, -si, -si * kx + co * kz, co, 0, x + 0.5, y, z + 0.5, 1]);
-    return { m, x: x + 0.5, y, z: z + 0.5 };
+    return { m, x: x + 0.5, y, z: z + 0.5, boden: h(x + 0.5, z + 0.5) };
   }
 
   /** Bestand der Felder und Weiden mit dem Spiel abgleichen und das Bodenbild anpassen */
@@ -111,6 +113,8 @@ export class FelderEbene implements RenderLayer {
         const sorte = g.feldInfo(k)?.sorte as Sorte | undefined;
         if (!sorte) continue;
         let f = alt.get(k);
+        // Boden unter dem Feld verändert (nebenan wurde ein Bauplatz eingeebnet): Halme neu auf den Boden stellen
+        if (f && Math.abs(this.h(f.x, f.z) - f.boden) > 0.01) Object.assign(f, this.lage(k, dir));
         if (!f || f.sorte !== sorte || f.dir !== dir) {
           const s = SORTEN.indexOf(sorte), reife = g.feld[k];
           // beim Laden: junge Felder waren meist schon einmal dran; im Spiel angelegte sind frisch umgebrochen

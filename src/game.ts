@@ -98,6 +98,31 @@ export function turnOf(b: { type: BuildingId; id: number; rot?: number }): numbe
   return b.type === 'haus' ? (b.id * 7) % 4 : 0;
 }
 
+/**
+ * Steinbruch und Minen: Seite, auf der der Berg liegt, als Vierteldrehung (0 = Norden, 1 = Westen, 2 = Süden,
+ * 3 = Osten). Das Modell hat den Fels auf seiner Rückseite; mit dieser Grundrichtung sitzt es am Hang und der
+ * Eingang schaut ins Freie. ⟳ (turnOf) dreht von hier aus weiter.
+ */
+export function bergSeite(g: { tile(x: number, y: number): number }, x: number, y: number, s: number): number {
+  // Fels je Seite: direkt am Gebäude zählt am meisten, dahinter und an den Ecken weniger
+  const fels = (t: number) => {
+    let n = 0;
+    for (let d = 1; d <= 3; d++) for (let k = -1; k <= s; k++) {
+      const [a, b] = t === 0 ? [x + k, y - d] : t === 1 ? [x - d, y + k] : t === 2 ? [x + k, y + s - 1 + d] : [x + s - 1 + d, y + k];
+      if (g.tile(a, b) === T.Berg) n += (k < 0 || k === s ? 0.4 : 1) * [4, 2, 1][d - 1];
+    }
+    return n;
+  };
+  const direkt = (t: number) => {
+    for (let k = 0; k < s; k++) if (g.tile(...([[x + k, y - 1], [x - 1, y + k], [x + k, y + s], [x + s, y + k]][t] as [number, number])) === T.Berg) return true;
+    return false;
+  };
+  const n = [0, 1, 2, 3].map(fels);
+  // Berg im Rücken und zugleich möglichst wenig Berg vor dem Eingang; Seiten, an denen er direkt anliegt, gehen vor
+  const wert = n.map((v, t) => v - 0.5 * n[(t + 2) % 4] + (direkt(t) ? 100 : 0));
+  return wert.indexOf(Math.max(...wert));
+}
+
 /** Soldat auf dem Land (oder an Bord eines Schiffs) */
 export interface Unit {
   id: number;

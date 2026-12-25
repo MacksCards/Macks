@@ -160,7 +160,7 @@ PAKETE=<ordner mit npm-paketen> node tools/modelle/bauten/einbauen.mjs <ordner> 
 - `oeffentlich.py`: Feuerwehr, Arzt, Galgen und Denkmal, dazu Zubehör (`eimer`, `schlauchrolle`, `handspritze`, `laterne`, `moerser`, `beet`, `bienenkorb`, `rabe`, `kranz`, `standbild`).
 - `standbild.mjs`: friert eine Figur aus `public/models/figuren` in einer Haltung ein (`node tools/modelle/bauten/standbild.mjs public/models/figuren/arbeiter.glb tools/modelle/bauten/standbild-siedler.json stehen 0 last_1`); das Ergebnis ist die Vorlage für das Bronzebild auf dem Denkmal.
 - Ohne `wimpelmast` setzt das Spiel selbst einen Mast auf die höchste Stelle – beim Denkmal wäre das der Hut. Darum bekommt jedes Gebäude einen.
-- `modelle.py`: ein Gebäude je Funktion, eingetragen in `MODELLE`; Grundstücke größer als 2 × 2 in `FELDER`. Vorderseite −y, Boden z = 0, ein Feld = 1, ein Mensch ist 0,5 hoch; Mauern reichen bis −0,45 (Hang). Was über das Grundstück ragt, wird beim Bauen gleichmäßig verkleinert.
+- `modelle.py`: ein Gebäude je Funktion, eingetragen in `MODELLE`; Grundstücke größer als 2 × 2 in `FELDER`. Höchstens etwa 30 000 Dreiecke. Vorderseite −y, Boden z = 0, ein Feld = 1, ein Mensch ist 0,5 hoch; Mauern reichen bis −0,45 (das Spiel ebnet den Bauplatz ein, `setKerben` in `src/render/terrain.ts`). Was über das Grundstück ragt, wird beim Bauen gleichmäßig verkleinert.
 - Raucht der Betrieb, muss seine Art in `SMOKE_STYLE` (`src/render/citysigns.ts`) stehen.
 
 ## Schaf (`schaf/`)

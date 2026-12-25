@@ -147,8 +147,8 @@ def hecke(b, x0, x1, y0, y1, z, h):
         x_ = min(x + 0.09, x1)
         if x_ - x > 0.005:
             b.viereck((x, y0, z + h), (x_, y0, z + h), (x_, y1, z + h), (x, y1, z + h), 'laub', (x, x_), (0.02, 0.98), 1.0)
-    for i in range(int((x1 - x0) / 0.035)):
-        x = x0 + 0.035 * (i + 0.5)
+    for i in range(int((x1 - x0) / 0.050)):
+        x = x0 + 0.050 * (i + 0.5)
         y = (y0 + 0.012, y1 - 0.012, (y0 + y1) / 2)[i % 3]
         b.kugel((x, y, z + h - 0.006 + b.r.uniform(-.006, .008)), b.r.uniform(0.024, 0.034), 'laub', b.r.uniform(0.8, 1.05), 6, 3, (1.2, 0.9, 0.8), 0.15)
 
@@ -1303,7 +1303,7 @@ def saeule(b, x, y, z0, z1, r=0.036, streifen='werkstein', farbe=(1.0, 0.96, 0.8
 
 def zuber(b, x, y, z, r=0.13, h=0.13, winkel=0, himmel=None):
     """Badezuber mit Wasser und Handtuch; himmel = Farbe für einen Stoffhimmel darüber."""
-    b.fass(x, y, z, r / 0.94, h, offen=True, inhalt=('wasser', 1.0), seiten=16)
+    b.fass(x, y, z, r / 0.94, h, offen=True, inhalt=('wasser', 1.0), seiten=13)
     with b.an(x, y, z, winkel):
         b.tuchbahn((-0.05, -r * 0.92, h + 0.008), (0.05, -r * 0.92, h + 0.008), h * 0.75, (0.98, 0.96, 0.9), 1.2, 0.004, (5, 3))
         for s in (-1, 1):
@@ -1374,7 +1374,7 @@ def badehaus():
             b.quader(-0.03, -0.040, h1 - 0.01, l + 0.06, 0.06, 0.045, 'quader', 1.04, fase=0.012)
             b.quader(-0.012, -0.020, h1 + 0.03, l + 0.024, 0.06, 0.05, 'werkstein', 0.98, fase=0.006)
     cx, cy = 0.0, (H[2] + H[3]) / 2
-    b.walmdach(H[0] + 0.01, H[1] - 0.01, H[2] + 0.01, H[3] - 0.01, h1 + 0.095, h1 + 0.37, 0.44, 'ziegel', 0.025, sparren=False, durch=0.004, moos=0.12, breite=0.080, reihe=0.092, farbe=(1.0, 0.92, 0.86))
+    b.walmdach(H[0] + 0.01, H[1] - 0.01, H[2] + 0.01, H[3] - 0.01, h1 + 0.095, h1 + 0.37, 0.44, 'ziegel', 0.025, sparren=False, durch=0.004, moos=0.12, breite=0.095, reihe=0.106, farbe=(1.0, 0.92, 0.86))
     n = 8
     w = np.linspace(0, 2 * np.pi, n + 1) + np.pi / 8
     rt, zt0, zt1 = 0.36, h1 + 0.08, h1 + 0.42
@@ -1400,7 +1400,7 @@ def badehaus():
     b.gitter(P, (a * rk)[None], np.linspace(0.02, 0.98, 9)[:, None], 'glatt', np.clip(C, 0, 1), normal=N)
     for i in range(ns):
         q_ = i / ns * 2 * np.pi
-        b.rohr([(cx + np.cos(q_) * rk * np.cos(q) * 1.004, cy + np.sin(q_) * rk * np.cos(q) * 1.004, zk + hk * np.sin(q) + .002) for q in t], 0.0055, 'glatt', 4, 8, gruen * b.r.uniform(0.75, 1.0), v=(.2, .8), deckel=False)
+        b.rohr([(cx + np.cos(q_) * rk * np.cos(q) * 1.004, cy + np.sin(q_) * rk * np.cos(q) * 1.004, zk + hk * np.sin(q) + .002) for q in t[::2]], 0.0055, 'glatt', 4, 4, gruen * b.r.uniform(0.75, 1.0), v=(.2, .8), deckel=False)
     zl = zk + hk * 0.98           # Laterne: hier zieht der Dampf ab
     b.dreh((cx, cy, zl - 0.02), [(0.085, 0), (0.095, 0.015), (0.09, 0.035)], 'glatt', 12, gruen * 0.9, v=(.2, .8))
     for i in range(6):
@@ -1459,7 +1459,7 @@ def badehaus():
                 b.giebel(0, l, z1, zf - z1 - 0.03, 'putz', (1.0, 0.90, 0.74), teile=4)
                 with b.an(l / 2, -0.006, z1 + 0.115, kipp=90):
                     b.dreh((0, 0, 0), [(0.052, 0), (0.052, 0.012), (0.036, 0.012)], 'quader', 12, 1.0, v=(.2, .7)); b.scheibe((0, 0, 0.004), 0.038, 0.05, 'glatt', 12)
-        b.satteldach(*F, z1 + 0.03, zf + 0.02, achse='y', ueber=0.045, giebel=0.045, durch=0.012, moos=0.18, breite=0.080, reihe=0.095, farbe=(1.0, 0.92, 0.86))
+        b.satteldach(*F, z1 + 0.03, zf + 0.02, achse='y', ueber=0.045, giebel=0.045, durch=0.012, moos=0.18, breite=0.104, reihe=0.118, sparren=False, farbe=(1.0, 0.92, 0.86))
         for y in ((0.80,) if s > 0 else (0.86,)):
             b.schornstein(s * 1.27, y, 0.55, 1.10, 0.17, 0.17, toepfe=1, rauch=s > 0)
         # Gurtbogen zwischen Flügel und Halle
@@ -1502,7 +1502,7 @@ def badehaus():
         x, y = s * 0.46, 0.30           # Bäumchen in Töpfen neben dem Eingang
         b.dreh((x, y, zp), [(0.045, 0), (0.062, 0.06), (0.068, 0.10), (0.074, 0.105), (0.072, 0.12), (0.058, 0.11)], 'glatt', 12, ton('#b8693f'), v=(.1, .9))
         b.rohr([(x, y, zp + 0.10), (x, y, zp + 0.26)], 0.011, 'rinde', 6, 1, v=(.1, .6), deckel=False)
-        busch_kugel(b, x, y, zp + 0.32, 0.085, 16)
+        busch_kugel(b, x, y, zp + 0.32, 0.085, 12)
     b.rauch.append(b.ort(-0.20, -0.42, 0.23)); b.rauch.append(b.ort(0.26, -0.62, 0.23))
     b.wimpelmast(-1.18, -0.90, 0.80, 1.10, 0.008)
     return b

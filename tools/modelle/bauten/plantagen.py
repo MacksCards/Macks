@@ -195,7 +195,7 @@ def matte(b, x, y, l, t, winkel, farbe, h=0.024, bunt=0.16, streifen='glatt', be
             for sx in (-1, 1):
                 for sy in (-1, 1):
                     b.balken((sx * (l / 2 - .02), sy * (t / 2 - .015), -beine), (sx * (l / 2 - .02), sy * (t / 2 - .015), 0.0), 0.018, farbe=1.0)
-        ausgebreitet(b, -l / 2 + 0.018, l / 2 - 0.018, -t / 2 + 0.018, t / 2 - 0.018, 0.013, h, farbe, streifen, rillen, (11, 7), bunt)
+        ausgebreitet(b, -l / 2 + 0.018, l / 2 - 0.018, -t / 2 + 0.018, t / 2 - 0.018, 0.013, h, farbe, streifen, rillen, (10, 6), bunt)
 
 
 def kegel(b, x, y, z, r, h, farbe, streifen='glatt'):
@@ -343,14 +343,14 @@ def gewuerzplantage():
                          2: [f(x, h1 + .1, .16, .2, laden=True) for x in (.3, .72, 1.14)]}, 'putz', ocker, ecken=(0, 1, 2, 3), eckfarbe=stein)
     gelaender(b, (x0 + .015, yb + .012), (x1 - .015, yb + .012), h1 + .02, 0.125)
     gelaender(b, (x0 + .015, yb + .03), (x0 + .015, yo - .02), h1 + .02, 0.125); gelaender(b, (x1 - .015, yb + .03), (x1 - .015, yo - .02), h1 + .02, 0.125)
-    b.walmdach(*H, zt + .03, zf, 0.42, 'ziegel', 0.085, (0.98, 0.86, 0.68), durch=0.010, moos=0.12, breite=0.084, reihe=0.100)
+    b.walmdach(*H, zt + .03, zf, 0.42, 'ziegel', 0.085, (0.98, 0.86, 0.68), durch=0.010, moos=0.12, breite=0.095, reihe=0.110, sparren=False)
     b.schornstein(-0.98, 0.98, 0.95, 1.38, 0.15, 0.13, 'putz', toepfe=0, farbe=(1.0, .86, .62), rauch=False)
     b.wimpelmast(x0 + l * .60, (yo + y1) / 2, zf - .04, zf + .27, 0.007)
     # Auf der Terrasse: Schalen mit Gewürz und Schnüre am Geländer
     for i, c in enumerate((CURCUMA, SAFRAN, KARDAMOM)):
         b.korb(-0.42 + i * .17, 0.165, h1 + .001, 0.068, 0.035); kegel(b, -0.42 + i * .17, 0.165, h1 + .026, 0.056, 0.034, c)
     for i in range(6):
-        schotenschnur(b, x0 + .10 + i * .072, yb - .004, h1 + .135, 0.17, 12, 0.022)
+        schotenschnur(b, x0 + .10 + i * .072, yb - .004, h1 + .135, 0.17, 10, 0.022)
     # ---- Trockenscheune: Pfosten, Strohdach, darunter hängen Schoten und Zimtbündel ----
     S = (0.42, 1.36, 0.16, 1.16)
     zs, zg = 0.60, 1.04
@@ -372,7 +372,7 @@ def gewuerzplantage():
     for s, (p, q) in ((1, ring(b, *S)[1]), (-1, ring(b, *S)[3])):
         with b.seite(p, q) as ll:
             b.bretterwand(0, ll, zs + .0, zs, .075, .95, oben=lambda x, ll=ll: zs + (zg - zs - .035) * (1 - abs(x - ll / 2) / (ll / 2)))
-    b.satteldach(*S, zs + .03, zg, 'stroh', 'x', 0.10, 0.08, (0.95, 0.86, 0.66), sparren=False, breite=0.105, reihe=0.112, moos=0.0, wirr=1.5, dick=0.026)
+    b.satteldach(*S, zs + .03, zg, 'stroh', 'x', 0.10, 0.08, (0.95, 0.86, 0.66), sparren=False, breite=0.118, reihe=0.122, moos=0.0, wirr=1.5, dick=0.026)
     for k, y in enumerate((S[2] - .012, S[2] + .24)):
         b.rohr([(S[0] - .02, y, zs - .055), (S[1] + .02, y, zs - .055)], 0.009, 'bretter', 5, 2, 1.0, v=(.1, .2))
         for i in range(11 if k == 0 else 6):
@@ -384,7 +384,7 @@ def gewuerzplantage():
                     b.rohr([(x + np.cos(a) * q, y + np.sin(a) * q, zs - .075), (x + np.cos(a) * q * 1.2, y + np.sin(a) * q * 1.2, zs - .27 - .01 * (j % 3))], 0.0075, 'glatt', 5, 1, ZIMT * b.r.uniform(.8, 1.15), v=(.2, .8))
                 b.dreh((x, y, zs - .17), [(0.027, 0), (0.030, 0.01), (0.027, 0.02)], 'seil', 7, .9, v=(.1, .9))
                 continue
-            schotenschnur(b, x, y, zs - .06, 0.25 if k == 0 else .22, 16 if k == 0 else 8, 0.030)
+            schotenschnur(b, x, y, zs - .06, 0.25 if k == 0 else .22, 12 if k == 0 else 6, 0.030)
     # Säcke und Fässer in der Scheune
     for i, (x, y) in enumerate(((.56, .98), (.72, 1.02), (.62, .86), (1.22, 1.0), (1.20, .84))):
         b.sack(x, y, .0, .078, .17, (.84, .74, .56) if i % 2 else (.76, .66, .48))
@@ -433,9 +433,9 @@ def gewuerzplantage():
         for i, (x, y) in enumerate(((-.055, -.10), (.06, -.06), (-.05, .06), (.055, .10))):
             offener_sack(b, x, y, (SAFRAN, PFEFFER, CURCUMA, PAPRIKA)[i], .058, .115, (.86, .76, .58), .142, .030)
     for i, y in enumerate((-.62, -.34, -.06)):
-        rankpfahl(b, -1.33, y, .52 + .04 * (i % 2), 28)
+        rankpfahl(b, -1.33, y, .52 + .04 * (i % 2), 23)
     b.rohr([(-1.33, -.66, .50), (-1.33, -.02, .50)], .008, 'rinde', 5, 2, .9, v=(.1, .8))
-    palme(b, 0.27, 1.06, 1.50, (0.22, -0.10), 12, 0.86)
+    palme(b, 0.27, 1.06, 1.50, (0.22, -0.10), 11, 0.86)
     banane(b, 1.30, -.03, .95)
     zaun(b, [(-1.41, -.86), (-1.41, -1.41), (-.62, -1.41)]); zaun(b, [(.56, -1.41), (1.41, -1.41), (1.41, -.94)])
     for x, y in ((-1.38, 0.0), (-1.36, -.78), (.34, 1.28), (1.40, .10), (.62, -1.36), (.20, -.12)):
@@ -512,7 +512,7 @@ def kakaoplantage():
             for x in fens[i]:
                 b.fenster(x, zb + .13, .17, .22, 2, 0, y=-.020, rahmen=.022, laden=True)
     # Dach zieht vorne tief über die Veranda
-    dach = dict(art='stroh', farbe=(0.80, 0.68, 0.48), breite=0.110, reihe=0.112, moos=0.10, wirr=1.6, dick=0.028)
+    dach = dict(art='stroh', farbe=(0.80, 0.68, 0.48), breite=0.122, reihe=0.126, moos=0.10, wirr=1.6, dick=0.028)
     b.walmdach(x0, x1, yv, y1, zt - .06, zf, 0.40, ueber=0.10, sparren=False, **dach)
     px = np.linspace(x0 + .03, x1 - .03, 5)
     for i, x in enumerate(px):
@@ -549,7 +549,7 @@ def kakaoplantage():
     for x in (X0 - .015, X1 + .015):       # Schienen
         b.balken((x, Y0 - .05, zd + .022), (x, Y1 + .02, zd + .022), .035, .055, 1.0, streifen='bretter')
     b.brettle((X0, Y0 + .01, zd + .034), (X1, Y0 + .01, zd + .034), .055, .014, (0, -1, 0), 1.0)
-    ausgebreitet(b, X0 + .03, X1 - .03, Y0 + .04, 0.40, zd + .003, .032, BOHNE * 1.7, 'schotter', 9, (48, 9), .16, .70)
+    ausgebreitet(b, X0 + .03, X1 - .03, Y0 + .04, 0.40, zd + .003, .032, BOHNE * 1.7, 'schotter', 9, (40, 8), .16, .70)
     # Harken
     for (p, q) in (((X0 + .20, -.52, zd + .045), (X0 + .52, -.08, zd + .040)), ):
         b.balken(p, q, .012, farbe=1.0, streifen='bretter')
@@ -572,7 +572,7 @@ def kakaoplantage():
         b.balken((mx, y, zr), (mx, y, zk - .05), .03, farbe=1.0, streifen='bretter')
         for s in (-1, 1):
             b.balken((mx + s * .30, y, zr), (mx, y, zr + .20), .024, farbe=1.0, streifen='bretter')
-    b.satteldach(*R, zr + .01, zk, 'schindel', 'y', .10, .06, (1.0, .92, .80), durch=.008, moos=.25, breite=.090, reihe=.100)
+    b.satteldach(*R, zr + .01, zk, 'schindel', 'y', .10, .06, (1.0, .92, .80), durch=.008, sparren=False, moos=.25, breite=.100, reihe=.110)
     b.viereck((X0, R[2] + .1, zd + .012), (X1, R[2] + .1, zd + .012), (X1, Y1, zd + .012), (X0, Y1, zd + .012), 'schotter', (0, .9), (0, 1), BOHNE * 1.1)
     treppe(b, X0 + .22, Y0 - .22, Y0 - .01, zd, .24, 3)
     # ---- Gärkästen in Stufen, mit Bananenblättern zugedeckt ----
@@ -589,8 +589,8 @@ def kakaoplantage():
                     b.kugel((b.r.uniform(-.09, .09), b.r.uniform(-.11, .11), h - .018), .012, 'glatt', (ton('#c9a888'), ton('#9a6a48'))[k % 2], 5, 2, (1.3, .9, .7))
     # ---- Schotenberg in der Mitte, Hackklotz, Hälften, Körbe ----
     hx, hy = -.66, -1.02
-    for i in range(60):
-        a, q = i * 2.399963, np.sqrt((i + .3) / 60)
+    for i in range(52):
+        a, q = i * 2.399963, np.sqrt((i + .3) / 52)
         z = .020 + .135 * (1 - q ** 1.6)
         w = b.r.uniform(0, 6.28)
         kakaoschote(b, (hx + np.cos(a) * q * .30, hy + np.sin(a) * q * .24, z), (np.cos(w), np.sin(w), b.r.uniform(-.3, .3)), int(b.r.integers(0, 6)), b.r.uniform(1.1, 1.35), 5)
@@ -614,13 +614,13 @@ def kakaoplantage():
     b.sack(1.10, -.90, 0, .085, .15, (.70, .55, .36), ('schotter', BOHNE * 1.5)); b.sack(.72, -1.02, .155, .078, .15, (.70, .55, .36))
     b.handkarren(.27, -1.12, -12, .40)
     with b.an(.27, -1.12, 0, -12):
-        for i in range(34):
+        for i in range(28):
             x, y = b.r.uniform(-.085, .085), b.r.uniform(-.16, .16)
             w = b.r.uniform(0, 6.28)
             kakaoschote(b, (x, y, .160 + .045 * (i // 14) + .02 * (1 - abs(y) / .16)), (np.cos(w), np.sin(w), 0), int(b.r.integers(0, 6)), 1.1, 5)
     # ---- Kakaobäume vorn, Bananen als Schattenspender ----
-    kakaobaum(b, -1.18, -1.10, .70, .23, 130, 11)
-    kakaobaum(b, 1.20, -1.19, .62, .20, 110, 10)
+    kakaobaum(b, -1.18, -1.10, .70, .23, 112, 10)
+    kakaobaum(b, 1.20, -1.19, .62, .20, 95, 9)
     banane(b, .20, .02, .85); banane(b, -1.38 + .10, -.08, .72, 7, False)
     zaun(b, [(-1.41, -.72), (-1.41, -1.41), (-.92, -1.41)]); zaun(b, [(.86, -1.41), (1.41, -1.41), (1.41, -.86)])
     for x, y in ((-1.38, -.64), (.20, .25), (1.40, -.72), (-.92, -1.36), (.18, 1.22), (.92, -1.34)):
@@ -633,7 +633,7 @@ FELDER['kakaoplantage'] = 3
 
 
 # ---------------------------------------------------------------------------------------------------- Baumwollplantage
-def wolke(b, p, r, aussen, hell=1.0, flach=.80, k=8):
+def wolke(b, p, r, aussen, hell=1.0, flach=.80, k=7):
     """Baumwollbausch: Halbkugel mit weichem Rand, unten dunkler; die Lichtrichtung folgt dem ganzen Haufen, so wirkt er locker statt kantig."""
     p, aussen = V3(p, float), einheit(V3(aussen, float))
     u = einheit(np.cross(aussen, [0.3, 1, 0.2])); v = np.cross(aussen, u)
@@ -658,16 +658,16 @@ def flausch(b, x, y, z, r, h, n, gross=.045, hell=1.0, oval=1.0):
 def wollballen(b, x, y, z, winkel=0, l=.30, t=.19, h=.19):
     """Gepresster Ballen: Sackleinen, von Seilen eingeschnürt, an den Enden quillt es weiß heraus."""
     with b.an(x, y, z, winkel):
-        w = np.linspace(0, 2 * np.pi, 15)
-        s = V3([-1, -.9, -.62, -.5, -.38, -.12, 0, .12, .38, .5, .62, .9, 1])
+        w = np.linspace(0, 2 * np.pi, 13)
+        s = V3([-1, -.9, -.62, -.5, -.38, 0, .38, .5, .62, .9, 1])
         fest = 1 - .06 * np.exp(-((np.abs(s) - .5) / .06) ** 2) - .06 * np.exp(-(s / .06) ** 2) - .16 * np.clip(np.abs(s) - .88, 0, 1) / .12
         q = lambda c: np.sign(c) * np.abs(c) ** .42  # noqa: E731
         P = np.stack([np.stack([np.full_like(w, k * l / 2), q(np.cos(w)) * t / 2 * f, h / 2 + q(np.sin(w)) * h / 2 * f], -1) for k, f in zip(s, fest)])
         b.gitter(P, (s * l / 2)[:, None] + b.r.uniform(0, 2), np.abs(np.linspace(-1, 1, len(w)))[None] * .9 + .05, 'tuch', V3([.80, .66, .45]) * b.r.uniform(.9, 1.05), um=True)
         for e in (-1, 1):
-            for i in range(6):
+            for i in range(5):
                 a = i * 2.4
-                k = np.sqrt(i / 6) * .36
+                k = np.sqrt(i / 5) * .36
                 wolke(b, (e * (l / 2 - .012), np.cos(a) * t * k, h / 2 + np.sin(a) * h * k), .040, (e, np.cos(a) * .5 * k, np.sin(a) * .5 * k), 1.0, .6)
         for k in (-.5, 0, .5):
             Q = np.stack([np.full_like(w, k * l / 2), q(np.cos(w)) * t / 2 * .955, h / 2 + q(np.sin(w)) * h / 2 * .955], -1)
@@ -776,8 +776,8 @@ def baumwollplantage():
             b.fenster(ll / 2, zt + .12, .15, .20, 1, 0, y=-.012, rahmen=0, bank=None, laden=True)
             for pp, qq in (((ll / 2 - .075, zt + .12), (ll / 2 - .075, zt + .32)), ((ll / 2 + .075, zt + .12), (ll / 2 + .075, zt + .32)), ((ll / 2 - .09, zt + .32), (ll / 2 + .09, zt + .32)), ((ll / 2 - .09, zt + .12), (ll / 2 + .09, zt + .12))):
                 b.holz(pp, qq, .022, .016, -.012, weiss, 0, 'glatt')
-    schi = dict(art='schindel', farbe=(1.0, .97, .97), breite=.092, reihe=.108, moos=.12)
-    b.satteldach(*H, zt + .065, zf, achse='x', ueber=.08, giebel=.07, durch=.010, **schi)
+    schi = dict(art='schindel', farbe=(1.0, .97, .97), breite=.108, reihe=.124, moos=.12)
+    b.satteldach(*H, zt + .065, zf, achse='x', ueber=.08, giebel=.07, durch=.010, sparren=False, **schi)
     zp = .645
     b.pultdach(x0, x1, y0 - .015, yv - .05, zt + .050, zp - .045, rand=.05, durch=.004, **schi)
     # Säulen mit Kopf und Fuß, Gebälk, Geländer
@@ -831,10 +831,10 @@ def baumwollplantage():
                     b.viereck((ll / 2 - .13, -.014, zs + .04), (ll / 2 + .13, -.014, zs + .04), (ll / 2 + .13, -.014, zs + .25), (ll / 2 - .13, -.014, zs + .25), 'balken', (0, .2), (.2, .8), .22)
                     for pp, qq in (((ll / 2 - .13, zs + .03), (ll / 2 - .13, zs + .26)), ((ll / 2 + .13, zs + .03), (ll / 2 + .13, zs + .26)), ((ll / 2 - .15, zs + .26), (ll / 2 + .15, zs + .26)), ((ll / 2 - .15, zs + .03), (ll / 2 + .15, zs + .03))):
                         b.holz(pp, qq, .035, .024, 0, 1.0)
-    b.satteldach(*S, zs + .03, zg, achse='y', ueber=.08, giebel=.09, durch=.008, **{**schi, 'farbe': (1.0, .92, .82), 'moos': .3})
+    b.satteldach(*S, zs + .03, zg, achse='y', ueber=.08, giebel=.09, durch=.008, sparren=False, **{**schi, 'farbe': (1.0, .92, .82), 'moos': .3})
     sm = (S[0] + S[1]) / 2
     flausch(b, sm, S[2] + .05, zs + .035, .115, .11, 20, .036)
-    flausch(b, sm, S[2] + .10, .05, .29, .30, 48, .056, oval=.62)
+    flausch(b, sm, S[2] + .10, .05, .29, .30, 31, .066, oval=.62)
     b.balken((sm, S[2] + .10, zg - .075), (sm, S[2] - .30, zg - .075), .040, .05, 1.0)
     b.rohr([(sm, S[2] - .26, zg - .10), (sm, S[2] - .26, zg - .20)], .006, 'seil', 5, 1, .9, v=(.2, .8), deckel=False)
     with b.an(sm, S[2] - .275, zg - .135, 0, kipp=90):
@@ -876,12 +876,12 @@ def baumwollplantage():
         wollballen(b, x, y, z_, w_, .32, .19, .185)
     wollballen(b, 1.18, -1.16, 0, 76, .32, .19, .185); wollballen(b, 1.24, .14, 0, 12, .30, .18, .18)
     for x, y, r in ((-.30, -.52, .125), (-.03, -.42, .115), (.20, -.12, .11)):
-        b.korb(x, y, 0, r, r * 1.05); flausch(b, x, y, r * 1.0, r * .78, r * .60, 13, .036)
+        b.korb(x, y, 0, r, r * 1.05); flausch(b, x, y, r * 1.0, r * .78, r * .60, 10, .040)
     ladewagen(b, -.80, -.70, 14, .64, .30, .105)
     with b.an(-.80, -.70, 0, 14):
-        flausch(b, 0, 0, .19, .170, .25, 46, .050, oval=1.70)
+        flausch(b, 0, 0, .19, .170, .25, 31, .059, oval=1.70)
     for i, (x, y) in enumerate(((-1.28, -.40), (-1.30, -.14), (-1.24, -1.24), (-1.02, -1.30), (.66, -1.30), (.90, -1.32))):
-        baumwollstrauch(b, x, y, .22 + .03 * (i % 2), 14)
+        baumwollstrauch(b, x, y, .22 + .03 * (i % 2), 9)
     zaun(b, [(-1.41, -.84), (-1.41, -1.41), (-.66, -1.41)]); zaun(b, [(.52, -1.41), (1.41, -1.41), (1.41, -.96)])
     for x, y in ((-1.38, .02), (.27, .30), (1.42, .26), (-.55, -1.36), (.30, 1.18)):
         b.gras(x, y, 0, .06, .09, 12)
