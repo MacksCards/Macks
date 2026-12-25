@@ -108,6 +108,8 @@ for (const [w, h] of [[852, 393], [667, 375]].filter(([w]) => !process.argv[3] |
   const ort = await J(() => {
     const g = window.__game(); g.players[0].money = 60000;
     const il = g.islands.find((i) => i.heimat) ?? g.islands[0];
+    // suchen, als wäre die Insel schon bekannt: In manchen Welten ist am Start noch kein Bauplatz aufgedeckt
+    const bekannt = g.seen.slice(); g.seen.fill(1);
     let best = null;
     for (let y = il.y0; y <= il.y1; y++) for (let x = il.x0; x <= il.x1; x++) {
       if (g.islandOf[g.idx(x, y)] !== il.id || !g.canPlace('kontor', x, y, 0, true).ok) continue;
@@ -115,6 +117,7 @@ for (const [w, h] of [[852, 393], [667, 375]].filter(([w]) => !process.argv[3] |
       const s = n - Math.abs(y - il.y1) * 0.5;
       if (!best || s > best.s) best = { x, y, s };
     }
+    g.seen.set(bekannt);
     const r = g.ring({ type: 'kontor', x: best.x, y: best.y }).filter(([x, y]) => g.tiles[g.idx(x, y)] === 0).sort((a, b) => b[1] - a[1])[0];
     const sh = g.myShips()[0]; sh.x = r[0] + 0.5; sh.y = r[1] + 0.5; sh.path = [];
     for (let y = best.y - 14; y < best.y + 17; y++) for (let x = best.x - 14; x < best.x + 17; x++) if (g.inMap(x, y)) g.seen[g.idx(x, y)] = 1;

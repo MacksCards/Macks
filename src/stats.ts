@@ -20,7 +20,7 @@
 //                                 und Ort (Tipp auf die Meldung springt hin).
 // Gespeichert wird im Spielstand unter ext.stats (ab Spielstand-Version 4 vorgesehen; ältere Stände beginnen leer).
 import { BUILDINGS, GOOD, GOODS, PRICES, SHIPS, SHIP_GUN, TIERS, UNITS, verb, type BuildingId, type GoodId } from './data';
-import { HUMAN, type Building, type Game, type MsgAt } from './game';
+import { HUMAN, LEER_ZUFRIEDEN, type Building, type Game, type MsgAt } from './game';
 import { atWar, unitUpkeep } from './combat';
 import type { GameSystem } from './systems';
 
@@ -71,6 +71,8 @@ export interface TierSummary {
   happy: number;
   /** mittlere Zufriedenheit für die Anzeige: fehlt einem Haus etwas, zählt der Wert, auf den es sinkt (siehe stimmung) */
   ehrlich: number;
+  /** mittlerer Stand von jetzt für die Anzeige (Stimmung.jetzt) */
+  jetzt: number;
   /** Häuser, die gerade aufsteigen könnten (voll und zufrieden) */
   ready: number;
   /** was fehlt, mit Anzahl betroffener Häuser */
@@ -405,7 +407,10 @@ export function fehlendeWaren(g: Game, h: Building, fl?: Partial<Record<GoodId, 
 
 /** Zufriedenheit eines Hauses, ehrlich angezeigt (Regel 16) */
 export interface Stimmung {
-  /** Wert für Balken und Mittel (0..1): fehlt etwas, höchstens das, worauf die Zufriedenheit gerade sinkt */
+  /** Wert für Balken und Prozentzahl (0..1): der Stand von jetzt, aber nie voll, solange etwas fehlt
+   *  (dann höchstens 80 %, so weit sinkt sie ohnehin in den nächsten Sekunden) */
+  jetzt: number;
+  /** fehlt etwas: höchstens das, worauf die Zufriedenheit gerade sinkt */
   wert: number;
   /** darauf steuert die Zufriedenheit zu */
   ziel: number;
@@ -426,7 +431,8 @@ export function stimmung(g: Game, h: Building, fl?: Partial<Record<GoodId, Flow>
   const waren = fehlendeWaren(g, h, fl), cov = g.coverage.get(h.id);
   const fehlt = [...waren.map((x) => GOOD[x].name), ...(TIERS[h.tier]?.services ?? []).filter((s) => !cov?.has(s)).map((s) => BUILDINGS[s].name)];
   const ziel = g.happyZiel(h, waren), wert = fehlt.length ? Math.min(h.happy, ziel) : h.happy;
-  return { wert, ziel, sinkt: fehlt.length > 0 && h.happy > ziel + 0.015, fehlt, ...stimmungsBild(h.happy, fehlt.length > 0) };
+  const jetzt = fehlt.length ? Math.min(h.happy, Math.max(ziel, LEER_ZUFRIEDEN)) : h.happy;
+  return { jetzt, wert, ziel, sinkt: fehlt.length > 0 && jetzt > ziel + 0.015, fehlt, ...stimmungsBild(jetzt, fehlt.length > 0) };
 }
 
 /** Gesicht und Balkenfarbe zu einem Wert; mangel = es fehlt etwas (dann nie 😊, nie grün) */
@@ -509,7 +515,7 @@ const sorted = (m: Map<string, number>) => [...m].sort((a, b) => b[1] - a[1]).ma
 
 /** Bevölkerung je Stufe (Pioniere … Aristokraten); island = -1 für alle Inseln */
 export function popSummary(g: Game, owner = HUMAN, island = -1): PopSummary {
-  const acc = TIERS.map(() => ({ houses: 0, residents: 0, max: 0, happy: 0, ehrlich: 0, ready: 0, miss: new Map<string, number>(), low: new Map<string, number>(), block: new Map<string, number>() }));
+  const acc = TIERS.map(() => ({ houses: 0, residents: 0, max: 0, happy: 0, ehrlich: 0, jetzt: 0, ready: 0, miss: new Map<string, number>(), low: new Map<string, number>(), block: new Map<string, number>() }));
   const fls = new Map<number, Partial<Record<GoodId, Flow>>>();
   for (const h of g.buildings) {
     if (h.owner !== owner || h.type !== 'haus' || (island >= 0 && h.island !== island)) continue;
@@ -521,7 +527,9 @@ export function popSummary(g: Game, owner = HUMAN, island = -1): PopSummary {
     a.happy += h.happy;
     let fl = fls.get(h.island);
     if (!fl) { fl = flows(g, owner, h.island); fls.set(h.island, fl); }
-    a.ehrlich += stimmung(g, h, fl).wert;
+    const s = stimmung(g, h, fl);
+    a.ehrlich += s.wert;
+    a.jetzt += s.jetzt;
     for (const w of lacks(g, h, fl)) countUp(a.miss, w);
     for (const w of lows(g, h, fl)) countUp(a.low, w);
     if (h.tier < TIERS.length - 1 && h.residents >= tier.maxResidents && h.happy >= 0.85) {
@@ -531,7 +539,7 @@ export function popSummary(g: Game, owner = HUMAN, island = -1): PopSummary {
     }
   }
   return {
-    tiers: acc.map((a) => ({ houses: a.houses, residents: a.residents, max: a.max, happy: a.houses ? a.happy / a.houses : 0, ehrlich: a.houses ? a.ehrlich / a.houses : 0, ready: a.ready,
+    tiers: acc.map((a) => ({ houses: a.houses, residents: a.residents, max: a.max, happy: a.houses ? a.happy / a.houses : 0, ehrlich: a.houses ? a.ehrlich / a.houses : 0, jetzt: a.houses ? a.jetzt / a.houses : 0, ready: a.ready,
       missing: sorted(a.miss), low: sorted(a.low), blocked: sorted(a.block) })),
   };
 }

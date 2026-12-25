@@ -316,7 +316,7 @@ while (g.time < start + 185) {
   zl.stoff = 0; zl.alkohol = 0; h.demand.stoff = 0; h.demand.alkohol = 0;
   z.tick(0.25);
   const leer = stats.stimmung(z, h);
-  check('Lager leer: Anzeige sofort ehrlich (kein 😊, sinkt, nennt beides)', h.happy > 0.8 && leer.gesicht !== '😊' && leer.sinkt && leer.fehlt.length === 2 && leer.wert < 0.8, JSON.stringify(leer));
+  check('Lager leer: Anzeige sofort ehrlich (kein 😊, sinkt, nennt beides)', h.happy > 0.8 && leer.gesicht !== '😊' && leer.sinkt && leer.fehlt.length === 2 && leer.wert < 0.8 && leer.jetzt <= 0.8, JSON.stringify(leer));
   check('Übersicht: Siedler-Mittel ebenso ehrlich', [stats.popSummary(z, HUMAN).tiers[1]].every((t) => t.houses === 1 && t.ehrlich < 0.8 && t.missing.length === 2));
   let t = 0; while (t < 60 && h.happy >= 0.85) { z.tick(0.25); t += 0.25; }
   check('Lager leer: die Bewohner merken es in höchstens 30 Sekunden (unter 85 % zufrieden)', t <= 30, `${t} s`);

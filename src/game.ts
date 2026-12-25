@@ -86,7 +86,7 @@ const LEER_MERKEN = 15;
 /** … und die Zufriedenheit sinkt, zuerst aber nur bis hierher: kein Zuzug, kein Aufstieg, etwas weniger Steuern.
  *  Weiter sinkt sie (Auszug, Verfall) erst, wenn einem Haus eine ganze Tonne fehlt (short, siehe tickHouse) –
  *  eine kurze Lücke bringt keine Stadt zu Fall. */
-const LEER_ZUFRIEDEN = 0.8;
+export const LEER_ZUFRIEDEN = 0.8;
 /** Waren, die Bewohner irgendeiner Stufe verbrauchen */
 const BEWOHNER_WAREN = [...new Set(TIERS.flatMap((t) => Object.keys(t.consumes)))] as GoodId[];
 
