@@ -4,18 +4,19 @@ import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const out = process.argv[2] || '.';
+const PORT = Number(process.env.PORT) || 4176;
 const html = readFileSync('dist/index.html');
 const server = createServer((req, res) => {
   if (req.url.includes('manifest.json')) { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{}'); return; }
   res.writeHead(200, { 'content-type': 'text/html' }); res.end(html);
-}).listen(4176);
+}).listen(PORT);
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const page = await browser.newPage({ viewport: { width: 852, height: 393 }, deviceScaleFactor: 1 });
 page.setDefaultTimeout(120000);
 const errs = [];
 page.on('pageerror', (e) => errs.push(e.message));
 page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
-await page.goto('http://localhost:4176/');
+await page.goto(`http://localhost:${PORT}/`);
 await page.waitForFunction(() => window.__view, null, { timeout: 60000 });
 await page.click('#hClose').catch(() => {});
 await page.waitForTimeout(800);

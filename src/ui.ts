@@ -74,6 +74,8 @@ export class UI {
   islandInfo: number | null = null;
   /** Infofenster eingeklappt (▾) – gilt, bis etwas anderes gewählt wird */
   infoFolded = false;
+  /** Schiffsfenster von selbst eingeklappt (vor dem ersten Kontor, auf See): klappt an einer Küste von selbst auf */
+  private autoFold = false;
   /** Gesten auf der Karte und sanfte Kamerafahrten */
   readonly input: Input;
 
@@ -194,7 +196,7 @@ export class UI {
     info.id = 'info';
     hud.appendChild(info);
     $('#infoX').addEventListener('click', () => this.select(null));
-    $('#infoFold').addEventListener('click', () => { this.infoFolded = !this.infoFolded; this.renderInfo(); });
+    $('#infoFold').addEventListener('click', () => { this.autoFold = false; this.infoFolded = !this.infoFolded; this.renderInfo(); });
     this.hud.buildBottom(hud);
     // (L5) Inselkarte unten – nach dem Infofenster, damit sie ihm per CSS ausweicht
     this.inselkarte.mount(hud);
@@ -394,6 +396,28 @@ export class UI {
     else this.toast('Dorthin findet das Schiff keinen Weg', 'bad');
   }
 
+  /** Noch kein Kontor und das Schiff liegt an keiner Küste, an der es eines gründen könnte */
+  private shipAtSea(s: Ship): boolean {
+    const g = this.g;
+    return !g.kontor(HUMAN) && (s.path.length > 0 || g.shipNearIsland(s) < 0);
+  }
+
+  /** Karte so rücken, dass das Land vor dem Schiff frei zu sehen ist (nur, wenn man gerade auf das Schiff schaut) */
+  private showCoast(s: Ship) {
+    const g = this.g, isl = g.islands[g.shipNearIsland(s)], r = this.view.rig;
+    if (!isl || Math.hypot(r.tx - s.x, r.tz - s.y) > r.dist) return;
+    const d = Math.hypot(isl.cx - s.x, isl.cy - s.y) || 1, f = Math.min(1, 8 / d);
+    this.keepLeft(s.x + (isl.cx - s.x) * f, s.y + (isl.cy - s.y) * f);
+  }
+
+  /** Pfeil „Unerkundet“ bei gewähltem Schiff: dorthin segeln */
+  sailToward(s: Ship, x: number, y: number) {
+    this.shipGoal = null;
+    stopPatrol(this.g, s);
+    if (this.steer(s, x, y)) { this.toast('⛵ Kurs auf eine unerkundete Insel', 'info'); sound.play('glocke'); }
+    else this.toast('Dorthin findet das Schiff keinen Weg', 'bad');
+  }
+
   /** Kurs auf einen Punkt; geht das nicht, dann so weit wie möglich in diese Richtung (auf der Linie vom Schiff dorthin) */
   private steer(s: Ship, x: number, y: number): boolean {
     const g = this.g;
@@ -487,6 +511,7 @@ export class UI {
     this.view.ships.selected = s ? s.id : null;
     this.renderInfo();
     if (s) this.keepLeft(s.x, s.y);
+    if (s && !s.path.length && this.shipAtSea(s)) this.toast('⛵ Jetzt die Insel oder das Meer antippen', 'info');
   }
 
   /** (U4) eigene Schiffe wählen: eines = Schiffsfenster, mehrere = Flotte (gemeinsam fahren, angreifen, Patrouille) */
@@ -597,10 +622,14 @@ export class UI {
     const key = `${b?.id ?? ''}|${this.showStorage}|${this.selShip?.id ?? ''}|${this.islandInfo ?? ''}|${this.selUnits.map((u) => u.id).join(',')}|${this.selShips.map((s) => s.id).join(',')}`;
     if (key !== this.infoKey) {
       this.infoKey = key;
-      this.infoFolded = false;
+      // vor dem ersten Kontor bleibt die Karte frei: Das Schiffsfenster würde sonst die Insel verdecken, die man antippen will
+      this.infoFolded = this.autoFold = !!this.selShip && this.shipAtSea(this.selShip);
       ($('#infoBody') as HTMLElement & { _h?: string })._h = undefined;
       fresh = true;
     }
+    // Ankunft an einer Küste: Fenster mit „Kontor bauen“ aufklappen und die Insel daneben ins Bild rücken
+    const da = this.autoFold && !(this.selShip && this.shipAtSea(this.selShip));
+    if (da) this.autoFold = this.infoFolded = false;
     box.classList.remove('hidden');
     box.classList.toggle('folded', this.infoFolded);
     box.classList.toggle('slim', !this.selShip && (this.selUnits.length > 0 || this.selShips.length > 0));
@@ -617,6 +646,7 @@ export class UI {
     // neues Fenster beginnt oben (nicht dort, wohin man im vorigen gewischt hatte) – erst jetzt, wo es sichtbar
     // ist: bei einem versteckten Fenster übergeht der Browser das Zurücksetzen
     if (fresh) $('#infoBody').scrollTop = 0;
+    if (da && this.selShip) this.showCoast(this.selShip);
   }
 
   // ---------- Fenster (Menü, Karte, Hilfe, Diplomatie: siehe ui/windows.ts, ui/diplomacy.ts) ----------

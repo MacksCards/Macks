@@ -53,10 +53,8 @@ async function boot() {
   });
   saves.onFail = (text) => ui.toast(text, 'bad');
 
-  let firstRun = false;
-  try { firstRun = !localStorage.getItem('neue-ufer-help-seen'); localStorage.setItem('neue-ufer-help-seen', '1'); } catch { firstRun = !loaded; }
-  if (firstRun) ui.openHelp();
-  else if (loaded) ui.toast('Willkommen zurück! Dein Spiel wurde geladen.', 'good');
+  // Beim ersten Start kein Fenster davor: Der Ring „Schiff antippen“ und die Aufgabe unten führen (Hilfe steht im Menü ☰)
+  if (loaded) ui.toast('Willkommen zurück! Dein Spiel wurde geladen.', 'good');
   for (const [t, k] of notes) ui.toast(t, k);
   // Leisten gleich füllen (nicht erst nach dem ersten, langsamen Bild)
   try { ui.updateHud(); } catch (e) { console.warn('HUD', e); }

@@ -171,11 +171,15 @@ export class Hud {
     // Start-Hilfen: Pfeil zur nächsten unerkundeten Insel, Ring um das Schiff, Sprechblase der Warenleiste
     const arrow = el('button', 'xarrow hidden', '<span class="ar">➤</span><small>Unerkundet</small>');
     arrow.id = 'exploreArrow';
-    arrow.setAttribute('aria-label', 'Unerkundete Insel – antippen, um hinzuschauen');
-    arrow.addEventListener('click', () => { if (this.arrowTo) ui.input.flyTo({ tx: this.arrowTo[0], tz: this.arrowTo[1] }, 700); });
+    arrow.setAttribute('aria-label', 'Unerkundete Insel – antippen, um hinzuschauen; mit gewähltem Schiff: hinsegeln');
+    arrow.addEventListener('click', () => {
+      if (this.arrowTo && ui.selShip) ui.sailToward(ui.selShip, this.arrowTo[0], this.arrowTo[1]);
+      else if (this.arrowTo) ui.input.flyTo({ tx: this.arrowTo[0], tz: this.arrowTo[1] }, 700);
+    });
     hud.appendChild(arrow);
-    const ring = el('div', 'shipring hidden', '');
+    const ring = el('div', 'shipring hidden', '<small>Schiff antippen</small>');
     ring.id = 'shipRing';
+    ring.querySelector('small')!.addEventListener('click', () => { if (this.ringShip) ui.selectShip(this.ringShip); });
     hud.appendChild(ring);
     const tip = el('div', 'goodtip hidden', '');
     tip.id = 'goodTip';
@@ -494,7 +498,7 @@ export class Hud {
     const g = this.ui.g;
     // Ring um das Schiff bei den ersten beiden Aufgaben (solange es nicht gewählt ist)
     const q = QUESTS[g.quest];
-    const ringOn = !!q && QUEST_INFO[q.title]?.ship !== undefined && g.quest <= 1 && !this.ui.selShip;
+    const ringOn = !!q && QUEST_INFO[q.title]?.ship !== undefined && g.quest <= 1 && !this.ui.selShip && this.ui.mode.kind === 'none';
     this.ringShip = ringOn ? this.nearShip() ?? null : null;
     // Pfeil: solange kein Kontor steht, einmal je Sekunde die nächste unerkundete Insel suchen
     const now = performance.now();
@@ -551,7 +555,12 @@ export class Hud {
       out.push(o);
     };
     const ships = v.ships, sel = ships.selected, multi = ships.multi;
-    for (const s of ships.shown) if (s.s.id === sel || multi.has(s.s.id) || s.s === this.ringShip) add(s.x, 0.05, s.top, s.z, s.r);
+    for (const s of ships.shown) if (s.s.id === sel || multi.has(s.s.id) || s.s === this.ringShip) {
+      add(s.x, 0.05, s.top, s.z, s.r);
+      // Aufschrift „Schiff antippen“ unter dem Ring mitrechnen
+      const o = out[out.length - 1];
+      if (o && s.s === this.ringShip) { o.b += 34; o.l -= 14; o.r += 14; }
+    }
     const us = v.units.selected;
     if (us.size) for (const s of v.units.shown) if (us.has(s.u.id)) add(s.x, s.y, s.top + 0.1, s.z, 0.4);
     const b = this.ui.selected;
@@ -580,7 +589,7 @@ export class Hud {
       return { x: rc.left + ((p.x + 1) / 2) * rc.width, y: rc.top + ((1 - p.y) / 2) * rc.height, behind: p.z > 1 };
     };
     // Ring über dem eigenen Schiff
-    if (this.ringShip && this.ui.g.ships.includes(this.ringShip)) {
+    if (this.ringShip && !this.ui.selShip && this.ui.mode.kind === 'none' && this.ui.g.ships.includes(this.ringShip)) {
       const [sx, sy] = this.ui.g.ip(this.ringShip);
       const p = proj(sx, sy);
       ring.classList.toggle('hidden', p.behind);

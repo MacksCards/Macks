@@ -225,7 +225,10 @@ body.building.paused .pbanner small { display: none; }
   position: absolute; left: 0; top: 0; z-index: 1; width: 64px; height: 64px; border-radius: 50%;
   border: 3px solid var(--gold); pointer-events: none; will-change: transform;
 }
+#hud > .shipring { pointer-events: none; }
 .shipring::after { content: ''; position: absolute; inset: -3px; border-radius: 50%; border: 3px solid var(--gold); animation: ringout 1.6s ease-out infinite; }
+#hud > .shipring small { pointer-events: auto; cursor: pointer; }
+.shipring small { position: absolute; top: calc(100% + 8px); left: 50%; transform: translateX(-50%); padding: 3px 9px; border-radius: 10px; background: rgba(43, 33, 24, .9); color: var(--pergament); font: 700 13px/1.2 var(--body); white-space: nowrap; }
 @keyframes ringout { from { transform: scale(1); opacity: .9; } to { transform: scale(1.7); opacity: 0; } }
 /* pulsierender Ring um Knöpfe (nach „Zeig mir“ und bei den ersten Aufgaben, siehe hud.ts updatePulse) */
 @keyframes u3pulse {
