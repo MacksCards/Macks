@@ -215,7 +215,7 @@ Was noch fehlt, damit „Neue Ufer“ den ganzen Umfang von 1602 hat (Regel 4/11
 
 ## Reste aus der Prüfung von Version 17 (25.12.2026)
 - **Mauern und Tore** (Palisade, Holztor, Steinmauer, beide Steintore) und der **Zierbaum** haben noch das einfache Modell aus Code; Palisaden am Ufer zeigen einen braunen, spitzen Fuß. Als Nächstes nachmodellieren.
-- **Totes Netz:** Gebäude bleiben Baustellen, bis ihr Modell da ist (nie das alte Modell). Menschen, Tiere und Soldaten sind nach etwa 20 Sekunden ohne Netz vorerst in ihrer einfachen Form zu sehen, damit man weiterspielen kann.
+- **Totes Netz:** Gebäude bleiben Baustellen, bis ihr Modell da ist (nie das alte Modell). Menschen, Tiere und Soldaten sind nach etwa 8 bis 20 Sekunden ohne Netz vorerst in ihrer einfachen Form zu sehen, damit man weiterspielen kann. Es fehlt noch eine kurze Zeile „Keine Verbindung, Modelle folgen“.
 - Der Hinweis „Jetzt die Insel oder das Meer antippen“ kann bei 852 Punkten Breite den Pfeil „Unerkundet“ verdecken (Schiff und Insel bleiben frei).
 - Datenmenge: am Start 10,8 MB, mit einer Stadt aus etwa 60 Gebäuden 30 MB; geschätzt 258 MB Grafikspeicher. Auf dem iPhone noch nicht gemessen.
 

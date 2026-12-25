@@ -43,7 +43,7 @@ const WAECHTER = () => {
   const hat = new Set(['haus', 'kontor', 'kapelle', 'wirtshaus', 'schule', 'kirche', 'theater', 'hochschule', 'holzfaeller', 'fischer', 'schweinezucht', 'getreidefarm', 'muehle', 'baeckerei', 'schaffarm', 'weingut',
     'tabakplantage', 'zuckerrohrplantage', 'brauerei', 'tabakwaren', 'erzschmelze', 'kanonengiesserei', 'werft', 'grosswerft', 'holzturm', 'wachturm', 'burg', 'grosseburg', 'festung', 'triumphbogen', 'huette', 'haeuptling',
     'markt', 'weberei', 'jagdhuette', 'fleischerei', 'steinbruch', 'erzmine', 'tiefeErzmine', 'goldmine', 'schmiede', 'schwertschmiede', 'buechsenmacher', 'schneiderei', 'goldschmied', 'rumbrennerei', 'badehaus',
-    'gewuerzplantage', 'kakaoplantage', 'baumwollplantage', 'feuerwehr', 'arzt', 'galgen']);
+    'gewuerzplantage', 'kakaoplantage', 'baumwollplantage', 'feuerwehr', 'arzt', 'galgen', 'denkmal']);
   const see = () => {
     const v = window.__view, g = window.__game?.();
     if (!v || !g || window.__waechterAus) return;
