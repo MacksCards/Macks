@@ -321,9 +321,9 @@ export class LifeLayer {
     this.group.add(this.fuss.mesh);
     this.plain = [this.fuss.mesh, this.fish, this.shades, this.patches, this.rings, this.drops, this.gulls, this.wingsR, this.wingsL, this.boats, this.workers.nichts, this.workers.stamm, this.workers.wild, this.workerLegs];
     if (figuren) {
-      this.leute = new ArbeiterLeben(g, figuren);
+      const platz = new Tierplatz(); // gemeinsam, damit Schafe, Schweine, Rehe und die Leute dazwischen voneinander wissen
+      this.leute = new ArbeiterLeben(g, figuren, platz);
       this.leute.hieb = (x, z) => sound.play('axt', { x, z });
-      const platz = new Tierplatz(); // gemeinsam, damit Schafe, Schweine und Rehe voneinander wissen
       this.weide = new WeideLeben(g, figuren, 6, platz);
       this.wild = new WildLeben(g, figuren, platz);
       this.jaeger = new JaegerLeben(g, figuren, this.wild);

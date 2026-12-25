@@ -1,5 +1,5 @@
-// Platz zwischen den Tieren: Alle Weidetiere und das Wild stehen in einer gemeinsamen Karte, egal zu welchem Hof oder Rudel sie
-// gehören. Wer losläuft, meldet seinen ganzen Weg an; wer ruht, belegt den Umriss seines Körpers. So laufen und liegen
+// Platz zwischen den Tieren: Alle Weidetiere, das Wild und die Leute dazwischen (Jäger, Holzfäller) stehen in einer gemeinsamen
+// Karte, egal zu welchem Hof oder Rudel sie gehören. Wer losläuft, meldet seinen ganzen Weg an; wer ruht, belegt den Umriss seines Körpers. So laufen und liegen
 // Tiere benachbarter Höfe nicht ineinander, ohne dass sich jemand im Gehen zurechtrücken muss.
 
 /** Umriss eines Tiers: eine Strecke vom Hinterteil bis zum Kopf (Felder, von der Mitte aus) mit rundem Rand (dick = halbe Breite) */
@@ -9,16 +9,20 @@ const UMRISS: Record<string, Umriss> = {
   schaf: { hinten: 0.087, vorn: 0.14, dick: 0.077 }, schwein: { hinten: 0.11, vorn: 0.155, dick: 0.095 },
   hirsch: { hinten: 0.14, vorn: 0.235, dick: 0.07 }, hirschkuh: { hinten: 0.13, vorn: 0.215, dick: 0.065 },
 };
+/** Umriss eines Menschen (aufrecht, in jeder Blickrichtung gleich) */
+export const MENSCH: Umriss = { hinten: 0, vorn: 0.001, dick: 0.075 };
 /** Lage alle SCHRITT Sekunden: x, z, Blickrichtung */
 export interface Bahn { p: number[]; x0: number; z0: number; x1: number; z1: number }
 export const SCHRITT = 0.05;
 /** ein Tier in der gemeinsamen Karte; t = Zeit seit dem Loslaufen (nur mit Bahn wichtig) */
-export interface Koerper { x: number; z: number; dir: number; t: number; umriss: Umriss; bahn: Bahn | null; zelle?: number }
+export interface Koerper { x: number; z: number; dir: number; t: number; umriss: Umriss; bahn: Bahn | null; zelle?: number; /** Es steht jemandem im Weg: bald ein Stück weitergehen */ stoer?: boolean }
 
 /** so viel Luft bleibt zwischen zwei Tieren beim Vorbeigehen und dort, wo eines stehen bleibt */
 export const VORBEI = 0.04, STEHT = 0.1;
 /** Kästchen der Karte (Felder): größer als zwei angemeldete Wege weit reichen */
 const KASTEN = 4;
+/** so weit kommt der Umriss von zwei Lagen einer Bahn zur übernächsten höchstens (Felder, samt Drehen) */
+export const HUB = 0.06;
 
 export const umriss = (art: string, groesse: number): Umriss => { const u = UMRISS[art] ?? UMRISS.schaf; return { hinten: u.hinten * groesse, vorn: u.vorn * groesse, dick: u.dick * groesse }; };
 
@@ -67,13 +71,17 @@ export class Tierplatz {
     }
     return aus;
   }
-  /** Luft von einem Umriss an dieser Stelle zu einem anderen Tier, auch zu dem Weg, den es noch vor sich hat */
+  /** Luft von einem Umriss an dieser Stelle zu einem anderen Tier, auch zu dem Weg, den es noch vor sich hat (weiter als 0,5: 0,5) */
   zu(u: Umriss, x: number, z: number, dir: number, o: Koerper): number {
-    let d = luft(u, x, z, dir, o.umriss, o.x, o.z, o.dir);
+    let d = Math.min(0.5, luft(u, x, z, dir, o.umriss, o.x, o.z, o.dir));
     const b = o.bahn;
     if (!b) return d;
     if (x < b.x0 - 0.9 || x > b.x1 + 0.9 || z < b.z0 - 0.9 || z > b.z1 + 0.9) return Math.min(d, 0.2);
-    for (let i = Math.ceil(o.t / SCHRITT / 2) * 6; i < b.p.length; i += 6) d = Math.min(d, luft(u, x, z, dir, o.umriss, b.p[i], b.p[i + 1], b.p[i + 2]));
+    for (let i = Math.ceil(o.t / SCHRITT / 2) * 6; i < b.p.length;) {
+      const l = luft(u, x, z, dir, o.umriss, b.p[i], b.p[i + 1], b.p[i + 2]);
+      if (l < d) d = l;
+      i += 6 * Math.max(1, Math.floor((l - d) / HUB)); // so viele Lagen lang kann es nicht näher kommen
+    }
     const e = b.p.length - 3;
     return Math.min(d, luft(u, x, z, dir, o.umriss, b.p[e], b.p[e + 1], b.p[e + 2]));
   }

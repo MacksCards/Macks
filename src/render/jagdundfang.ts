@@ -8,10 +8,12 @@ import { Building, Game } from '../game';
 import { T } from '../world';
 import { BERUFE, TIERE } from './figuren';
 import type { Figur, FigurenEbene } from './figuren';
-import { fussweg, haustuer, LEER, streckeFrei, wegPunkt, weglaenge, winkel, zufall } from './figurenleben';
-import type { Gang, Umgebung } from './figurenleben';
+import { fussweg, haustuer, heimweg, LEER, streckeFrei, weglaenge, winkel, zufall } from './figurenleben';
+import type { Umgebung } from './figurenleben';
 import { luft, STEHT, Tierplatz, umriss, VORBEI } from './tierplatz';
 import type { Koerper } from './tierplatz';
+import { fussgaenger, Umweg } from './umweg';
+import type { Fussgaenger } from './umweg';
 
 // ---------- Wild ----------
 
@@ -35,7 +37,7 @@ export class WildLeben {
   private wuerfel = 7;
   umgebung: Umgebung = LEER;
   /** karte = gemeinsame Karte aller Tiere (auch der Weidetiere) */
-  constructor(private g: Game, private e: FigurenEbene, private karte = new Tierplatz()) {}
+  constructor(private g: Game, private e: FigurenEbene, readonly karte = new Tierplatz()) {}
   setGame(g: Game) { this.g = g; this.rudel.clear(); this.karte.leeren(); }
   beginn() { this.bild++; }
   ende() { if (this.bild % 120 === 0) for (const [k, r] of this.rudel) if (r.bild < this.bild - 60) { this.vergiss(r); this.rudel.delete(k); } }
@@ -201,6 +203,7 @@ export class WildLeben {
       if (t.t > t.dauer) { if (flieht) { t.tun = 'stehen'; t.t = 0; t.dauer = 2.5 + this.rnd() * 3; t.v = 0; } else this.ruhe(t); }
       return;
     }
+    if (t.stoer && !t.gejagt) { t.stoer = false; this.gehe(r, t); return; } // jemand will hier durch
     if (t.t < t.dauer || t.gejagt) return;
     if (t.tun === 'aesen' && f.bew?.name === 'aesen' && f.zeit / f.bew.dauer < 0.78) return; // erst den Kopf heben
     if (Math.hypot(t.x - r.x, t.z - r.z) > REVIER + 0.4 || this.rnd() < 0.55) this.gehe(r, t); else this.ruhe(t);
@@ -216,9 +219,9 @@ const RUND = { hinten: 0, vorn: 0.001, dick: 0.29 };
 interface Takt { p: number; still: number; bild: number }
 const betrieb = (b: Building, t: Takt, dt: number) => { const p = b.progress + (b.loaded ? 1000 : 0); if (p !== t.p) { t.p = p; t.still = 0; } else t.still += dt; return t.still < 4; };
 
-interface Jaeger extends Gang, Takt {
+interface Jaeger extends Fussgaenger, Takt {
   tun: 'heim' | 'hin' | 'spaehen' | 'schuss' | 'holen' | 'beute' | 'zurueck';
-  t: number; pause: number; x: number; z: number; blick: number;
+  t: number; pause: number;
   wild: Wild | null; traegt: boolean; fassung: number;
 }
 
@@ -227,14 +230,19 @@ export class JaegerLeben {
   private bild = 0;
   umgebung: Umgebung = LEER;
   schuss: (x: number, z: number) => void = () => {};
-  constructor(private g: Game, private e: FigurenEbene, private wild: WildLeben) {}
-  setGame(g: Game) { this.g = g; this.leute.clear(); }
+  private umweg: Umweg;
+  /** Er steht auf derselben Platzkarte wie Wild und Weidetiere: Niemand geht durch den anderen hindurch */
+  constructor(private g: Game, private e: FigurenEbene, private wild: WildLeben) { this.umweg = new Umweg(g, wild.karte); }
+  setGame(g: Game) { this.g = g; this.umweg.setGame(g); this.leute.clear(); }
   beginn() { this.bild++; }
-  ende() { if (this.bild % 120 === 0) for (const [id, a] of this.leute) if (a.bild < this.bild - 60) { if (a.wild) a.wild.gejagt = false; this.leute.delete(id); } }
+  ende() { if (this.bild % 120 === 0) for (const [id, a] of this.leute) if (a.bild < this.bild - 60) { this.vergiss(a); this.leute.delete(id); } }
+  private vergiss(a: Jaeger) { if (a.wild) a.wild.gejagt = false; this.umweg.weg(a); }
+  /** Er ist zu Hause: nicht mehr zu sehen, sein Platz ist frei */
+  private drinnen(a: Jaeger) { a.tun = 'heim'; a.t = 0; this.umweg.weg(a); }
   /** Wo ist der Jäger dieser Hütte? (für Tests) */
-  wo(id: number) { const a = this.leute.get(id); return a && { tun: a.tun, x: a.x, z: a.z, blick: a.blick, traegt: a.traegt, ziel: a.wild }; }
+  wo(id: number) { const a = this.leute.get(id); return a && { tun: a.tun, x: a.x, z: a.z, blick: a.blick, traegt: a.traegt, ziel: a.wild, wartet: a.wartet }; }
 
-  private setzeWeg(a: Jaeger, w: [number, number][]) { a.weg = w; a.laenge = weglaenge(w); a.s = 0; a.ox = a.oz = 0; a.fassung = this.g.buildVersion; }
+  private setzeWeg(a: Jaeger, w: [number, number][]) { a.weg = w; a.laenge = weglaenge(w); a.s = 0; a.ox = a.oz = 0; a.fassung = this.g.buildVersion; a.schau = a.neu = 0; }
   /** freie Schussbahn: kein Haus und kein Baumstamm dazwischen */
   private bahn(ax: number, az: number, bx: number, bz: number): boolean {
     if (!streckeFrei(this.g, ax, az, bx, bz, 0.05)) return false;
@@ -251,7 +259,7 @@ export class JaegerLeben {
     let best: [number, number][] | null = null, bv = 1e9;
     for (let i = 0; i < 16; i++) {
       const d = v + ((i % 2 ? 1 : -1) * Math.ceil(i / 2) * Math.PI) / 8, l = 1.9 + (i % 3) * 0.25, x = w.x + Math.sin(d) * l, z = w.z + Math.cos(d) * l;
-      if (!this.wild.frei(x, z, 0.24, 0.12) || !this.bahn(x, z, w.x, w.z)) continue;
+      if (!this.wild.frei(x, z, 0.24, 0.12) || !this.umweg.frei(x, z, STEHT, a.leib) || !this.bahn(x, z, w.x, w.z)) continue;
       const offen = this.wild.deckung(x, z) * 0.5;
       if (offen + Math.hypot(a.x - x, a.z - z) >= bv) continue;
       const p = fussweg(this.g, a.x, a.z, x, z), l2 = p ? weglaenge(p) : 99;
@@ -260,10 +268,22 @@ export class JaegerLeben {
     if (best) this.setzeWeg(a, best);
     return best !== null;
   }
+  /** Weg zum erlegten Reh: von seiner Seite aus, steht dort ein anderes Tier, von einer anderen */
+  private zumReh(a: Jaeger, w: Wild): boolean {
+    const v = Math.atan2(a.x - w.x, a.z - w.z);
+    let p: [number, number][] | null = null;
+    for (let i = 0; i < 12 && !p; i++) {
+      const d = v + ((i % 2 ? 1 : -1) * Math.ceil(i / 2) * Math.PI) / 6, x = w.x + Math.sin(d) * 0.32, z = w.z + Math.cos(d) * 0.32;
+      if (this.umweg.frei(x, z, STEHT, a.leib, w)) p = fussweg(this.g, a.x, a.z, x, z);
+    }
+    p ??= fussweg(this.g, a.x, a.z, w.x + Math.sin(v) * 0.32, w.z + Math.cos(v) * 0.32);
+    if (p) this.setzeWeg(a, p);
+    return p !== null;
+  }
   private heim(a: Jaeger, b: Building) {
-    const t = haustuer(this.g, this.umgebung, b, a.x, a.z), w = t && fussweg(this.g, a.x, a.z, t[0], t[1]);
+    const w = heimweg(this.g, this.umgebung, b, a.x, a.z, (x, z) => this.umweg.frei(x, z, VORBEI, a.leib), this.umweg.voll(a));
     if (a.wild) { a.wild.gejagt = false; a.wild = null; }
-    if (!w) { a.tun = 'heim'; a.t = 0; a.traegt = false; return; }
+    if (!w) { this.drinnen(a); a.traegt = false; return; }
     this.setzeWeg(a, w); a.tun = 'zurueck'; a.t = 0;
   }
   /** nächstes Tier im Jagdgebiet, das noch kein anderer Jäger im Blick hat */
@@ -282,27 +302,29 @@ export class JaegerLeben {
     if (!A) return false;
     const dt = E.dt;
     let a = this.leute.get(b.id);
-    if (!a || a.bild < this.bild - 60) this.leute.set(b.id, (a = { tun: 'heim', t: 0, pause: 0.6 + zufall(b.id) * 2, x: 0, z: 0, blick: 0, wild: null, traegt: false, weg: [], laenge: 0, s: 0, tempo: 0.4, ox: 0, oz: 0, fassung: 0, p: -1, still: 0, bild: 0 }));
+    if (a && a.bild < this.bild - 60) { this.vergiss(a); a = undefined; }
+    if (!a) this.leute.set(b.id, (a = { ...fussgaenger(), tun: 'heim', t: 0, pause: 0.6 + zufall(b.id) * 2, wild: null, traegt: false, weg: [], laenge: 0, s: 0, tempo: 0.4, ox: 0, oz: 0, fassung: 0, p: -1, still: 0, bild: 0 }));
     const auf = betrieb(b, a, dt);
     a.bild = this.bild; a.t += dt;
     if (a.tun === 'heim') {
       if (!auf || a.t < a.pause || dt <= 0) return true;
       a.t = 0; a.pause = 2.5 + zufall(b.id + E.dt * 1e4) * 4; a.traegt = false;
       const m = BUILDINGS[b.type].size / 2, w = this.beute(b, b.x + m, b.y + m), tx = w?.x ?? ((b.target ?? 0) % g.size) + 0.5, tz = w?.z ?? (((b.target ?? 0) / g.size) | 0) + 0.5;
-      const t = haustuer(g, this.umgebung, b, tx, tz);
+      const t = haustuer(g, this.umgebung, b, tx, tz, (x, z) => this.umweg.frei(x, z, VORBEI));
       if (!t || (!w && !(b.target! >= 0))) return true;
       [a.x, a.z] = t;
       if (w && this.anpirschen(a, w)) { w.gejagt = true; a.wild = w; }
       else { // kein Wild zu sehen: Rundgang zum Waldstück, in dem der Betrieb gerade jagt
         const p = fussweg(g, a.x, a.z, tx, tz);
         if (!p || weglaenge(p) > 14) return true;
-        this.setzeWeg(a, p); a.laenge = Math.max(0.5, a.laenge - 0.6);
+        let bis = Math.max(0.5, weglaenge(p) - 0.6);
         // am Waldrand stehen bleiben und Ausschau halten, statt minutenlang unter den Baumkronen zu verschwinden
         for (let i = 1, s = 0; i < p.length; i++) {
           const [ax, az] = p[i - 1], [bx, bz] = p[i], l = Math.hypot(bx - ax, bz - az);
-          for (let q = 0; q < l; q += 0.25) if (this.wild.deckung(ax + ((bx - ax) * q) / l, az + ((bz - az) * q) / l) > 3) { a.laenge = Math.min(a.laenge, Math.max(0.5, s + q)); i = p.length; break; }
+          for (let q = 0; q < l; q += 0.25) if (this.wild.deckung(ax + ((bx - ax) * q) / l, az + ((bz - az) * q) / l) > 3) { bis = Math.min(bis, Math.max(0.5, s + q)); i = p.length; break; }
           s += l;
         }
+        this.setzeWeg(a, bisDort(p, bis));
       }
       a.tun = 'hin'; a.blick = Math.atan2(a.weg[1][0] - a.x, a.weg[1][1] - a.z); a.tempo = 0.3;
     }
@@ -315,18 +337,29 @@ export class JaegerLeben {
     if (geht) {
       const w = a.wild, rest = a.laenge - a.s;
       // das Reh ist weg (geflohen, bebaut)? Dann in Ruhe umkehren
-      if (a.tun === 'hin' && w && w.tun !== 'aesen' && w.tun !== 'stehen') { this.heim(a, b); return this.geh(a, f, 'gehen'); }
+      if (a.tun === 'hin' && w && w.tun !== 'aesen' && w.tun !== 'stehen') { this.heim(a, b); f.ort(a.x, a.z, a.blick).geht('gehen'); return true; }
       const pirsch = a.tun === 'hin' && w !== null && rest < 1.5;
       const gang = pirsch ? 'pirschen' : a.traegt ? 'tragen' : 'gehen', n = A.finde(gang)!, soll = (n.weg / n.dauer) * (pirsch ? 1.15 : 1.35);
       if (dt > 0) a.tempo += (soll - a.tempo) * Math.min(1, dt * 3);
-      a.s = Math.min(a.laenge, a.s + a.tempo * dt);
-      if (a.s >= a.laenge) {
+      const los = this.umweg.geh(a, this.umgebung, a.tempo * dt, dt, a.tun === 'holen' ? w : null);
+      // Sein Ziel ist besetzt (ein Schwein steht am Standplatz, ein Schaf vor der Tür)? Dann ein anderes suchen
+      if (this.umweg.besetzt(a)) {
+        if (a.tun === 'zurueck') this.heim(a, b);
+        else if (a.tun === 'hin' && !w) { a.tun = 'spaehen'; a.t = 0; }
+        else if (a.tun === 'hin' && (a.wartet > 5 || !this.anpirschen(a, w!))) this.heim(a, b);
+        else if (a.tun === 'holen' && w && Math.hypot(w.x - a.x, w.z - a.z) > 0.65) this.zumReh(a, w);
+        else if (a.tun === 'holen') { a.tun = 'beute'; a.t = 0; } // nah genug, er bückt sich
+      }
+      if (geht && a.s >= a.laenge) {
         if (a.tun === 'hin') { a.tun = w ? 'schuss' : 'spaehen'; a.t = 0; }
         else if (a.tun === 'holen') { a.tun = 'beute'; a.t = 0; }
-        else { a.tun = 'heim'; a.t = 0; }
+        else if (a.tun === 'zurueck') this.drinnen(a);
       }
-      return this.geh(a, f, gang);
+      f.ort(a.x, a.z, a.blick);
+      if (los <= 0 && a.wartet > 0.15) f.tut(a.traegt ? 'tragen' : 'stehen', undefined, 0.35); else f.geht(gang);
+      return true;
     }
+    this.umweg.steht(a);
     if (a.tun === 'schuss' && a.wild && a.wild.tun !== 'fort') { // sich dem Tier zuwenden, nicht herumspringen
       const d = winkel(a.blick, Math.atan2(a.wild.x - a.x, a.wild.z - a.z)), m = 5 * dt;
       a.blick += Math.max(-m, Math.min(m, d));
@@ -335,7 +368,7 @@ export class JaegerLeben {
     if (a.tun === 'spaehen') { f.tut('stehen', undefined, 0.35); if (a.t > 4) this.heim(a, b); return true; }
     if (a.tun === 'beute') { // aufnehmen: Das Reh liegt ihm danach über der Schulter
       f.tut('stehen', undefined, 0.3);
-      if (a.t > 0.7) { if (a.wild) a.wild.tun = 'fort'; a.traegt = true; this.heim(a, b); }
+      if (a.t > 0.7) { if (a.wild) { a.wild.tun = 'fort'; this.wild.karte.weg(a.wild); } a.traegt = true; this.heim(a, b); }
       return true;
     }
     // zielen und schießen
@@ -346,18 +379,20 @@ export class JaegerLeben {
       this.schuss(a.x, a.z);
     }
     if (a.t >= k.dauer * 0.96) {
-      const p = a.wild && fussweg(g, a.x, a.z, a.wild.x + (a.x - a.wild.x) * 0.16, a.wild.z + (a.z - a.wild.z) * 0.16);
-      if (p) { this.setzeWeg(a, p); a.tun = 'holen'; a.t = 0; a.tempo = 0.25; } else this.heim(a, b);
+      if (a.wild && this.zumReh(a, a.wild)) { a.tun = 'holen'; a.t = 0; a.tempo = 0.25; } else this.heim(a, b);
     }
     return true;
   }
-  private geh(a: Jaeger, f: Figur, gang: string): true {
-    const [x, z] = a.weg.length ? wegPunkt(this.g, this.umgebung, a, this.e.dt) : [a.x, a.z];
-    if (Math.hypot(x - a.x, z - a.z) > 1e-4) a.blick = Math.atan2(x - a.x, z - a.z);
-    a.x = x; a.z = z;
-    f.ort(x, z, a.blick).geht(gang);
-    return true;
+}
+/** den Weg nach dieser Länge enden lassen */
+function bisDort(p: [number, number][], bis: number): [number, number][] {
+  const aus: [number, number][] = [p[0]];
+  for (let i = 1; i < p.length; i++) {
+    const l = Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]);
+    if (l >= bis) { aus.push([p[i - 1][0] + ((p[i][0] - p[i - 1][0]) * bis) / l, p[i - 1][1] + ((p[i][1] - p[i - 1][1]) * bis) / l]); break; }
+    aus.push(p[i]); bis -= l;
   }
+  return aus;
 }
 
 // ---------- Fischer ----------

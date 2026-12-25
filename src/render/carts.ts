@@ -71,6 +71,11 @@ class Fahrt {
   /** steht der Karren im Spiel still, seit (s)? */
   halt = 0;
 
+  /** ein Teil des Wegs bis zum neuen Stand (noch = so viele Schritte sind es bis dorthin, diesen mitgezählt) */
+  merkeTeil(x: number, z: number, an: boolean, g: GoodId | null, dt: number, noch: number) {
+    if (noch > 1 && this.stand && Math.hypot(x - this.sx, z - this.sz) < 1) { x = this.sx + (x - this.sx) / noch; z = this.sz + (z - this.sz) / noch; }
+    this.merke(x, z, an, g, dt);
+  }
   /** Stand des Spiels anhängen */
   merke(x: number, z: number, an: boolean, g: GoodId | null, dt: number) {
     const l = this.stand, s = l ? Math.hypot(x - this.sx, z - this.sz) : 9, sprung = s > 1;
@@ -195,6 +200,8 @@ const ZIEHER = 0.2;
 const RECHTS = 0.19;
 /** Abstand der Lagen beim Vorausschauen und wie weit ein Karren vorausschaut (Felder) */
 const STUFE = 0.12, SICHT = 1.2;
+/** längster Rechenschritt (s Spielzeit) */
+const TAKT = 0.034;
 /** Abstand zwischen zwei Gespannen, deren Wege sich kreuzen bzw. die gerade aneinander vorbeifahren (der Umriss hat schon etwas Luft); so weit darf das Bild höchstens hinter dem Spiel zurückbleiben, wenn einer den anderen vorlässt */
 const LUFT = 0.015, STREIF = -0.01, GEDULD = 2.6;
 
@@ -263,27 +270,43 @@ export class CartLayer {
         m.visible = false;
         let f = this.fahrten.get(c.id);
         if (!f) this.fahrten.set(c.id, (f = new Fahrt()));
-        f.merke(cx, cy, an, c.n > 0 ? c.g : null, E!.dt);
         f.weg = c.path; f.kehrt = c.state === 'hin';
-        if (E!.dt > 0) this.vortritt(c.id, f);
-        f.weiter(E!.dt);
-        this.richte(f);
-        if (f.an && !f.frisch) this.zeige(c.id, f);
+        this.unterwegs.push({ id: c.id, f, x: cx, z: cy, an, g: c.n > 0 ? c.g : null });
       }
     }
+    if (modell) this.fahre(E!.dt);
     for (const [id, m] of this.meshes) if (!alive.has(id)) { this.group.remove(m); this.meshes.delete(id); this.last.delete(id); this.fahrten.delete(id); }
   }
 
+  private unterwegs: { id: number; f: Fahrt; x: number; z: number; an: boolean; g: GoodId | null; weg?: boolean }[] = [];
+  /**
+   * Alle ein Bild weiter. Im Zeitraffer (und wenn das Bild stockt) kommt ein Karren je Bild weit voran: Dann rechnen alle in
+   * mehreren kleinen Schritten, sonst führen sie einander in die Seite, bevor sie einander sehen.
+   */
+  private fahre(dt: number) {
+    const L = this.unterwegs, n = Math.min(8, Math.max(1, Math.ceil(dt / TAKT)));
+    for (let i = 1; i <= n; i++) for (const u of L) {
+      const f = u.f, da = f.an;
+      f.merkeTeil(u.x, u.z, u.an, u.g, dt / n, n - i + 1);
+      if (u.weg) continue; // eben im Haus verschwunden: frühestens im nächsten Bild wieder zu sehen
+      if (dt > 0) this.vortritt(u.id, f, dt / n);
+      f.weiter(dt / n);
+      if (da && !f.an) u.weg = true;
+      this.richte(f);
+    }
+    for (const u of L) if (u.f.an && !u.f.frisch) this.zeige(u.id, u.f);
+    L.length = 0;
+  }
   private meine: Lage[] = []; private seine: Lage[] = [];
   /**
    * Wie weit kann er fahren, ohne einem anderen zu nahe zu kommen? Er hält Abstand zum Vordermann, wartet, bis ein Wendender
    * herum ist, und lässt an Kreuzungen und Ecken den vor, der näher daran ist. Nur das Bild wartet, das Spiel rechnet weiter.
    */
-  private vortritt(id: number, f: Fahrt) {
+  private vortritt(id: number, f: Fahrt, dt: number) {
     f.platz = 9;
     if (!f.an) { // taucht er gleich auf? Nur, wenn dort niemand steht (aber nicht ewig warten)
       const p = f.spur.find((q) => q.an);
-      f.wartet = p ? f.wartet + this.figuren!.dt : 0;
+      f.wartet = p ? f.wartet + dt : 0;
       if (p && f.wartet > 0 && f.wartet < 4) for (const o of this.fahrten.values()) {
         if (o === f || !o.an || Math.hypot(o.x - p.x, o.z - p.z) > SICHT * 2) continue;
         if (o.lagen(SICHT, this.seine).some((l) => Math.hypot(l.x - p.x, l.z - p.z) < 0.8)) { f.platz = 0; break; }

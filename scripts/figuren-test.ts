@@ -428,8 +428,73 @@ async function main() {
     pruefe('auch auf der Flucht läuft kein Reh durch die Herde', mit <= bilder * 0.01 && laengste < 1, `${mit} von ${bilder} Bildern, längstens ${laengste.toFixed(1)} s`);
   }
 
-  // 10) dichte Stadt: Karren halten Abstand, lassen einander vor und ragen beim Wenden in kein Haus
-  for (const seed of [99, 777]) {
+  // 9b) Jäger und Holzfäller zwischen den Tieren: Sie gehen um Schweine, Schafe und Rehe herum und stehen nie darin
+  for (const [seed, bau, tempo] of [
+    [777, [['schweinezucht', 316, 49], ['holzfaeller', 314, 47], ['jagdhuette', 314, 49], ['schaffarm', 319, 47]], 1],
+    [31, [['schaffarm', 243, 34], ['schweinezucht', 246, 35], ['jagdhuette', 0, 0], ['holzfaeller', 0, 0], ['schweinezucht', 0, 0]], 2],
+  ] as const) {
+    const { g: w, voll: v } = neueWelt(seed), hoefe: [Building, string][] = [], jh: Building[] = [], hh: Building[] = [];
+    for (const [typ, x0, y0] of bau) {
+      let o: [number, number] | null = w.canPlace(typ, x0, y0, 0).ok ? [x0, y0] : null;
+      if (!o) { const [mx, my] = w.center(hoefe[0][0]); let bv = 12; for (let y = Math.floor(my) - 9; y < my + 9; y++) for (let x = Math.floor(mx) - 9; x < mx + 9; x++) { const d = Math.hypot(x + 1 - mx, y + 1 - my); if (d < bv && w.canPlace(typ, x, y, 0).ok) { bv = d; o = [x, y]; } } }
+      v(); if (!o || !w.place(typ, o[0], o[1], 0).ok) continue;
+      const b = w.buildings[w.buildings.length - 1]; if (typ === 'jagdhuette') jh.push(b); else if (typ === 'holzfaeller') hh.push(b); else hoefe.push([b, typ === 'schaffarm' ? 'schaf' : 'schwein']);
+    }
+    const eb = new FigurenEbene(); eb.setze(new Map([...metas].map(([id, m]) => [id, { file: id, meta: m }]))); eb.lade = async (id) => ersatz(metas.get(id)!);
+    eb.vorladen(['schaf', 'schwein', 'hirsch', 'hirschkuh', 'jaeger', 'arbeiter']); await new Promise((r) => setTimeout(r, 40));
+    const karte = new Tierplatz(), we = new WeideLeben(w, eb, 6, karte), wl = new WildLeben(w, eb, karte), ja = new JaegerLeben(w, eb, wl), ar = new ArbeiterLeben(w, eb, karte);
+    const st = new Map<number, { x: number; z: number }[]>();
+    we.umgebung = wl.umgebung = ja.umgebung = ar.umgebung = { front: () => 0, kamera: () => Math.PI / 4, staemme: (k) => { if (w.tiles[k] !== 3 || w.trees[k] < 0.3) return []; let l = st.get(k); if (!l) st.set(k, (l = [{ x: (k % w.size) + 0.35 + ((k * 7) % 10) / 33, z: ((k / w.size) | 0) + 0.35 + ((k * 3) % 10) / 33 }])); return l; } };
+    // Rudel dicht an der Hütte, damit der Jäger durch die Herden muss
+    const [mx, my] = w.center(jh[0]), rudel: [number, number][] = []; for (const [x, y] of [[-5, 0], [5, 1], [0, 5], [1, -5], [4, 5]]) if (wl.frei(mx + x, my + y, 0, 0.3)) rudel.push([mx + x, my + y]);
+    const UM: Record<string, [number, number, number]> = { schaf: [0.087, 0.14, 0.075], schwein: [0.11, 0.155, 0.085], hirsch: [0.14, 0.235, 0.068], hirschkuh: [0.13, 0.215, 0.063] };
+    let drinSteht = 0, tiefste = 0, da = 0, beute = 0, warten = 0, haus = 0, ruck = 0, plaene = 0, a6 = 0, wer = ''; const trug = new Map<number, boolean>(), vor = new Map<string, [number, number]>();
+    const roh = we as unknown as { plane: (...q: unknown[]) => unknown }, plane = roh.plane.bind(we); const zaehlt = new Map<unknown, number>(); roh.plane = (...q) => { zaehlt.set(q[1], (zaehlt.get(q[1]) ?? 0) + 1); return plane(...q); };
+    for (let i = 0; i < 30 * 300; i++) {
+      a6 += dt * tempo; while (a6 >= 0.25) { for (const h of [...jh, ...hh]) { w.linked.add(h.id); w.inReach.add(h.id); h.stock = 0; } w.tick(0.25); a6 -= 0.25; } w.alpha = a6 / 0.25;
+      eb.beginn(dt * tempo, dt); we.beginn(); wl.beginn(); ja.beginn(); ar.beginn(); zaehlt.clear();
+      rudel.forEach(([x, z], k) => wl.zeige(k + 1, x, z, 1));
+      for (const [b, art] of hoefe) we.zeige(b, art);
+      plaene = Math.max(plaene, ...zaehlt.values());
+      for (const h of jh) ja.zeige(h); for (const h of hh) ar.zeige(h, 'arbeiter');
+      we.ende(); wl.ende(); ja.ende(); ar.ende(); eb.ende(kam);
+      const leut = [...jh.map((h) => ({ n: `j${h.id}`, ...ja.wo(h.id)! })), ...hh.flatMap((h) => ar.wo(h.id).map((q, j) => ({ n: `a${h.id}-${j}`, ...q })))];
+      for (const m of leut) {
+        if (m.tun === 'heim') { vor.delete(m.n); continue; }
+        da++; warten = Math.max(warten, m.wartet);
+        const k = w.occ[w.idx(Math.floor(m.x), Math.floor(m.z))]; if (k && !BUILDINGS[w.byId.get(k)!.type].gate) haus++;
+        const o = vor.get(m.n); if (o && Math.hypot(m.x - o[0], m.z - o[1]) > 0.06 * tempo) ruck++; vor.set(m.n, [m.x, m.z]);
+        for (const [art, [h, v2, d]] of Object.entries(UM)) for (const f of eb.art(art)!.figuren.values()) {
+          if (f.bew?.name === 'fallen') continue;
+          const q = Math.max(-h, Math.min(v2, (m.x - f.x) * Math.sin(f.dreh) + (m.z - f.z) * Math.cos(f.dreh))), t = d + 0.06 - Math.hypot(m.x - f.x - Math.sin(f.dreh) * q, m.z - f.z - Math.cos(f.dreh) * q);
+          if (t > 0.01) { drinSteht++; if (t > tiefste) { tiefste = t; wer = `${m.n} ${m.tun} in ${art}`; } }
+        }
+      }
+      for (const h of jh) { const t = ja.wo(h.id)!.traegt; if (t && !trug.get(h.id)) beute++; trug.set(h.id, t); }
+    }
+    pruefe(`Hof ${seed}: Jäger und Holzfäller stehen nie in Tieren`, da > 6000 && drinSteht === 0, `${drinSteht} von ${da} Bildern, bis ${tiefste.toFixed(2)} Felder tief ${wer}`);
+    pruefe(`Hof ${seed}: Der Jäger kommt trotzdem durch und bringt Beute heim`, beute >= 4 && warten < 12, `${beute}-mal Beute, längstes Warten ${warten.toFixed(1)} s`);
+    pruefe(`Hof ${seed}: niemand springt oder läuft durch ein Haus`, haus === 0 && ruck === 0, `${haus} im Haus, ${ruck} Sprünge`);
+    pruefe(`Hof ${seed}: Tiere planen ihre Wege verteilt, kein Bild stockt`, plaene > 0 && plaene <= 2, `höchstens ${plaene} je Tier und Bild`);
+  }
+
+  // 9c) Höfe im Wald oder zwischen Häusern: Auch ohne Gras direkt am Hof sind Tiere zu sehen, solange er von einer Weide lebt
+  for (const seed of [4242, 777, 31]) {
+    const { g: w, isl: wi, voll: v } = neueWelt(seed), eb = new FigurenEbene(), k = w.kontor(0, wi.id)!, orte: [number, number, string, number][] = [];
+    eb.setze(new Map([...metas].map(([id, m]) => [id, { file: id, meta: m }]))); eb.lade = async (id) => ersatz(metas.get(id)!); eb.vorladen(['schaf', 'schwein']); await new Promise((r) => setTimeout(r, 30));
+    for (const typ of ['schaffarm', 'schweinezucht'] as const) for (let y = wi.y0; y <= wi.y1; y++) for (let x = wi.x0; x <= wi.x1; x++) if (w.canPlace(typ, x, y, 0).ok) orte.push([x, y, typ, w.siteEfficiency(typ, x, y) - Math.hypot(x - k.x, y - k.y) * 0.002]);
+    // die waldigsten zuerst
+    const wald = (x: number, y: number) => w.ring({ type: 'schaffarm', x, y }).filter(([a, b]) => w.inMap(a, b) && w.tiles[w.idx(a, b)] === 3).length;
+    orte.sort((p, q) => wald(q[0], q[1]) - wald(p[0], p[1]) || q[3] - p[3]);
+    const hoefe: Building[] = []; for (const [x, y, typ] of orte) { if (hoefe.length >= 8) break; if (hoefe.some((b) => Math.hypot(b.x - x, b.y - y) < 6)) continue; v(); if (w.place(typ as 'schaffarm', x, y, 0).ok) hoefe.push(w.buildings[w.buildings.length - 1]); }
+    const we = new WeideLeben(w, eb); let leer = 0, soll = 0, falsch = 0; const zahl: string[] = [];
+    for (let i = 0; i < 600; i++) { eb.beginn(0.1, 0.1); we.beginn(); for (const b of hoefe) we.zeige(b, b.type === 'schaffarm' ? 'schaf' : 'schwein'); we.ende(); eb.ende(kam); for (const b of hoefe) for (const t of we.tiere(b.id)) { const q = w.idx(Math.floor(t.x), Math.floor(t.z)); if (w.occ[q] || w.roads[q] || w.tiles[q] === 0 || w.tiles[q] === 4) falsch++; } }
+    for (const b of hoefe) { const eff = w.siteEfficiency(b.type, b.x, b.y), n = we.tiere(b.id).length; zahl.push(`${Math.round(eff * 100)} %: ${n}`); if (eff >= 0.1) { soll++; if (n < 2) leer++; } }
+    pruefe(`Waldhöfe ${seed}: Jeder Hof mit Weide zeigt Tiere`, soll >= 3 && leer === 0 && falsch === 0, `${leer} von ${soll} leer (${zahl.join(', ')})`);
+  }
+
+  // 10) dichte Stadt: Karren halten Abstand, lassen einander vor und ragen beim Wenden in kein Haus (auch im Zeitraffer)
+  for (const [seed, tempo] of [[99, 1], [777, 1], [99, 4], [31, 2]] as const) {
     const { g: w, isl: wi, voll: v } = neueWelt(seed), [mx, my] = w.center(w.kontor(0, wi.id)!), zellen: [number, number][] = [];
     for (let y = wi.y0; y < wi.y1; y++) for (let x = wi.x0; x < wi.x1; x++) if (Math.hypot(x - mx, y - my) < 24 && (x % 5 === 0 || y % 5 === 0)) zellen.push([x, y]);
     v(); w.placeRoads(zellen); w.recompute();
@@ -445,12 +510,12 @@ async function main() {
     const tief = (A: ReturnType<typeof kasten>, B: ReturnType<typeof kasten>) => Math.min(...[[A.s, A.c], [A.c, -A.s], [B.s, B.c], [B.c, -B.s]].map(([x, z]) => { const r = (K: typeof A) => K.l * Math.abs(K.s * x + K.c * z) + K.w * Math.abs(K.c * x - K.s * z); return r(A) + r(B) - Math.abs((B.x - A.x) * x + (B.z - A.z) * z); }));
     let da = 0, stecken = 0, tiefste = 0, ganz = 0, haus = 0, spr = 0, a5 = 0, fuhren = 0; const vor = new Map<number, Lage>();
     for (let i = 0; i < 30 * 150; i++) {
-      a5 += dt; while (a5 >= 0.25) { for (const b of w.buildings) if (b.owner === 0 && BUILDINGS[b.type].prod) b.stock = Math.max(b.stock ?? 0, 4); v(20); w.tick(0.25); a5 -= 0.25; } w.alpha = a5 / 0.25;
-      eb.beginn(dt, dt); kl.update(i * dt); eb.ende(kam);
+      a5 += dt * tempo; while (a5 >= 0.25) { for (const b of w.buildings) if (b.owner === 0 && BUILDINGS[b.type].prod) b.stock = Math.max(b.stock ?? 0, 4); v(20); w.tick(0.25); a5 -= 0.25; } w.alpha = a5 / 0.25;
+      eb.beginn(dt * tempo, dt); kl.update(i * dt); eb.ende(kam);
       const l: Lage[] = [];
       for (const c of w.carts) {
         const o = kl.wo(c.id), alt = vor.get(c.id); if (!o) { vor.delete(c.id); continue; }
-        if (!alt) fuhren++; else if (Math.hypot(o.x - alt.x, o.z - alt.z) > 0.16) spr++;
+        if (!alt) fuhren++; else if (Math.hypot(o.x - alt.x, o.z - alt.z) > 0.16 * tempo) spr++;
         vor.set(c.id, o); l.push(o); da++;
         // großzügiger Umriss (0,19 breit, 0,42 nach hinten): höchstens ein Hundertstel in ein Gebäude
         for (const [q, h] of [[0.19, -0.14], [-0.19, -0.14], [0.19, -0.42], [-0.19, -0.42], [0.1, 0.4], [-0.1, 0.4]]) { const x = o.x + Math.cos(o.dreh) * q + Math.sin(o.dreh) * h, z = o.z - Math.sin(o.dreh) * q + Math.cos(o.dreh) * h, b = w.byId.get(w.occ[w.idx(Math.floor(x), Math.floor(z))]); if (b && !BUILDINGS[b.type].gate && Math.min(x % 1, 1 - (x % 1), z % 1, 1 - (z % 1)) > 0.01) { haus++; break; } }
@@ -459,8 +524,8 @@ async function main() {
       for (let p = 0; p < l.length; p++) for (let q = 0; q < p; q++) if (Math.hypot(l[p].x - l[q].x, l[p].z - l[q].z) < 1) { if (Math.hypot(l[p].x - l[q].x, l[p].z - l[q].z) < 0.25) ganz++; const t = Math.max(...teile.flatMap((x) => teile.map((y) => tief(kasten(l[p], x), kasten(l[q], y))))); if (t > 0.02) { ja = true; tiefste = Math.max(tiefste, t); } }
       if (ja) stecken++;
     }
-    pruefe(`Stadt ${seed}: Karren stehen nicht ineinander`, da > 5000 && ganz === 0 && stecken < 45 && tiefste < 0.15, `${stecken} von 4500 Bildern gestreift, höchstens ${tiefste.toFixed(2)} Felder, ${da} Karrenbilder, ${fuhren} Fahrten`);
-    pruefe(`Stadt ${seed}: Karren ragen in kein Gebäude und springen nicht`, haus === 0 && spr === 0, `${haus} in Gebäuden, ${spr} Sprünge`);
+    pruefe(`Stadt ${seed}, Tempo ${tempo}x: Karren stehen nicht ineinander`, da > 5000 && ganz === 0 && stecken < 45 && tiefste < (tempo > 2 ? 0.2 : 0.15), `${stecken} von 4500 Bildern gestreift, höchstens ${tiefste.toFixed(2)} Felder, ${da} Karrenbilder, ${fuhren} Fahrten`);
+    pruefe(`Stadt ${seed}, Tempo ${tempo}x: Karren ragen in kein Gebäude und springen nicht`, haus === 0 && spr === 0, `${haus} in Gebäuden, ${spr} Sprünge`);
   }
 
   // 11) Mündungsfeuer an der gezeigten Haltung: Das ganze Ersatz-Netz hängt am bewegten Knochen, sein Hub ist bekannt
