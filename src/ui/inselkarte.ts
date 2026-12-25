@@ -51,7 +51,7 @@ function dorfHtml(g: Game, id: number, kurz: boolean): string {
 /** (M2) Piratennest auf der Insel (nur, wenn man es kennt) */
 function nestHtml(g: Game, id: number, kurz: boolean): string {
   if (!bekanntesNest(g, id)) return '';
-  return `<div class="ikdorf">🏴‍☠️ <b>${kurz ? 'Piratennest' : 'Hier hausen Piraten.'}</b> ${kurz ? '– wer hier siedelt, kann sich nicht freikaufen.' : 'Siedeln geht, aber dann kannst du dich nicht mehr freikaufen.'}</div>`;
+  return `<div class="ikdorf">🏴‍☠️ <b>${kurz ? 'Piratennest' : 'Hier hausen Piraten.'}</b> ${kurz ? '– wer hier siedelt, kann sich nicht freikaufen.' : 'Vor dem Nest kannst du Schutz kaufen – solange du nicht selbst hier siedelst.'}</div>`;
 }
 
 /**

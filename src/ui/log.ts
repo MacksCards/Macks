@@ -7,7 +7,8 @@
 import './log.css';
 import type { UI } from '../ui';
 import { soldatenImDorf } from '../natives'; // (S4)
-import { addLog, important, logOf, type LogEntry } from '../ueberblick';
+import { meldungVeraltet } from '../piraten'; // (M2)
+import { addLog, important, lange, logOf, type LogEntry } from '../ueberblick';
 import { crisisOn } from '../events';
 import { HUMAN } from '../game';
 import { Art, Ort, Part, el } from './util';
@@ -60,8 +61,8 @@ export class LogBook implements Part {
 
   private show(e: LogEntry) {
     const box = this.box();
-    const imp = important(e.text, e.kind);
-    const t = el('button', `ltoast ltoast-${e.kind}${imp ? ' imp' : ''}`, `${e.at ? '<i class="pin">📍</i>' : ''}<span class="tx">${e.text}</span>${imp ? '<i class="x" aria-hidden="true">✕</i>' : ''}`) as HTMLButtonElement & { _e?: LogEntry };
+    const imp = important(e.text, e.kind), lang = lange(e.text);
+    const t = el('button', `ltoast ltoast-${e.kind}${imp ? ' imp' : ''}${lang ? ' lang' : ''}`, `${e.at ? '<i class="pin">📍</i>' : ''}<span class="tx">${e.text}</span>${imp ? '<i class="x" aria-hidden="true">✕</i>' : ''}`) as HTMLButtonElement & { _e?: LogEntry };
     t.type = 'button';
     t._e = e;
     t.setAttribute('aria-label', plain(e.text) + (e.at ? ' – antippen: hinschauen' : ''));
@@ -75,15 +76,17 @@ export class LogBook implements Part {
     });
     // neueste unten (am nächsten zur Aufgabe), ältere wandern nach oben
     box.appendChild(t);
+    this.prune(); // erst Veraltetes weg, dann zählen
     this.trim(box, t);
     this.besidePanel(box);
     if (imp) return; // bleibt stehen, bis man sie antippt
-    const ms = Math.min(6500, 3000 + Math.max(0, plain(e.text).length - 40) * 45);
+    const ms = lang || Math.min(6500, 3000 + Math.max(0, plain(e.text).length - 40) * 45);
     setTimeout(() => t.classList.add('out'), ms);
     setTimeout(() => t.remove(), ms + 450);
   }
 
-  /** Stehende Brand- und Pestmeldungen wegräumen, wenn auf der Insel nichts mehr brennt bzw. niemand mehr krank ist
+  /** Stehende Brand- und Pestmeldungen wegräumen, wenn auf der Insel nichts mehr brennt bzw. niemand mehr krank ist,
+   *  und Warnungen vor den Piraten, die nicht mehr stimmen (Nest gefunden, zerstört, ihre Insel verlassen)
    *  (sonst stand „🔥 Feuer auf …! Ein Haus brennt“ noch lange nach dem Löschen). Ruft die Oberleiste 4 × je Sekunde. */
   prune() {
     const box = document.getElementById('logToasts');
@@ -92,6 +95,7 @@ export class LogBook implements Part {
     const g = this.ui.g;
     for (const c of Array.from(box.children) as (HTMLElement & { _e?: LogEntry })[]) {
       const e = c._e;
+      if (e && meldungVeraltet(g, e.text)) { c.remove(); continue; } // (M2)
       if (!e?.at || !c.classList.contains('imp')) continue;
       const x = Math.floor(e.at.x), y = Math.floor(e.at.y);
       // (S4) Warnung vor dem Angriff: weg, sobald die Soldaten fort sind oder es zu spät ist
@@ -116,12 +120,13 @@ export class LogBook implements Part {
     box.style.setProperty('--side-w', `${Math.round(w)}px`);
   }
 
-  /** höchstens SHOWN_MAX Einblendungen: zuerst fallen gewöhnliche weg (nicht wichtige, nicht die mit Knopf) */
+  /** höchstens SHOWN_MAX Einblendungen: zuerst fallen gewöhnliche weg (nicht wichtige, nicht die mit Knopf), die mit
+   *  langer Standzeit (z. B. die Beute aus dem Piratennest) zuletzt */
   private trim(box: HTMLElement, keep: HTMLElement) {
     while (box.children.length > SHOWN_MAX) {
       const kids = Array.from(box.children) as HTMLElement[];
-      (kids.find((c) => !c.classList.contains('imp') && !c.classList.contains('act') && c !== keep)
-        ?? kids.find((c) => c !== keep) ?? kids[0]).remove();
+      (kids.find((c) => !c.classList.contains('imp') && !c.classList.contains('act') && !c.classList.contains('lang') && c !== keep)
+        ?? kids.find((c) => !c.classList.contains('lang') && c !== keep) ?? kids.find((c) => c !== keep) ?? kids[0]).remove();
     }
   }
 
@@ -142,10 +147,20 @@ export class LogBook implements Part {
     setTimeout(() => t.remove(), ms + 450);
   }
 
-  /** Kamera sanft zum Ort einer Meldung (ein Stück heran, wenn man weit weg ist) */
+  /** Kamera sanft zum Ort einer Meldung (ein Stück heran, wenn man weit weg ist). Steht unten die Inselkarte oder rechts
+   *  ein Fenster, kommt der Ort in die Mitte des freien Teils statt dahinter. */
   look(at: Ort) {
-    const ui = this.ui, r = ui.view.rig;
-    ui.input.flyTo({ tx: at.x, tz: at.y, dist: Math.min(r.dist, 26) }, 650);
+    const ui = this.ui, r = ui.view.rig, dist = Math.min(r.dist, 26);
+    const W = window.innerWidth, H = window.innerHeight;
+    const kasten = (sel: string) => { const e = document.querySelector<HTMLElement>(sel); return e?.offsetParent ? e.getBoundingClientRect() : null; };
+    const karte = kasten('#inselkarte:not(.hidden)'), info = kasten('#info:not(.hidden):not(.folded)');
+    let rechts = 0, runter = 0; // Verschiebung des Orts im Bild (Bildpunkte)
+    if (karte) runter = (52 + karte.top) / 2 - H / 2;
+    if (info) rechts = ((kasten('#hud .nav')?.left ?? info.left) + 90) / 2 - W / 2;
+    // Bildpunkte in Felder: Blickwinkel, Abstand und Neigung der Kamera (scene.updateCamera)
+    const feld = (2 * dist * Math.tan((ui.view.camera.fov * Math.PI) / 360)) / H, neigung = Math.sin(Math.min(1.3, 0.62 + ((dist - 7) / 63) * 0.5));
+    const a = rechts * feld, b = (runter * feld) / neigung, c = Math.cos(r.yaw), s = Math.sin(r.yaw);
+    ui.input.flyTo({ tx: at.x - a * c - b * s, tz: at.y + a * s - b * c, dist }, 650);
   }
 
   // ---------- Liste hinter der Glocke ----------

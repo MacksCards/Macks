@@ -490,7 +490,8 @@ export class TradePanel implements Part {
     if (r.on && r.blocked) return { text: `⚠️ blockiert: ${r.blocked}`, cls: 'neg' };
     if (r.on) return { text: `▶️ fährt · nächster Halt: ${r.next + 1}. ${this.kName(r.stops[r.next]?.kontor ?? -1)}`, cls: 'pos' };
     if (!chk.ok) return { text: `⏸️ angehalten – ${chk.reason}`, cls: 'warn' };
-    return { text: r.blocked ? `⏸️ angehalten (${r.blocked})` : '⏸️ angehalten – bereit zum Start', cls: '' };
+    // (M2) Sie könnte fahren: Der alte Grund (kein Vertrag, Lager voll …) gilt nicht mehr – nur ein fehlender Seeweg bleibt
+    return { text: r.blocked?.startsWith('Kein Seeweg') ? `⏸️ angehalten (${r.blocked})` : '⏸️ angehalten – bereit zum Start', cls: '' };
   }
 
   /** Block „Handelsroute“ (ab zwei möglichen Halten, einer davon ein eigenes Kontor) im Schiffsfenster */

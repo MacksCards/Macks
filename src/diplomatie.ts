@@ -47,8 +47,8 @@ const ZU_VIEL = { haendler: 2500, baumeister: 3000, eroberin: 4000 } as const;
 /** Anteil am Geld des Spielers, den er als Tribut fordert */
 const TRIBUT = { haendler: 0.1, baumeister: 0.12, eroberin: 0.16 } as const;
 
-/** Fahrt eines Handelsschiffs des Partners zu einem Kontor des Spielers */
-interface Fahrt { ship: number; phase: 'hin' | 'rueck'; k: number; heim: number; t: number }
+/** Handelsschiff des Partners für die Besuche beim Spieler: im Hafen vor seinem Kontor oder auf Fahrt */
+interface Fahrt { ship: number; phase: 'hafen' | 'hin' | 'rueck'; k: number; heim: number; t: number }
 
 interface Akte {
   /** Summe der letzten Geschenke (Taler, verblasst) */
@@ -195,6 +195,8 @@ function schliessen(g: Game, id: number) {
   const a = akte(g, id);
   a.vertrag = g.time; a.angebot = undefined; a.nein = undefined;
   a.besuchT = g.time + 90;
+  // sein Handelsschiff liegt ab jetzt vor seinem Kontor (hinter dem offenen Fenster, nicht erst vor deinen Augen)
+  if (a.fahrt === undefined) bote(g, g.players[id], a);
 }
 
 /** Angebot des Gegners: bis wann es gilt (0 = keins) */
@@ -319,6 +321,8 @@ export function partnerPreis(good: GoodId): { kaufen: number; verkaufen: number 
 export interface Posten { g: GoodId; preis: number; t: number }
 
 const BAU: readonly GoodId[] = ['holz', 'werkzeug', 'stein'];
+/** so viele Minuten Verbrauch seiner Bewohner hält er sich gern vorrätig, und so voll soll das Lager an Baustoffen sein */
+const VORRAT = 12, BAUVORRAT = 0.3;
 
 /** Was der Partner an diesem Kontor übrig hat (du kaufst) und was ihm fehlt (du verkaufst) – ganze Tonnen, die er jetzt wirklich abgibt oder nimmt */
 export function preisliste(g: Game, k: Building): { verkauf: Posten[]; kauf: Posten[] } {
@@ -333,8 +337,9 @@ export function preisliste(g: Game, k: Building): { verkauf: Posten[]; kauf: Pos
     if (!pr) continue;
     const ord = auf.find((o) => o.g === id && o.buy);
     const mangel = heim ? b?.mangel?.[id] ?? 0 : 0;
-    // ihm fehlt: was er gerade beim Händler bestellt hat oder seinen Bewohnern fehlt
-    const soll = Math.min(cap, Math.max(ord?.limit ?? 0, mangel > 0.3 ? Math.round(mangel * 5 + 6) : 0));
+    // ihm fehlt: was er gerade beim Händler bestellt hat, was seinen Bewohnern fehlt oder ihnen bald ausgeht, und
+    // Baustoffe, wenn sein Lager davon fast leer ist
+    const soll = Math.min(cap, Math.max(ord?.limit ?? 0, mangel > 0.3 ? Math.round(mangel * 5 + 6) : 0, Math.ceil((use[id] ?? 0) * VORRAT), BAU.includes(id) ? Math.round(cap * BAUVORRAT) : 0));
     const fehlt = Math.floor(soll - l[id]);
     if (fehlt >= 1) {
       const n = Math.min(fehlt, MAX_PER_VISIT, Math.floor(Math.max(0, p.money - 400) * 0.6 / pr.verkaufen));
@@ -434,60 +439,97 @@ function abholen(g: Game, von: Building, k: Building): [GoodId, number, number][
   return out;
 }
 
+/** Liegeplatz des Handelsschiffs am Kontor: möglichst neben den Plätzen, die andere Schiffe zum Anlegen nehmen */
+function liegeplatz(g: Game, k: Building): [number, number] | null {
+  const at = dockAt(g, k), alt = dockAt(g, k, true);
+  if (!at || !alt) return null;
+  const [cx, cy] = g.center(k), R = Math.ceil(DOCK_RANGE) + 1, meer = g.seaLabel(), lab = meer[g.idx(Math.floor(at[0]), Math.floor(at[1]))];
+  let best = alt, bw = -1e9;
+  for (let y = Math.floor(cy) - R; y <= cy + R; y++) for (let x = Math.floor(cx) - R; x <= cx + R; x++) {
+    if (!g.inMap(x, y) || meer[g.idx(x, y)] !== lab) continue;
+    const px = x + 0.5, py = y + 0.5, d = Math.hypot(px - cx, py - cy);
+    if (d > DOCK_RANGE + 1.3) continue; // so weit draußen gilt ein Schiff noch als am Kontor (shipDock)
+    let w = 0;
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (g.inMap(x + i, y + j) && g.isWater(g.idx(x + i, y + j))) w++;
+    if (w < 7) continue;
+    const wert = Math.min(2.5, Math.hypot(px - at[0], py - at[1])) * 2 + Math.min(2.5, Math.hypot(px - alt[0], py - alt[1])) - d * 0.1;
+    if (wert > bw) { bw = wert; best = [px, py]; }
+  }
+  return best;
+}
+
+/** das Handelsschiff des Partners an seinem Kontor bereitlegen (false = kein Kontor oder kein Hafen) */
+function bote(g: Game, p: Player, a: Akte): boolean {
+  const b = p.brain as Brain | undefined, k = b && g.kontor(p.id, b.island), at = k && liegeplatz(g, k);
+  if (!k || !at) return false;
+  const s: Ship = {
+    id: g.nextId++, type: 'handel_klein', owner: p.id, name: 'Handelsbote', x: at[0], y: at[1], dir: 0, path: [],
+    slots: Array.from({ length: SHIPS.handel_klein.slots }, () => ({ g: null, n: 0 })), hp: SHIPS.handel_klein.hp, troops: [],
+  };
+  g.ships.push(s);
+  a.fahrt = { ship: s.id, phase: 'hafen', k: k.id, heim: k.id, t: 0 };
+  return true;
+}
+
 /**
- * Für den Handel mit dir hält der Partner ein eigenes kleines Handelsschiff bereit: Es läuft an seinem Kontor aus, besucht
- * dich und verschwindet nach der Rückkehr wieder im Hafen. Die Schiffe seiner eigenen Versorgung bleiben, wo sie sind.
+ * Für den Handel mit dir hält der Partner ein eigenes kleines Handelsschiff bereit: Es liegt sichtbar vor seinem Kontor,
+ * besucht dich und kehrt dorthin zurück. Endet der Vertrag, bleibt es im Hafen (für den nächsten); so taucht nie ein Schiff
+ * aus dem Nichts auf oder verschwindet. Die Schiffe seiner eigenen Versorgung bleiben, wo sie sind.
  */
 function besuche(g: Game, p: Player, a: Akte) {
   const f = a.fahrt;
-  if (f) {
-    const s = g.ships.find((x) => x.id === f.ship && x.owner === p.id), heim = g.byId.get(f.heim), k = g.byId.get(f.k);
-    if (!s) { a.fahrt = undefined; return; }
-    f.t += TAKT;
-    if (!heim || heim.owner !== p.id || f.t > 900 && f.phase === 'rueck') { einlaufen(g, a, s); return; }
-    if (f.phase === 'hin') {
-      if (!k || k.owner !== HUMAN || k.type !== 'kontor' || a.vertrag === undefined || f.t > 900) { zurueck(g, a, s, heim); return; }
-      if (s.path.length) return;
-      const [x, y] = g.center(k);
-      if (Math.hypot(s.x - x, s.y - y) <= DOCK_RANGE + 1.5) geschaeft(g, p, s, heim, k);
-      zurueck(g, a, s, heim);
-      return;
-    }
-    if (s.path.length) return;
-    if (g.shipDock(s)) g.unloadAll(s);
-    einlaufen(g, a, s);
+  if (!f) { // noch keins (oder versenkt): nach einer Weile ein neues
+    if (a.vertrag === undefined || g.time < (a.besuchT ?? 0)) return;
+    a.besuchT = g.time + 60;
+    bote(g, p, a);
     return;
   }
-  if (a.vertrag === undefined || g.time < (a.besuchT ?? 0)) return;
+  const s = g.ships.find((x) => x.id === f.ship && x.owner === p.id);
+  if (!s) { a.fahrt = undefined; a.besuchT = Math.max(a.besuchT ?? 0, g.time + BESUCH); return; }
+  let heim = g.byId.get(f.heim);
+  if (!heim || heim.owner !== p.id) { // sein Kontor ist verloren: künftig von einem anderen aus
+    heim = g.buildings.find((x) => x.type === 'kontor' && x.owner === p.id);
+    if (!heim) return;
+    f.heim = heim.id;
+    if (f.phase === 'hafen') { heimkehr(g, a, s, heim); return; }
+  }
+  if (f.phase === 'hafen') { if (a.vertrag !== undefined) auslaufen(g, p, a, f, s, heim); return; }
+  f.t += TAKT;
+  if (f.phase === 'hin') {
+    const k = g.byId.get(f.k);
+    if (!k || k.owner !== HUMAN || k.type !== 'kontor' || a.vertrag === undefined || f.t > 900) { heimkehr(g, a, s, heim); return; }
+    if (s.path.length) return;
+    const [x, y] = g.center(k);
+    if (Math.hypot(s.x - x, s.y - y) <= DOCK_RANGE + 1.5) geschaeft(g, p, s, heim, k);
+    heimkehr(g, a, s, heim);
+    return;
+  }
+  if (s.path.length) return;
+  const [x, y] = g.center(heim);
+  if (Math.hypot(s.x - x, s.y - y) > DOCK_RANGE + 1.5) { if (f.t > 60) heimkehr(g, a, s, heim); return; } // aufgehalten: weiter nach Hause
+  if (g.shipDock(s)) g.unloadAll(s);
+  f.phase = 'hafen';
+}
+
+/** Lohnt sich ein Besuch bei dir? Dann laden und los */
+function auslaufen(g: Game, p: Player, a: Akte, f: Fahrt, s: Ship, von: Building) {
+  if (g.time < (a.besuchT ?? 0)) return;
   a.besuchT = g.time + 60;
-  const b = p.brain as Brain | undefined, von = b && g.kontor(p.id, b.island);
-  if (!b || !von) return;
   // welches deiner Kontore lohnt sich? (nahe zuerst)
   const ziele = g.buildings.filter((x) => x.type === 'kontor' && x.owner === HUMAN).sort((x, y) => Math.hypot(x.x - von.x, x.y - von.y) - Math.hypot(y.x - von.x, y.y - von.y));
-  const k = ziele.find((x) => ladung(g, von, x).length || abholen(g, von, x).length);
-  if (!k) return;
-  const at = dockAt(g, k, true), hafen = dockAt(g, von, true);
-  if (!at || !hafen) return;
-  const s: Ship = {
-    id: g.nextId++, type: 'handel_klein', owner: p.id, name: 'Handelsbote', x: hafen[0], y: hafen[1], dir: 0, path: [],
-    slots: Array.from({ length: SHIPS.handel_klein.slots }, () => ({ g: null, n: 0 })), hp: SHIPS.handel_klein.hp, troops: [],
-  };
+  const k = ziele.find((x) => ladung(g, von, x).length || abholen(g, von, x).length), at = k && dockAt(g, k, true);
+  if (!k || !at) return;
   if (!g.moveShip(s, at[0], at[1])) { a.besuchT = g.time + 600; return; }
-  g.ships.push(s);
   for (const [gd, n] of ladung(g, von, k)) g.loadGood(s, gd, n);
-  a.fahrt = { ship: s.id, phase: 'hin', k: k.id, heim: von.id, t: 0 };
+  f.phase = 'hin'; f.k = k.id; f.t = 0;
   a.besuchT = g.time + BESUCH;
 }
 
-function zurueck(g: Game, a: Akte, s: Ship, heim: Building) {
+/** zurück an den Liegeplatz vor dem eigenen Kontor */
+function heimkehr(g: Game, a: Akte, s: Ship, heim: Building) {
   a.fahrt!.phase = 'rueck'; a.fahrt!.t = 0;
-  const at = dockAt(g, heim, true);
-  if (!at || !g.moveShip(s, at[0], at[1])) einlaufen(g, a, s);
-}
-/** Fahrt zu Ende: Das Schiff liegt wieder im Hafen (und ist vom Meer verschwunden) */
-function einlaufen(g: Game, a: Akte, s: Ship) {
-  g.ships = g.ships.filter((x) => x !== s);
-  a.fahrt = undefined;
+  const at = liegeplatz(g, heim);
+  if (at) g.moveShip(s, at[0], at[1]);
 }
 
 /** Das Schiff des Partners liegt an deinem Kontor: nach deinen Aufträgen handeln, zum Preis des Auftrags */
@@ -528,7 +570,8 @@ function tick(g: Game, dt: number) {
     const alt = S.akten[p.id];
     if (p.defeated) { if (alt) delete S.akten[p.id]; continue; }
     const krieg = atWar(g, p.id, HUMAN);
-    if (alt && (alt.vertrag !== undefined || alt.fahrt)) {
+    if (alt?.fahrt && alt.vertrag === undefined) besuche(g, p, alt); // ohne Vertrag: heim und im Hafen bleiben
+    if (alt?.vertrag !== undefined) {
       if (krieg) alt.vertrag = undefined;
       const s = alt.vertrag !== undefined ? stimmungVon(g, p.id) : null;
       if (s && s.wert < VERTRAG_AB[persoenlichkeit(p).id] - 15) {

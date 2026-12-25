@@ -42,9 +42,15 @@ export const LOG_SAVE = 30;
  * weiter im Meldungsverlauf hinter der Glocke 🔔.
  */
 export function important(text: string, kind: MsgKind): boolean {
-  if (kind !== 'bad') return false;
+  if (kind !== 'bad' || lange(text)) return false;
   // (S3) Brand und Pest brauchen schnelles Handeln: bleiben stehen wie Kriegsmeldungen
   return /^(🚨|🏳️|🚩|🏴‍☠️|⚔️ .* erklärt dir|🔥 Feuer auf|💀 Pest auf|⚠️ Nicht angreifen)/u.test(text) || /rüstet zum Krieg|Bankrott|verloren|kündigt den Handelsvertrag/.test(text);
+}
+
+/** (M2) Nachricht, die man nicht übersehen soll, die aber von selbst geht: bricht um statt abzuschneiden, steht so viele
+ *  Millisekunden und wird nicht von gewöhnlichen Meldungen verdrängt (0 = gewöhnliche Meldung) */
+export function lange(text: string): number {
+  return /^🏴‍☠️ Das Piratennest .* ist zerstört/u.test(text) ? 25000 : /^🏴‍☠️ Piratennest .* entdeckt/u.test(text) ? 7000 : 0;
 }
 
 // ---------- Aufgaben ----------

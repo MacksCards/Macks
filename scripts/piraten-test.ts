@@ -15,9 +15,10 @@ import { Game, HUMAN, type Building, type SaveData, type Ship } from '../src/gam
 import { dorfLand, villages } from '../src/natives';
 import {
   FUTTER, FUTTER_T, HEUER, RUHE, SCHATZ, SCHUTZ, SCHUTZ_MAX, amNest, anheuern, bekanntesNest, friedenVorbei, heuer, heuerPreis, kannFutter, kannHeuer, kannSchutz,
-  nahrungBringen, nest, nestBau, nestOrt, nestRuhe, nestWeg, schutzKaufen, schutzRest, siedeltBeiPiraten, verhandeln, type Nest,
+  nahrungBringen, nest, nestBau, nestOrt, nestRuhe, nestWeg, bezahltText, meldungVeraltet, schutzKaufen, schutzRest, siedeltBeiPiraten, verhandeln, type Nest,
 } from '../src/piraten';
 import { dockAt } from '../src/trade';
+import { important, lange } from '../src/ueberblick';
 import { T, WORLD_SIZES, groesseRang } from '../src/world';
 
 declare const process: { exitCode?: number };
@@ -171,10 +172,18 @@ function welt(seed = 3, zeit = 2000): { g: Game; n: Nest; msg: string[] } {
   s.x += 9; check('von Weitem nicht', !verhandeln(g, s).ok); s.x = n.anker[0];
   // Siedeln
   me.money = 20000; schutzKaufen(g, s);
-  const k = kontorBei(g, n.island, HUMAN)!;
+  check('Rückfrage nennt, was verloren geht', /noch 20 Minuten in Ruhe/.test(bezahltText(g)), bezahltText(g));
+  const sm = lauscher(g), k = kontorBei(g, n.island, HUMAN)!;
   run(g, 2);
+  const siedel = sm.find((m) => m.includes('Du siedelst')) ?? '';
+  check('die Meldung sagt, dass die bezahlte Ruhe vorbei ist', /bezahlten Ruhe ist es vorbei/.test(siedel), siedel);
+  check('… und bleibt stehen, solange man dort wohnt', important(siedel, 'bad') && !meldungVeraltet(g, siedel));
   check('wer dort siedelt, kann sich nicht freikaufen (Schutz endet)', siedeltBeiPiraten(g) && !kannSchutz(g, s).ok && !kannHeuer(g, s, 1).ok && schutzRest(g) === 0, kannSchutz(g, s).reason);
   g.forceRemove(k); run(g, 2);
+  check('nach dem Wegzug wird sie weggeräumt', meldungVeraltet(g, siedel));
+  sm.length = 0; kontorBei(g, n.island, HUMAN); run(g, 2);
+  check('ohne bezahlte Ruhe ist davon keine Rede', sm.some((m) => m.includes('Du siedelst') && !m.includes('bezahlt')));
+  g.forceRemove(g.kontor(HUMAN, n.island)!); run(g, 2);
   check('nach dem Wegzug wieder möglich', kannSchutz(g, s).ok);
 }
 {
@@ -262,6 +271,11 @@ function welt(seed = 3, zeit = 2000): { g: Game; n: Nest; msg: string[] } {
     if (me.money >= 1000 + SCHATZ && msg.some((m) => /Piratennest auf .* ist zerstört! Beute/.test(m)) && (['alkohol', 'gewuerze', 'stoff', 'tabakwaren'] as GoodId[]).some((x) => g.ships.some((s) => g.shipCargo(s, x) > 0))) beute++;
     if (g.buildings.some((b) => nestBau(b.type)) || nest(g) || bekanntesNest(g)) reste++;
     if (seed === 3) {
+      const wo = g.islands[n.island].name, weg = msg.find((m) => /ist zerstört! Beute/.test(m))!;
+      const rot = ['🏴‍☠️ Piraten gesichtet! Sie überfallen Schiffe. Schutz kannst du an ihrem Nest kaufen, oder hisse die weiße Flagge.', `🏴‍☠️ Piratennest auf ${wo} entdeckt!`,
+        '🏴‍☠️ Piraten haben die Probe überfallen und 5 t Ladung geraubt! Schutz, den du am Piratennest kaufst, hilft.', '🏴‍☠️ Du siedelst auf der Insel der Piraten! Freikaufen kannst du dich nicht, solange du dort wohnst.'];
+      check('Warnungen vor dem Nest gelten danach als veraltet', rot.every((m) => meldungVeraltet(g, m)));
+      check('… die Beute-Meldung nicht, sie steht lange und kommt zuletzt', !meldungVeraltet(g, weg) && lange(weg) >= 20000 && msg.indexOf(weg) > msg.findIndex((m) => m.includes('Sieg über die Piraten')));
       check('Triumphbogen und Sieg gibt es einmal', g.isUnlocked('triumphbogen' as BuildingId) && g.pirateSunk >= 3);
       g.ships = g.ships.filter((s) => s.owner !== n.owner); g.pirateT = 0; run(g, 900, 0.5);
       check('danach kommen keine neuen Piraten', !g.ships.some((s) => s.owner === n.owner));

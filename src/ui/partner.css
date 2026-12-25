@@ -2,7 +2,7 @@
 .modal .box.partner { width: min(720px, 100%); }
 .box.partner .dhead { padding: 7px 16px 4px; }
 .pkarten { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; }
-.piraten .pkarten { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.5fr); }
+.piraten .pkarten:not(.zwei) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.5fr); }
 .piraten .pkarte > .btn { margin-top: 0; } /* gleich unter dem Text: auch auf kleinen Bildschirmen ohne Wischen zu sehen */
 .pkarten.zwei { grid-template-columns: 1fr 1fr; }
 .pkarte { padding: 8px 10px; border: 1px solid var(--rand); border-radius: 8px; background: rgba(0, 0, 0, .18); text-align: left; display: flex; flex-direction: column; gap: 6px; }

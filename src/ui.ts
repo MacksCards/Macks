@@ -31,7 +31,7 @@ import { Windows } from './ui/windows';
 import { Diplomacy } from './ui/diplomacy';
 import { PiratenFenster } from './ui/piraten'; // (M2)
 import { PartnerFenster } from './ui/partner'; // (M2)
-import { amNest, bezahlt, friedenVorbei, nest } from './piraten'; // (M2)
+import { amNest, bezahlt, bezahltText, friedenVorbei, nest } from './piraten'; // (M2)
 import { partnerAm, partnerKontor, vertrag } from './diplomatie'; // (M2)
 import { StatsWindow } from './ui/stats';
 import { LogBook } from './ui/log';
@@ -482,7 +482,7 @@ export class UI {
       return;
     }
     if (p.pirate) {
-      this.ask('🏴‍☠️ Die Piraten angreifen?', bezahlt(g) ? 'Sie lassen dich gerade in Ruhe. Damit ist es dann sofort vorbei.' : 'Sie lassen dich gerade in Ruhe.', '⚔️ Angreifen', () => { friedenVorbei(g); go(); });
+      this.ask('🏴‍☠️ Die Piraten angreifen?', bezahlt(g) ? `${bezahltText(g)} Damit ist es dann sofort vorbei.` : 'Sie lassen dich gerade in Ruhe.', '⚔️ Angreifen', () => { friedenVorbei(g); go(); });
       return;
     }
     this.ask(`⚔️ Krieg gegen ${p.name}?`, 'Mit diesem Gegner herrscht Frieden. Ein Angriff bedeutet Krieg – dann greifen dich auch dessen Soldaten, Türme und Schiffe an.' + (vertrag(g, owner) ? ' Euer Handelsvertrag endet sofort.' : ''), '⚔️ Krieg erklären', () => { declareWar(g, HUMAN, owner); go(); });

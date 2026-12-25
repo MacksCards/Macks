@@ -1,6 +1,7 @@
 // Diplomatie und Piratennest im Browser (Paket M2), alles mit echten Tipps bei 852 × 393 und 667 × 375:
 // Diplomatie-Fenster (Stimmung, Vertrag, Geschenk, Krieg mit Rückfrage, Frieden, Forderung), Handel am Kontor eines
-// Partners, Handelsroute, Nest entdecken (Meldung, Inselkarte, Weltkarte), hinsegeln und verhandeln, Angriff.
+// Partners, Handelsroute, Nest entdecken (Meldung, Inselkarte, Weltkarte), hinsegeln und verhandeln (auch Doppeltipp),
+// Siedeln auf der Pirateninsel, Angriff, stehende Meldungen vorher und nachher.
 // Aufruf (nach npx vite build):  PORT=4183 node scripts/diplomatie.mjs [ordner=shots]
 // NUR=667 prüft nur diese Breite.
 // Erwartung: „FEHLER: keine“ und „Alle Prüfungen bestanden“.
@@ -194,6 +195,16 @@ for (const [w, h] of [[852, 393], [667, 375]].filter(([b]) => !process.env.NUR |
   const g2 = await page.evaluate(() => { const g = window.__game(); return [g.money, g.shipCargo(window.__schiff, 'tabak'), g.shipCargo(window.__schiff, 'gewuerze')]; });
   check(`${w}: kaufen und verkaufen mit einem Tipp`, g2[1] === 10 && g2[2] === 5 && g2[0] !== g1, JSON.stringify([g1, ...g2]));
   await tipp('.box.partner .dx');
+  // Sein Handelsschiff liegt vor seinem Kontor bereit (es taucht nicht erst zur Fahrt auf)
+  const bote = await page.evaluate(() => {
+    const g = window.__game(), k = window.__k, s = g.ships.find((o) => o.name === 'Handelsbote' && o.owner === k.owner), e = window.__schiff;
+    if (!s) return null;
+    window.__ui.inselkarte.hide(); window.__ui.selectShip(null); window.__ui.select(null); window.__schau({ x: s.x - 1, y: s.y - 1 }, 14);
+    return { steht: !s.path.length, k: Math.hypot(s.x - k.x - 1.5, s.y - k.y - 1.5), e: Math.hypot(s.x - e.x, s.y - e.y) };
+  });
+  await page.waitForTimeout(900);
+  await foto('handelsbote');
+  check(`${w}: Handelsbote liegt sichtbar vor dem Partner-Kontor, neben deinem Schiff`, !!bote && bote.steht && bote.k < 6.6 && bote.e > 2, JSON.stringify(bote));
   // Route mit Halt beim Partner (dafür braucht es ein eigenes Kontor)
   await page.evaluate(() => {
     const g = window.__game(), home = g.islands.find((i) => i.heimat);
@@ -215,7 +226,13 @@ for (const [w, h] of [[852, 393], [667, 375]].filter(([b]) => !process.env.NUR |
     if (!b) return 'kein Nest';
     let best = null, bd = 1e9;
     for (let y = b.y - 16; y <= b.y + 16; y++) for (let x = b.x - 16; x <= b.x + 16; x++) if (g.inMap(x, y) && g.isWater(g.idx(x, y))) { const d = Math.abs(Math.hypot(x - b.x, y - b.y) - 11); if (d < bd) { bd = d; best = [x + 0.5, y + 0.5]; } }
-    window.__ui.selectShip(null); window.__fern = best;
+    window.__fern = best;
+    // vorher ein Piratenschiff gesehen: Die Warnung „irgendwo haben sie ihr Nest“ steht noch
+    g.pirateSeen = false; window.__ui.selectShip(null);
+    const pir = { id: g.nextId++, type: 'pirat', owner: b.owner, name: 'Probe', x: s.x + 1, y: s.y, dir: 0, path: [], slots: [], hp: 1000, guns: 0, safeUntil: 1e9 };
+    s.safeUntil = 1e9; g.ships.push(pir); window.__lauf(4); g.ships = g.ships.filter((o) => o !== pir); s.safeUntil = 0; s.hp = 40;
+    window.__gesichtet = document.getElementById('logToasts').textContent.includes('Irgendwo auf einer Insel');
+    window.__ui.selectShip(s); // wie im Spiel: Das Schiff ist angewählt
     s.x = best[0]; s.y = best[1]; s.path = []; g.reveal(s.x, s.y, 8);
     s.slots[0] = { g: 'nahrung', n: 25 };
     window.__schau(b, 26); window.__lauf(3);
@@ -224,7 +241,17 @@ for (const [w, h] of [[852, 393], [667, 375]].filter(([b]) => !process.env.NUR |
   await page.waitForTimeout(1200);
   await foto('nest-entdeckt');
   check(`${w}: Nest entdeckt: Meldung und Zeile auf der Inselkarte`, da === '' && /Hier hausen Piraten/.test(await text('#inselkarte')), da || (await text('#inselkarte')).slice(-110));
+  const steht = await page.evaluate(() => [...document.querySelectorAll('#logToasts .ltoast')].map((e) => ({ t: e.textContent, rot: e.classList.contains('imp'), h: e.offsetHeight })));
+  check(`${w}: „irgendwo haben sie ihr Nest“ war da und ist mit dem Fund weg`, await page.evaluate(() => window.__gesichtet) && !steht.some((x) => /Irgendwo/.test(x.t)), JSON.stringify(steht));
+  check(`${w}: Fund kurz gemeldet, bleibt nicht als Warnung stehen`, steht.some((x) => /Piratennest auf .* entdeckt!/.test(x.t) && !x.rot && x.h <= 60));
   check(`${w}: Inselkarte passt ins Bild`, await page.evaluate(() => { const r = document.getElementById('inselkarte').getBoundingClientRect(); return r.top >= -1 && r.bottom <= innerHeight + 1 && r.right <= innerWidth + 1; }));
+  // Tipp auf die Meldung: Das Nest rückt in den freien Teil des Bildes (nicht hinter Inselkarte oder Schiffsfenster)
+  await page.evaluate(() => { const u = window.__ui; u.inselkarte.show(window.__n.island, true); u.log.look({ x: window.__n.x + 1.5, y: window.__n.y + 1.5 }); });
+  await page.waitForTimeout(1500);
+  await page.evaluate(() => window.__ui.inselkarte.show(window.__n.island, true));
+  await page.waitForTimeout(400);
+  await foto('nest-hingeschaut');
+  check(`${w}: Tipp auf die Meldung zeigt das Nest frei`, await page.evaluate(() => !!window.__frei(window.__n, 3)));
   await page.evaluate(() => window.__ui.inselkarte.hide());
   await page.waitForTimeout(500);
   await foto('nest');
@@ -256,9 +283,48 @@ for (const [w, h] of [[852, 393], [667, 375]].filter(([b]) => !process.env.NUR |
   await tipp('#pFutter');
   await page.waitForTimeout(200);
   check(`${w}: Nahrung gegeben, Restzeit sichtbar`, /noch 10 Minuten/.test(await text('.box.piraten .phinw')) && await page.evaluate(() => window.__game().shipCargo(window.__schiff, 'nahrung') === 5));
+  await page.waitForTimeout(700); // so lange zählt nach dem Bezahlen kein Tipp (Doppeltipp)
   await tipp('#pSchutz');
   await page.waitForTimeout(200);
+  await foto('schutz-verlaengern');
+  check(`${w}: Verlängern fragt vorher`, /Schutz verlängern\?/.test(await text('.box.ask')) && /noch 10 Minuten in Ruhe/.test(await text('.box.ask')) && (await passt('.box.ask')) === '', await text('.box.ask'));
+  await tipp('#askYes');
+  await page.waitForTimeout(200);
   check(`${w}: Schutz verlängert`, /noch 30 Minuten/.test(await text('.box.piraten .phinw')), await text('.box.piraten .phinw'));
+  // noch kein Gegner bekannt: zwei Karten füllen die Breite
+  await page.evaluate(() => { const u = window.__ui, m = u.met; u.met = () => false; u.piraten.open(window.__schiff); u.met = m; });
+  await page.waitForTimeout(200);
+  await foto('verhandeln-zwei');
+  check(`${w}: ohne bekannten Gegner bleibt kein leeres Drittel`, await page.evaluate(() => { const k = [...document.querySelectorAll('.piraten .pkarte')].map((e) => e.getBoundingClientRect()), r = document.querySelector('.piraten .pkarten').getBoundingClientRect(); return k.length === 2 && r.right - k[1].right < 3 && Math.abs(k[0].width - k[1].width) < 3; }));
+  // Doppeltipp auf „zahlen“ ohne Schutz: nur einmal kaufen
+  await page.evaluate(() => { const g = window.__game(); g.players[0].protectedUntil = 0; g.money = 9000; window.__ui.piraten.open(window.__schiff); });
+  await page.waitForTimeout(750);
+  const kn = await page.evaluate(() => { const r = document.querySelector('#pSchutz').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
+  const zahl = await page.evaluate(() => window.__game().money);
+  await page.evaluate(([x, y]) => { for (let i = 0; i < 3; i++) document.elementFromPoint(x, y)?.closest('button')?.click(); }, kn);
+  await page.waitForTimeout(200);
+  const nachD = await page.evaluate(() => [window.__game().money, window.__game().players[0].protectedUntil - window.__game().time, document.querySelectorAll('.box.ask').length]);
+  check(`${w}: Doppeltipp kauft nur einmal`, Math.abs(nachD[1] - 1200) < 2 && nachD[0] < zahl && nachD[0] > zahl * 0.4 && nachD[2] === 0, JSON.stringify([zahl, ...nachD]));
+  // Kontor auf der Pirateninsel: Rückfrage, weil die bezahlte Ruhe endet
+  await page.evaluate(() => {
+    const g = window.__game(), u = window.__ui, isl = g.islands[window.__n.island], s = window.__schiff;
+    u.closeModal(); s.slots[1] = { g: 'holz', n: 20 }; s.slots[2] = { g: 'werkzeug', n: 10 };
+    window.__alt = [s.x, s.y]; s.path = [];
+    const wasser = (x, y) => { for (let j = -5; j <= 7; j++) for (let i = -5; i <= 7; i++) if (g.inMap(x + i, y + j) && g.isWater(g.idx(x + i, y + j)) && Math.hypot(i - 1, j - 1) < 5) return [x + i + 0.5, y + j + 0.5]; return null; };
+    such: for (let y = isl.y0; y <= isl.y1; y++) for (let x = isl.x0; x <= isl.x1; x++) if (g.canPlace('kontor', x, y, 0, true).ok) {
+      const at = wasser(x, y); if (!at) continue;
+      s.x = at[0]; s.y = at[1]; if (!g.canPlace('kontor', x, y).ok) continue;
+      u.build.setMode({ kind: 'build', type: 'kontor', gx: x, gy: y, has: true }); window.__bau = [x, y]; window.__schau({ x, y }, 24); break such;
+    }
+    u.build.confirm();
+  });
+  await page.waitForTimeout(500);
+  await foto('siedeln-frage');
+  check(`${w}: Siedeln bei den Piraten: Rückfrage nennt die verlorene Ruhe`, await page.evaluate(() => !!window.__bau) && /noch 20 Minuten in Ruhe/.test(await text('.box.ask')) && (await passt('.box.ask')) === '', await text('.box.ask'));
+  await tipp('#askNo');
+  check(`${w}: Abbrechen: nichts gebaut, Schutz bleibt`, await page.evaluate(() => { const g = window.__game(); return !g.buildings.some((b) => b.owner === 0 && b.island === window.__n.island) && g.players[0].protectedUntil > g.time + 1000; }));
+  await page.evaluate(() => { const u = window.__ui, s = window.__schiff; u.build.setMode({ kind: 'none' }); s.slots[1] = { g: null, n: 0 }; s.slots[2] = { g: null, n: 0 }; [s.x, s.y] = window.__alt; u.selectShip(s); u.piraten.open(s); });
+  await page.waitForTimeout(300);
   await page.locator(`[data-pz="${bvk}"]`).scrollIntoViewIfNeeded();
   await tipp(`[data-pz="${bvk}"]`);
   await page.evaluate(() => { window.__game().money = 9000; });
@@ -290,6 +356,8 @@ for (const [w, h] of [[852, 393], [667, 375]].filter(([b]) => !process.env.NUR |
   const sieg = await page.evaluate(() => { const g = window.__game(); let i = 0; for (; i < 120 && g.byId.has(window.__n.id); i++) window.__lauf(1); return { i, weg: !g.byId.has(window.__n.id), t: document.body.textContent.includes('ist zerstört! Beute') }; });
   await page.waitForTimeout(900);
   await foto('zerstoert');
+  const meld = await page.evaluate(() => [...document.querySelectorAll('#logToasts .ltoast')].map((e) => { const s = e.querySelector('.tx'), r = e.getBoundingClientRect(); return { t: e.textContent, rot: e.classList.contains('imp'), ganz: s.scrollHeight <= s.clientHeight + 1 && s.scrollWidth <= s.clientWidth + 1 && r.top >= 0 }; }));
+  check(`${w}: keine alte Nest-Meldung mehr, die Beute steht ganz da`, !meld.some((x) => x.rot && /Pirat/.test(x.t)) && meld.some((x) => /ist zerstört! Beute: .* Taler.*Neue Piraten kommen nicht mehr\./.test(x.t) && x.ganz), JSON.stringify(meld));
   check(`${w}: Nest zerstört, Beute gemeldet`, sieg.weg && sieg.t, JSON.stringify(sieg));
   await page.evaluate(() => window.__ui.diplomacy.open(window.__game().players.find((q) => q.pirate).id));
   check(`${w}: Diplomatie: keine neuen Piraten mehr`, /Nest ist zerstört/.test(await text('.dinfo')));

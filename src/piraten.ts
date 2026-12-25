@@ -248,6 +248,22 @@ export function friedenVorbei(g: Game) {
 /** Endet mit einem Angriff auf die Piraten etwas, wofür der Spieler bezahlt hat? */
 export function bezahlt(g: Game): boolean { return schutzRest(g) > 0 || !!heuer(g); }
 
+/** Wofür der Spieler bei den Piraten bezahlt hat und wie lange es noch gilt ('' = nichts) */
+export function bezahltText(g: Game): string {
+  const h = heuer(g), r = schutzRest(g);
+  return h ? `Sie jagen gerade für dich die Schiffe von ${g.players[h.ziel].name} – noch ${minuten(h.bis - g.time)}.` : r > 0 ? `Sie lassen dich noch ${minuten(r)} in Ruhe.` : '';
+}
+
+/** Stimmt eine stehende Meldung über die Piraten noch? (ui/log.ts räumt veraltete weg, im Verlauf bleiben sie) */
+export function meldungVeraltet(g: Game, text: string): boolean {
+  if (!text.startsWith('🏴‍☠️')) return false;
+  if (/Du siedelst auf der Insel der Piraten/.test(text)) return !siedeltBeiPiraten(g);
+  // „irgendwo haben sie ihr Nest“ gilt nur, bis man es gefunden hat
+  if (/Irgendwo auf einer Insel/.test(text) && bekanntesNest(g)) return true;
+  // ohne Nest gibt es dort nichts mehr zu kaufen und keine neuen Piraten
+  return nestWeg(g) && /Nest|Piratennest|gesichtet/.test(text) && !/ist zerstört/.test(text);
+}
+
 // ---------- Angriff auf das Nest (combat.ts) ----------
 
 /** Dürfen die Türme des Nests auf dieses Schiff schießen? Nur auf den Spieler, und nie auf Unterhändler */
@@ -291,8 +307,9 @@ export function nestZerstoert(g: Game, b: Building) {
   const neu = g.pirateSunk < 3;
   g.pirateSunk = Math.max(3, g.pirateSunk);
   if (neu) { g.victories++; g.unlocked.add('triumphbogen'); }
-  g.ev.message(`🏴‍☠️ Das Piratennest auf ${inselName(g, n.island)} ist zerstört! Beute: ${taler.toLocaleString('de-DE')} Taler${bord.length ? ` und ${bord.join(', ')} an Bord` : ''}. Neue Piraten kommen nicht mehr.`, 'good', { x: cx, y: cy });
   if (neu) g.ev.message('🏛️ Sieg über die Piraten! Du darfst einen Triumphbogen bauen', 'good', { x: cx, y: cy });
+  // die Beute zuletzt: Diese Meldung steht am längsten (ueberblick.lange)
+  g.ev.message(`🏴‍☠️ Das Piratennest auf ${inselName(g, n.island)} ist zerstört! Beute: ${taler.toLocaleString('de-DE')} Taler${bord.length ? ` und ${bord.join(', ')} an Bord` : ''}. Neue Piraten kommen nicht mehr.`, 'good', { x: cx, y: cy });
 }
 
 // ---------- Fahrten der Piratenschiffe (combat.tickPirates) ----------
@@ -380,8 +397,9 @@ function tick(g: Game, dt: number) {
   }
   const da = siedeltBeiPiraten(g);
   if (da && !n.siedler) {
-    if (bezahlt(g)) friedenVorbei(g);
-    g.ev.message('🏴‍☠️ Du siedelst auf der Insel der Piraten! Freikaufen kannst du dich nicht, solange du dort wohnst.', 'bad', nestOrt(g, n));
+    const weg = bezahlt(g);
+    if (weg) friedenVorbei(g);
+    g.ev.message(`🏴‍☠️ Du siedelst auf der Insel der Piraten! ${weg ? 'Mit der bezahlten Ruhe ist es vorbei, und freikaufen' : 'Freikaufen'} kannst du dich nicht, solange du dort wohnst.`, 'bad', nestOrt(g, n));
   }
   n.siedler = da || undefined;
 }
@@ -391,7 +409,8 @@ function entdecken(g: Game, n: Nest) {
   n.known = true;
   const o = nestOrt(g, n);
   g.reveal(o.x, o.y, 8);
-  g.ev.message(`🏴‍☠️ Piratennest auf ${inselName(g, n.island)} entdeckt! Von hier kommen ihre Schiffe. Vor dem Nest kannst du Schutz kaufen – oder es mit Kriegsschiffen und Soldaten zerstören.`, 'bad', o);
+  // kurz: was man dort tun kann, steht auf der Inselkarte (erscheint zugleich) und beim Tipp auf das Nest
+  g.ev.message(`🏴‍☠️ Piratennest auf ${inselName(g, n.island)} entdeckt!`, 'bad', o);
 }
 
 // ---------- Nest anlegen ----------

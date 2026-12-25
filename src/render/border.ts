@@ -346,28 +346,30 @@ varying vec2 vBd;`)
 {
   vec2 p = vec2(vBd.x, vBd.y * ${HALF.toFixed(3)});
   // Größe eines Bildpunkts in Feldern: entlang und quer zur Linie (am Hang verschieden)
-  float pxL = max(fwidth(vBd.x), 1e-4), pxA = max(fwidth(vBd.y) * ${HALF.toFixed(3)}, 1e-4);
-  float px = max(pxL, pxA);
+  // (echte Steigung statt fwidth: das wäre bei schräg im Bild liegenden Linien bis zu 1,4-mal zu groß)
+  float pxL = max(length(vec2(dFdx(vBd.x), dFdy(vBd.x))), 1e-4);
+  float pxA = max(length(vec2(dFdx(vBd.y), dFdy(vBd.y))) * ${HALF.toFixed(3)}, 1e-4);
   float per = ${DASH.toFixed(3)};
   // Strich als schmale Kapsel: etwa 3–4 Bildpunkte breit plus Rand, egal wie nah die Kamera ist; aus großer
-  // Höhe werden die Striche länger, bis die Linie durchgeht.
-  float len = mix(0.34, per + 0.2, smoothstep(0.045, 0.1, px));
-  float r = min(pxA * 1.8, ${(HALF * 0.62).toFixed(3)});
-  float ow = min(pxA * 1.2, ${(HALF * 0.3).toFixed(3)});
-  float u = mod(p.x, per) - per * 0.5;
-  float d = length(vec2(max(abs(u) - max(len * 0.5 - r, 0.0), 0.0), p.y)) - r;
-  float aa = px * 0.75;
-  float body = 1.0 - smoothstep(-aa, aa, d);
-  float rim = 1.0 - smoothstep(ow - aa, ow + aa, d);
-  float halo = 1.0 - smoothstep(ow + pxA * 0.6, ow + pxA * 2.2 + aa, d);
+  // Höhe werden die Striche länger, bis die Linie durchgeht. Maß dafür ist die Fläche eines Bildpunkts, und gerechnet
+  // wird in Bildpunkten: So sind Striche und Lücken rings um ein Gebiet gleich, egal wohin die Linie läuft (vorher war
+  // sie quer zur Blickrichtung schon durchgezogen, längs dazu noch gestrichelt).
+  float len = mix(0.38, per + 0.3, smoothstep(0.05, 0.085, sqrt(pxL * pxA)));
+  float r = min(1.8, ${(HALF * 0.62).toFixed(3)} / pxA);
+  float ow = min(1.2, ${(HALF * 0.3).toFixed(3)} / pxA);
+  vec2 q = vec2(abs(mod(p.x, per) - per * 0.5) / pxL, p.y / pxA);
+  float d = length(vec2(max(q.x - max(len * 0.5 / pxL - r - ow, 0.0), 0.0), q.y)) - r;
+  float body = 1.0 - smoothstep(-0.75, 0.75, d);
+  float rim = 1.0 - smoothstep(ow - 0.75, ow + 0.75, d);
+  float halo = 1.0 - smoothstep(ow + 0.6, ow + 2.95, d);
   // Besitzerfarbe kräftig, zur Mitte hin etwas heller (wirkt wie ein gemalter Strich)
-  vec3 own = diffuseColor.rgb * (1.1 + 0.3 * (1.0 - smoothstep(0.0, r, abs(p.y))));
+  vec3 own = diffuseColor.rgb * (1.1 + 0.3 * (1.0 - smoothstep(0.0, r, abs(q.y))));
   // feiner dunkler Rand und außen ein zarter heller Schein: trennt die Linie von hellem Sand, sattem Gras
   // (auch die grüne Spielerfarbe) und dunklem Wald
   diffuseColor.rgb = mix(mix(vec3(0.9, 0.86, 0.74), vec3(0.02, 0.018, 0.014), rim), own, body);
   diffuseColor.a *= max(max(body, rim * 0.8), halo * 0.4);
 }`);
   };
-  mat.customProgramCacheKey = () => 'grenze-strich-v3';
+  mat.customProgramCacheKey = () => 'grenze-strich-v4';
   return mat;
 }

@@ -15,7 +15,7 @@ import * as T from '../src/trade';
 type UT = typeof import('../src/ui/trade');
 
 async function main() {
-const { addRouteGood, flipRouteGood, frac, orderState, priceBand, priceStep, snap, stepRouteGood }: UT = await import('../src/ui/trade');
+const { addRouteGood, flipRouteGood, frac, orderState, priceBand, priceStep, snap, stepRouteGood, TradePanel }: UT = await import('../src/ui/trade');
 let fails = 0;
 const check = (name: string, cond: boolean, info = '') => {
   if (!cond) fails++;
@@ -100,6 +100,24 @@ check('Preisschritt: 5 % von 90 = 5 (gerundet), mindestens 1', priceStep('werkze
   check('Nächster Halt am selben Kontor: kein automatisches Ausladen', addRouteGood(same, 0, 'laden', 'holz') === -1);
   const one: T.TradeRoute = { stops: [{ kontor: 5, laden: {}, entladen: {} }], on: false, next: 0 };
   check('Nur ein Halt: kein automatisches Ausladen', addRouteGood(one, 0, 'laden', 'holz') === -1 && one.stops[0].laden.holz === 50);
+}
+
+// ---------- Zustand einer angehaltenen Route: nur Gründe, die noch gelten (M2) ----------
+{
+  const g = Game.create(11, 1), s = g.ships.find((x) => x.owner === HUMAN)!, ks: number[] = [];
+  g.seen.fill(1);
+  for (const isl of g.islands) {
+    if (ks.length > 1) break;
+    such: for (let y = isl.y0; y <= isl.y1; y++) for (let x = isl.x0; x <= isl.x1; x++) if (g.canPlace('kontor', x, y, HUMAN, true).ok) { ks.push(g.placeNeutral('kontor', x, y, HUMAN)!.id); break such; }
+  }
+  const satz = (blocked: string | undefined, zweites = ks[1]) => {
+    T.setRoute(g, s, { stops: [{ kontor: ks[0], laden: { holz: 10 }, entladen: {} }, { kontor: zweites, laden: {}, entladen: { holz: 10 } }], on: false, next: 0, blocked });
+    return TradePanel.prototype.routeState.call({ ui: { g }, kName: () => '' } as never, s, T.route(g, s)).text;
+  };
+  const alt = satz('Mit Hendrik van Dalen gibt es keinen Handelsvertrag mehr');
+  check('Route kann wieder fahren: der alte Grund steht nicht mehr da', !alt.includes('Handelsvertrag') && alt.includes('bereit zum Start'), alt);
+  check('fehlender Seeweg bleibt als Grund stehen', satz('Kein Seeweg nach X').includes('Kein Seeweg'));
+  check('Halt fehlt weiter: der heutige Grund steht da', satz('irgendwas', 999999).includes('kein eigenes Kontor'));
 }
 
 console.log(fails ? `\n${fails} Prüfung(en) fehlgeschlagen` : '\nAlle Prüfungen bestanden');

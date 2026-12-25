@@ -85,7 +85,7 @@ export class Diplomacy {
       else h += `<p class="sub">🕊️ Frieden kostet ${fmt(preis)} Taler – dir fehlen ${fmt(preis - me.money)}. Bist du deutlich stärker, kostet er nichts.</p>`;
     } else {
       if (vertrag(g, id)) {
-        h += `<p class="sub">⚓ Lege mit einem Schiff vor ${er(p) === 'sie' ? 'ihrem' : 'seinem'} Kontor an, um zu handeln – auch als Halt einer Handelsroute. ${er(p) === 'sie' ? 'Ihre' : 'Seine'} Schiffe handeln nach den Aufträgen an deinem Kontor.</p>`;
+        h += `<p class="sub">⚓ Lege mit einem Schiff vor ${er(p) === 'sie' ? 'ihrem' : 'seinem'} Kontor an, um zu handeln – auch als Halt einer Handelsroute. ${er(p) === 'sie' ? 'Ihre' : 'Seine'} Schiffe handeln nach den Aufträgen an deinem Kontor. Viel Handel stimmt ${er(p) === 'sie' ? 'sie' : 'ihn'} freundlich – dann fängt ${er(p)} von sich aus keinen Krieg an.</p>`;
         k.push('<button class="btn" id="dKon">📍 Kontor zeigen</button>');
       } else if (!ang && p.warnAt === undefined) {
         const f = kannFragen(g, id);

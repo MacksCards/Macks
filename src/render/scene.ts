@@ -104,6 +104,8 @@ const BIG_FLAG = new Set<BuildingId>(['kontor', 'markt', 'werft', 'grosswerft', 
 
 /** (U4) höchstens so viele Vorschau-Felder (Wege, Häuserfeld, Abrissbereich bis 26 × 26) */
 const PREVIEW_MAX = 1200;
+/** (M2) Gebiet der Piraten: dunkles Rot – ihr Schwarz lief mit dem dunklen Rand der Striche zu dicken Balken zusammen */
+const PIRATEN_GRENZE = 0xa8342a;
 
 export class View {
   renderer: THREE.WebGLRenderer;
@@ -524,7 +526,7 @@ export class View {
     const g = this.g;
     if (this.border) { this.scene.remove(this.border); this.border.geometry.dispose(); }
     this.dirty = true;
-    const geo = borderGeometry(g, (x, z) => this.terrain.heightAt(x, z), (o) => this.ownerColor(o));
+    const geo = borderGeometry(g, (x, z) => this.terrain.heightAt(x, z), (o) => (this.g.players[o]?.pirate ? PIRATEN_GRENZE : this.ownerColor(o)));
     // ein Material für alle Neuberechnungen (vorher bei jedem Aufruf ein neues, nie freigegeben)
     this.border = new THREE.Mesh(geo, this.borderMat);
     this.border.renderOrder = 3;

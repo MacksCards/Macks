@@ -49,12 +49,13 @@
    (sonst fehlte z. B. bei einer Kriegs-Vorwarnung neben dem Infofenster gerade der Name des Gegners) */
 .ltoast.imp { border-color: var(--schlecht); background: rgba(70, 30, 22, .95); padding-top: 4px; padding-bottom: 4px; }
 /* (kein Innenabstand am Text selbst: sonst schaute unter der letzten Zeile ein Stück der nächsten hervor) */
-.ltoast.imp .tx {
+.ltoast.lang { padding-top: 4px; padding-bottom: 4px; }
+.ltoast.imp .tx, .ltoast.lang .tx {
   white-space: normal; overflow-wrap: anywhere; line-height: 1.25;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3;
 }
 /* neben offenem Infofenster ist der freie Streifen schmal (667 × 375: etwa 170 px) – dann bis zu sechs Zeilen */
-.info:not(.hidden):not(.folded) ~ .ltoasts .ltoast.imp .tx { -webkit-line-clamp: 6; line-clamp: 6; font-size: 13px; }
+.info:not(.hidden):not(.folded) ~ .ltoasts .ltoast:is(.imp, .lang) .tx { -webkit-line-clamp: 6; line-clamp: 6; font-size: 13px; }
 /* Baumenü offen: Meldungen nie über den Baukarten. Ist rechts neben dem Menü genug Platz, stehen sie dort
    (log.ts setzt .side und die Maße), sonst warten sie unsichtbar, bis das Menü zu ist (die Glocke zählt sie) */
 body:has(#buildPanel:not(.hidden)) #logToasts:not(.side) { visibility: hidden; }

@@ -191,11 +191,23 @@ function eigenesKontor(g: Game): Building {
   let k = 0;
   for (const w of ['nahrung', 'holz', 'stoff', 'alkohol'] as GoodId[]) { const pr = partnerPreis(w)!; ml[w] = 0; if (setOrder(g, mein, { g: w, buy: true, limit: 30, price: pr.kaufen }).ok) k++; }
   void defaultOrder; void orders; void basePrice;
-  let fahrt = false, neben = 0;
-  for (let i = 0; i < 1800; i++) { run(g, 1, 0.5); me.money = 20000; for (const w of ['nahrung', 'holz', 'stoff', 'alkohol'] as GoodId[]) if (i % 60 === 0) ml[w] = 0; if (g.ships.some((s) => handelsfahrt(g, s))) fahrt = true; else neben++; }
+  const boten = () => g.ships.filter((s) => handelsfahrt(g, s));
+  check('sein Handelsschiff liegt mit dem Vertrag an seinem Kontor bereit', boten().length === 2 && boten().every((s) => !s.path.length && !!g.shipDock(s)));
+  const nr = boten().map((s) => s.id).join();
+  check('… neben dem Anlegeplatz der anderen Schiffe', boten().every((s) => { const at = dockAt(g, g.shipDock(s)!)!; return Math.hypot(s.x - at[0], s.y - at[1]) >= 2.2; }));
+  let fahrt = false, neben = 0, sprung = 0;
+  const wo = new Map<number, [number, number]>();
+  for (let i = 0; i < 1800; i++) { run(g, 1, 0.5); me.money = 20000; for (const w of ['nahrung', 'holz', 'stoff', 'alkohol'] as GoodId[]) if (i % 60 === 0) ml[w] = 0; if (boten().some((s) => s.path.length)) fahrt = true; else neben++; for (const s of boten()) { const v = wo.get(s.id); if (v && Math.hypot(v[0] - s.x, v[1] - s.y) > 4) sprung++; wo.set(s.id, [s.x, s.y]); } }
   const m = msg.filter((t) => /handelt an deinem Kontor/.test(t));
   check('Partner fährt dein Kontor an und handelt nach deinen Aufträgen', fahrt && m.length > 0, `${m.length} Besuche in 30 Minuten, ${k} Aufträge; ${m[0] ?? ''}`);
-  check('… und fährt danach wieder heim (Schiff nicht dauernd vergeben)', neben > 300);
+  check('… und liegt danach wieder im Hafen', neben > 300, `${neben} von 1800 s`);
+  check('kein Schiff taucht auf, verschwindet oder springt', boten().map((s) => s.id).join() === nr && !sprung);
+  const h = kopie(g);
+  check('… auch nach Speichern und Laden', h.ships.filter((s) => handelsfahrt(h, s)).map((s) => s.id).join() === nr);
+  const H = id(g, 'haendler'); declareWar(g, HUMAN, H); run(g, 900, 0.5);
+  const ruhe = boten().find((s) => s.owner === H);
+  check('nach Kriegsbeginn kehrt es heim und bleibt im Hafen', !vertrag(g, H) && (!ruhe || (!ruhe.path.length && !!g.shipDock(ruhe))));
+  makePeace(g, HUMAN, H);
 }
 
 // ---------- 8. Geschenke ----------
