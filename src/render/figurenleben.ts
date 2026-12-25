@@ -7,8 +7,8 @@ import { Building, Game } from '../game';
 import { findLandPath } from '../path';
 import { T } from '../world';
 import type { Bewegung, FigurenEbene, Figur } from './figuren';
-import { HUB, SCHRITT, STEHT, Tierplatz, umriss, VORBEI } from './tierplatz';
-import type { Bahn, Koerper, Umriss } from './tierplatz';
+import { HUB, luft, MENSCH, SCHRITT, STEHT, Tierplatz, umriss, VORBEI } from './tierplatz';
+import type { Bahn, Koerper, Umriss, Vorbei } from './tierplatz';
 import { fussgaenger, Umweg } from './umweg';
 import type { Fussgaenger } from './umweg';
 
@@ -36,6 +36,13 @@ export function begehbar(g: Game, k: number): boolean {
   const o = g.occ[k];
   return !o || !!BUILDINGS[g.byId.get(o)?.type ?? 'weg'].gate;
 }
+/** Weit genug vom Wasser, dass keine Welle an die Füße läuft? (am Strand und an flachen Ufern) */
+export function trocken(e: FigurenEbene, x: number, z: number): boolean {
+  for (const [i, j] of [[0.22, 0], [-0.22, 0], [0, 0.22], [0, -0.22]]) if (e.boden(x + i, z + j) < TROCKEN) return false;
+  return true;
+}
+/** Bodenhöhe, bis zu der die Wellen auflaufen */
+const TROCKEN = 0.12;
 /** gerade Strecke frei? (mit Abstand zu den Hauswänden); zu = Felder, die gerade auch gesperrt sind */
 export function streckeFrei(g: Game, ax: number, az: number, bx: number, bz: number, rand = 0.14, zu?: ReadonlySet<number>): boolean {
   const l = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.ceil(l / 0.12));
@@ -153,7 +160,7 @@ export class ArbeiterLeben {
   /** platz = gemeinsame Karte mit den Tieren: Schafe und Schweine laufen ihm nicht in den Weg, und er geht um sie herum */
   constructor(private g: Game, private e: FigurenEbene, platz = new Tierplatz()) { this.umweg = new Umweg(g, platz); }
   setGame(g: Game) { this.g = g; this.umweg.setGame(g); this.leute.clear(); }
-  beginn() { this.bild++; }
+  beginn() { this.bild++; this.umweg.echt = this.e.ruhig; }
   private vergiss(l: Leute) { for (const a of l.liste) this.umweg.weg(a); }
   /** Er ist im Haus: nicht mehr zu sehen, sein Platz ist frei */
   private drinnen(a: Arbeiter) { a.tun = 'heim'; a.t = 0; this.umweg.weg(a); }
@@ -320,6 +327,8 @@ interface Tier extends Koerper {
   dauer: number; samen: number; groesse: number;
   /** sucht gerade einen Weg: so viele Ziele hat es schon geprüft (0 = sucht nicht) */
   sucht: number;
+  /** geht gerade rückwärts */
+  rueck?: boolean;
 }
 interface Herde { fassung: number; felder: Set<number>; liste: number[]; tiere: Tier[]; bild: number }
 
@@ -339,8 +348,9 @@ export class WeideLeben {
   /**
    * Weidefelder, die vom Hof aus zusammenhängen (nicht jenseits eines Hauses oder Wegs, nah am Hof). Liegt der Hof im Wald oder
    * zwischen Häusern und reicht das nicht, kommen die nächsten Wiesen in seinem Arbeitsbereich dazu: Von ihnen lebt er ja.
+   * hier = Felder, auf denen schon Tiere stehen: Solange dort nichts gebaut ist, bleibt ihre Wiese ihre Wiese.
    */
-  private weiden(b: Building): Set<number> {
+  private weiden(b: Building, hier: number[] = [], bisher: Set<number> = LEERE_WIESE): Set<number> {
     const g = this.g, n = BUILDINGS[b.type].size, cx = b.x + n / 2, cz = b.y + n / 2, weit = (k: number) => Math.hypot((k % g.size) + 0.5 - cx, ((k / g.size) | 0) + 0.5 - cz);
     const alle = g.workTiles(b.type, b.x, b.y).filter((k) => g.resOk('weide', k)), aus = new Set<number>();
     const dazu = (offen: number[], erlaubt: Set<number>, bis: number) => {
@@ -352,6 +362,8 @@ export class WeideLeben {
     };
     const gras = new Set(alle.filter((k) => g.tiles[k] === T.Gras)), nah = n / 2 + 2.6;
     dazu(g.ring(b).filter(([x, y]) => g.inMap(x, y)).map(([x, y]) => g.idx(x, y)).filter((k) => gras.has(k) && weit(k) < nah), gras, nah);
+    const alt = new Set(alle.filter((k) => bisher.has(k)));
+    for (const k of hier) if (alt.has(k) && !aus.has(k)) dazu([k], alt, 1e9);
     // erst Gras, dann Strand; ein einzelnes Feld im Dickicht hilft niemandem
     for (const wiese of [gras, new Set(alle)]) {
       if (this.stehplaetze(aus) >= GENUG) break;
@@ -372,7 +384,7 @@ export class WeideLeben {
     for (const [i, j] of ECKEN) { const kx = Math.floor(x + i * r), kz = Math.floor(z + j * r); if (!g.inMap(kx, kz) || !felder.has(g.idx(kx, kz))) return false; }
     const kx = Math.floor(x), kz = Math.floor(z);
     for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (g.inMap(kx + i, kz + j)) for (const s of this.umgebung.staemme(g.idx(kx + i, kz + j))) if (Math.hypot(s.x - x, s.z - z) < 0.32) return false;
-    return true;
+    return trocken(this.e, x, z);
   }
   private nah: Koerper[] = [];
 
@@ -412,11 +424,12 @@ export class WeideLeben {
   /** Es wurde gebaut oder abgerissen: Weide neu bestimmen; wer im Neubau stünde, zieht um */
   private auffrischen(b: Building, h: Herde, art: string) {
     h.fassung = this.g.buildVersion;
-    h.felder = this.weiden(b); h.liste = [...h.felder];
+    h.felder = this.weiden(b, h.tiere.map((t) => this.g.idx(Math.floor(t.x), Math.floor(t.z))), h.felder); h.liste = [...h.felder];
     h.tiere = h.tiere.filter((t) => {
       const g = this.g, k = g.idx(Math.floor(t.x), Math.floor(t.z));
-      // auch Kopf und Hinterteil dürfen nicht im Neubau stecken
-      if (h.felder.has(k) && !ECKEN.some(([i, j]) => g.occ[g.idx(Math.floor(t.x + i * 0.2), Math.floor(t.z + j * 0.2))])) { if (t.bahn && !this.nochFrei(h, t)) this.setze(t, 'stehen', 1 + this.rnd() * 3); return true; } // (meist wurde ganz woanders gebaut)
+      // unter ihm ist Wald nachgewachsen: Es bleibt und geht zu Fuß hinaus (plane)
+      // auch Kopf und Hinterteil dürfen nicht im Neubau stecken (näher als 0,16 geht ein Tier nie an eine alte Wand: Wer dort steht, bleibt)
+      if ((h.felder.has(k) || g.tiles[k] === T.Wald && !g.occ[k] && !g.roads[k]) && !ECKEN.some(([i, j]) => g.occ[g.idx(Math.floor(t.x + i * 0.15), Math.floor(t.z + j * 0.15))])) { if (t.bahn && !this.nochFrei(h, t)) this.setze(t, 'stehen', 1 + this.rnd() * 3); return true; } // (meist wurde ganz woanders gebaut)
       this.platz.weg(t);
       const o = this.ort(h); if (!o) return false;
       [t.x, t.z] = o; this.setze(t, 'grasen', t.dauer); this.platz.setze(t); return true;
@@ -447,7 +460,7 @@ export class WeideLeben {
       this.schritt(h, t, f, dt, natur);
       f.ort(t.x, t.z, t.dir);
       switch (t.tun) {
-        case 'gehen': f.geht('gehen'); break;
+        case 'gehen': f.schreitet(t.rueck ? -1 : 1, 'gehen'); break;
         case 'hinlegen': case 'aufstehen': f.tut(t.tun, t.t, 0.3); break;
         default: f.tut(t.tun, undefined, 0.4);
       }
@@ -462,7 +475,8 @@ export class WeideLeben {
     if (t.tun === 'gehen') {
       const p = t.bahn!.p, n = p.length / 3 - 1, s = Math.min(n, t.t / SCHRITT), i = Math.min(n - 1, Math.floor(s)) * 3, w = s - i / 3;
       const x = p[i] + (p[i + 3] - p[i]) * w, z = p[i + 1] + (p[i + 4] - p[i + 1]) * w;
-      if (!this.frei(h.felder, x, z, 0.16)) { this.ruhe(t, true); return; } // (ein Baum ist nachgewachsen)
+      if (!this.frei(h.felder, x, z, 0.16) && this.frei(h.felder, t.x, t.z, 0.16)) { this.ruhe(t, true); return; } // (ein Baum ist nachgewachsen)
+      t.rueck = (x - t.x) * Math.sin(t.dir) + (z - t.z) * Math.cos(t.dir) < 0;
       t.x = x; t.z = z; t.dir = p[i + 2] + (p[i + 5] - p[i + 2]) * w;
       this.platz.setze(t);
       if (s >= n) this.ruhe(t, false, A.bew.has('wuehlen'));
@@ -470,11 +484,15 @@ export class WeideLeben {
     }
     if (t.tun === 'hinlegen') { if (t.t >= (A.bew.get('hinlegen')?.dauer ?? 0)) this.setze(t, 'ruhen', 14 + this.rnd() * 26); return; }
     if (t.tun === 'aufstehen') { if (t.t >= (A.bew.get('aufstehen')?.dauer ?? 0)) this.setze(t, 'stehen', 1 + this.rnd() * 3); return; }
+    if (t.stoert && t.tun !== 'ruhen') { // jemand will vorbei: aus dem Weg gehen
+      const v = t.stoert, b = this.weiche(h, t, natur, v); t.stoert = null;
+      if (b) { this.setze(t, 'gehen', 0); t.bahn = b; return; }
+      if (!t.sucht && v.lang) t.sucht = 1;
+    }
     if (t.sucht) { this.suche(h, t, natur); return; }
-    if (t.t < t.dauer && !t.stoer) return;
+    if (t.t < t.dauer && !t.stoert) return;
     if (t.tun === 'grasen' && (f.bew?.name === 'grasen' || f.bew?.name === 'wuehlen')) { const ph = f.zeit / f.bew.dauer; if (ph > 0.12 && ph < 0.93) return; } // erst den Kopf heben
     if (t.tun === 'ruhen') { this.setze(t, A.bew.has('aufstehen') ? 'aufstehen' : 'stehen', 2); return; }
-    if (t.stoer) { t.stoer = false; t.sucht = 1; return; }
     const r = this.rnd(), munter = A.bew.has('wuehlen'); // Schweine sind unruhiger als Schafe
     if (r < 0.1 && A.bew.has('hinlegen')) { this.setze(t, 'hinlegen', 9); return; }
     if (r < (munter ? 0.8 : 0.62)) { t.sucht = 1; this.suche(h, t, natur); return; }
@@ -491,16 +509,56 @@ export class WeideLeben {
       if (b) { this.setze(t, 'gehen', 0); t.bahn = b; return; }
     }
   }
+  /**
+   * Jemand kommt nicht an ihm vorbei: ein paar kleine Schritte vor oder zurück und dabei drehen, bis sein Weg frei ist. Es prüft
+   * kurze Bögen (auch zwei hintereinander) und nimmt den, der am meisten Platz macht. null = hier geht nichts, oder es steht nicht im Weg
+   */
+  private weiche(h: Herde, t: Tier, natur: number, v: Vorbei): Bahn | null {
+    const K = this.platz, unter = K.nachbarn(t, t.x, t.z, 1.6, this.nah), N = MACHT_PLATZ.length, r = this.frei(h.felder, t.x, t.z, 0.16);
+    const platz = (x: number, z: number, dir: number) => { let d = VORBEI + 0.03; for (let i = 0; i < v.punkte.length; i += 2) { d = Math.min(d, luft(t.umriss, x, z, dir, MENSCH, v.punkte[i], v.punkte[i + 1], 0)); } return d; };
+    const jetzt = platz(t.x, t.z, t.dir);
+    if (jetzt >= VORBEI + 0.03) return null;
+    let best: number[] | null = null, bv = jetzt + 0.02;
+    // von einer Lage aus alle Bögen durchgehen; merkt sich den besten Punkt und gibt die Lagen nach halbem Weg zurück
+    const zug = (von: number[], strafe: number): number[][] => {
+      const weiter: number[][] = [], n0 = von.length - 3;
+      for (let c = 0; c < N; c++) {
+        const [vor, dreh] = MACHT_PLATZ[c], p = von.slice(), bisher = unter.map((o) => K.zu(t.umriss, von[n0], von[n0 + 1], von[n0 + 2], o));
+        let x = von[n0], z = von[n0 + 1], dir = von[n0 + 2];
+        for (let i = 1; i <= 22; i++) {
+          dir += dreh * SCHRITT; x += Math.sin(dir) * vor * natur * SCHRITT; z += Math.cos(dir) * vor * natur * SCHRITT;
+          p.push(x, z, dir);
+          if (i % 2) continue;
+          if (r ? !this.frei(h.felder, x, z, 0.16) : !begehbar(this.g, this.g.idx(Math.floor(x), Math.floor(z)))) break;
+          let ok = true;
+          for (let j = 0; j < unter.length && ok; j++) { const l = K.zu(t.umriss, x, z, dir, unter[j]); if (l < (unter[j] === v.wer ? 0.005 : VORBEI) && l < bisher[j]) ok = false; bisher[j] = l; }
+          if (!ok) break;
+          const w = platz(x, z, dir) - (i + strafe) * 0.0006;
+          if (w > bv) { bv = w; best = p.slice(); }
+          if (i === 10 || i === 22) weiter.push(p.slice());
+        }
+      }
+      return weiter;
+    };
+    const erste = zug([t.x, t.z, t.dir], 0);
+    if (bv < VORBEI) for (const p of erste) zug(p, 22);
+    const p = best as number[] | null;
+    if (!p) return null;
+    const b: Bahn = { p, x0: t.x, z0: t.z, x1: t.x, z1: t.z };
+    for (let i = 3; i < p.length; i += 3) { b.x0 = Math.min(b.x0, p[i]); b.x1 = Math.max(b.x1, p[i]); b.z0 = Math.min(b.z0, p[i + 1]); b.z1 = Math.max(b.z1, p[i + 1]); }
+    return b;
+  }
   /** Weg nach (zx, zz) vorausrechnen: Das Tier dreht sich im Gehen (Bogen); eng = zwischen Zaun und Baum mit ganz kleinen Schritten. null = dort kommt es nicht hin */
   private plane(h: Herde, t: Tier, zx: number, zz: number, natur: number, unter: Koerper[], eng: boolean): Bahn | null {
     const p = [t.x, t.z, t.dir], b: Bahn = { p, x0: t.x, z0: t.z, x1: t.x, z1: t.z }, bisher = unter.map((o) => this.platz.zu(t.umriss, t.x, t.z, t.dir, o)), wieder = unter.map(() => 0);
     const m = (eng ? 1.1 : 1.5) * SCHRITT;
+    let raus = !this.frei(h.felder, t.x, t.z, 0.16); // es steht dicht an einem nachgewachsenen Baum: Von dort darf es weg
     let x = t.x, z = t.z, dir = t.dir, v = 0;
     for (let i = 1; i < 200; i++) {
       const d = Math.hypot(zx - x, zz - z), w = winkel(dir, Math.atan2(zx - x, zz - z)), da = d < 0.07;
       if (i % 2 === 0 || da) {
         // nirgends anstoßen, weder an Zäunen und Stämmen noch an anderen Tieren (samt deren angemeldeten Wegen)
-        if (!this.frei(h.felder, x, z, 0.16)) return null;
+        if (this.frei(h.felder, x, z, 0.16)) raus = false; else if (!raus || !begehbar(this.g, this.g.idx(Math.floor(x), Math.floor(z)))) return null;
         for (let j = 0; j < unter.length; j++) {
           if (i < wieder[j] && !da) continue;
           const l = this.platz.zu(t.umriss, x, z, dir, unter[j]);
@@ -519,10 +577,13 @@ export class WeideLeben {
   private ruhe(t: Tier, stehen: boolean, munter = false) { if (stehen) this.setze(t, 'stehen', 2 + this.rnd() * 5); else this.setze(t, 'grasen', munter ? 3 + this.rnd() * 8 : 6 + this.rnd() * 16); }
   private setze(t: Tier, tun: Tier['tun'], dauer: number) { t.tun = tun; t.t = 0; t.dauer = dauer; t.bahn = null; t.sucht = 0; }
 }
+/** Bögen beim Platzmachen: Tempo (Anteil am Gehen, unter 0 = rückwärts) und Drehen (Bogenmaß je Sekunde) */
+const MACHT_PLATZ = [[0.9, 0], [0.75, 0.9], [0.75, -0.9], [0.3, 1.4], [0.3, -1.4], [-0.4, 0], [-0.35, 0.9], [-0.35, -0.9]] as const;
 /** Platz, den ein Tier in jeder Blickrichtung braucht */
 const RUND: Umriss = { hinten: 0, vorn: 0.001, dick: 0.25 };
 /** so viele Felder zum Stehen braucht eine Herde, bevor sie auf entferntere Wiesen ausweicht */
 const GENUG = 4;
+const LEERE_WIESE: Set<number> = new Set();
 /** Stellen eines Felds, an denen ein Tier stehen könnte */
 const MITTEN = [[0.5, 0.5], [0.27, 0.27], [0.73, 0.27], [0.27, 0.73], [0.73, 0.73]] as const;
 const ECKEN = [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]] as const;

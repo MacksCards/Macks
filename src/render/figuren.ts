@@ -548,7 +548,9 @@ export class Figur {
    * Laufen: Die Schrittphase folgt genau der zurückgelegten Strecke – die Füße rutschen nicht. Gibt es mehrere Gangarten
    * (gehen, laufen, traben …), gewinnt die, deren Takt bei diesem Tempo am natürlichsten ist.
    */
-  geht(...gang: string[]): this {
+  geht(...gang: string[]): this { return this.schreitet(1, ...gang); }
+  /** wie geht(); richtung -1 = es tritt rückwärts */
+  schreitet(richtung: 1 | -1, ...gang: string[]): this {
     const l = gang.length ? gang : GANGARTEN;
     let b = this.art.finde(l[0]), bv = 1e9;
     if (b && l.length > 1 && b.weg > 0) for (let i = 0; i < l.length; i++) {
@@ -562,7 +564,7 @@ export class Figur {
       const ph = this.bew && this.bew.weg > 0 ? this.zeit / this.bew.dauer : 0; // Gangwechsel: im selben Schritt bleiben
       this.wechsel(b, ph * b.dauer);
     }
-    this.zeit = schleife(this.zeit + (b.weg > 0 ? (this.strecke / (b.weg * this.groesse)) * b.dauer : this.ebene.ruhig), b.dauer);
+    this.zeit = schleife(this.zeit + (b.weg > 0 ? ((this.strecke * richtung) / (b.weg * this.groesse)) * b.dauer : this.ebene.ruhig), b.dauer);
     return this;
   }
 
@@ -628,7 +630,7 @@ interface Eintrag { file: string; meta?: FigurMeta }
 export class FigurenEbene {
   group = new THREE.Group();
   /** Geländehöhe unter den Füßen */
-  boden: (x: number, z: number) => number = () => 0;
+  boden: (x: number, z: number) => number = () => 0.3;
   /** Spielzeit seit dem letzten Bild (s), echte Zeit (s, 0 in der Pause) und Zeit für ruhige Bewegungen (Atmen läuft nie im Zeitraffer) */
   dt = 0; echt = 0; ruhig = 0;
   private bild = 0;

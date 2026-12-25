@@ -8,7 +8,7 @@ import { Building, Game } from '../game';
 import { T } from '../world';
 import { BERUFE, TIERE } from './figuren';
 import type { Figur, FigurenEbene } from './figuren';
-import { fussweg, haustuer, heimweg, LEER, streckeFrei, weglaenge, winkel, zufall } from './figurenleben';
+import { fussweg, haustuer, heimweg, LEER, streckeFrei, trocken, weglaenge, winkel, zufall } from './figurenleben';
 import type { Umgebung } from './figurenleben';
 import { luft, STEHT, Tierplatz, umriss, VORBEI } from './tierplatz';
 import type { Koerper } from './tierplatz';
@@ -95,6 +95,7 @@ export class WildLeben {
     for (let v = 0; v < 40 && gut < 6; v++) {
       const w = this.rnd() * 6.283, l = Math.sqrt(this.rnd()) * weit, x = r.x + Math.sin(w) * l, z = r.z + Math.cos(w) * l;
       if (!this.frei(x, z, 0.3, 0.24) || (wald && this.g.tiles[this.g.idx(Math.floor(x), Math.floor(z))] !== T.Wald)) continue;
+      if (!trocken(this.e, x, z)) continue;
       if (leute.some((u) => Math.hypot(u.x - x, u.y - z) < 1.6)) continue;
       if (!this.karte.frei(RUND, x, z, 0, this.karte.nachbarn(null, x, z, 1.1, this.nah), STEHT)) continue;
       if (wald) return [x, z];
@@ -179,7 +180,7 @@ export class WildLeben {
     const E = this.e, flucht = t.tun === 'fliehen' || t.tun === 'tot', dt = flucht ? E.dt : E.ruhig;
     if (dt <= 0) return;
     t.t += dt;
-    if (t.tun === 'tot') { if (t.t > 40) t.tun = 'fort'; return; }
+    if (t.tun === 'tot') { if (t.t > (t.gejagt ? 90 : 40)) t.tun = 'fort'; return; } // (der Jäger ist noch unterwegs dorthin)
     // inzwischen bebaut? Dann ist es längst weitergezogen
     if (!this.frei(t.x, t.z, 0, 0)) { const p = this.platz(r, REVIER + 1.5); if (!p) { t.tun = 'fort'; return; } [t.x, t.z] = p; this.karte.setze(t); f.neu = true; this.ruhe(t); return; }
     if (t.tun === 'gehen' || t.tun === 'fliehen') {
@@ -203,7 +204,7 @@ export class WildLeben {
       if (t.t > t.dauer) { if (flieht) { t.tun = 'stehen'; t.t = 0; t.dauer = 2.5 + this.rnd() * 3; t.v = 0; } else this.ruhe(t); }
       return;
     }
-    if (t.stoer && !t.gejagt) { t.stoer = false; this.gehe(r, t); return; } // jemand will hier durch
+    if (t.stoert) { t.stoert = null; this.gehe(r, t); return; } // jemand will hier durch
     if (t.t < t.dauer || t.gejagt) return;
     if (t.tun === 'aesen' && f.bew?.name === 'aesen' && f.zeit / f.bew.dauer < 0.78) return; // erst den Kopf heben
     if (Math.hypot(t.x - r.x, t.z - r.z) > REVIER + 0.4 || this.rnd() < 0.55) this.gehe(r, t); else this.ruhe(t);
@@ -234,7 +235,7 @@ export class JaegerLeben {
   /** Er steht auf derselben Platzkarte wie Wild und Weidetiere: Niemand geht durch den anderen hindurch */
   constructor(private g: Game, private e: FigurenEbene, private wild: WildLeben) { this.umweg = new Umweg(g, wild.karte); }
   setGame(g: Game) { this.g = g; this.umweg.setGame(g); this.leute.clear(); }
-  beginn() { this.bild++; }
+  beginn() { this.bild++; this.umweg.echt = this.e.ruhig; }
   ende() { if (this.bild % 120 === 0) for (const [id, a] of this.leute) if (a.bild < this.bild - 60) { this.vergiss(a); this.leute.delete(id); } }
   private vergiss(a: Jaeger) { if (a.wild) a.wild.gejagt = false; this.umweg.weg(a); }
   /** Er ist zu Hause: nicht mehr zu sehen, sein Platz ist frei */
@@ -338,6 +339,7 @@ export class JaegerLeben {
       const w = a.wild, rest = a.laenge - a.s;
       // das Reh ist weg (geflohen, bebaut)? Dann in Ruhe umkehren
       if (a.tun === 'hin' && w && w.tun !== 'aesen' && w.tun !== 'stehen') { this.heim(a, b); f.ort(a.x, a.z, a.blick).geht('gehen'); return true; }
+      if (a.tun === 'holen' && w?.tun === 'fort') { this.heim(a, b); f.ort(a.x, a.z, a.blick).geht('gehen'); return true; }
       const pirsch = a.tun === 'hin' && w !== null && rest < 1.5;
       const gang = pirsch ? 'pirschen' : a.traegt ? 'tragen' : 'gehen', n = A.finde(gang)!, soll = (n.weg / n.dauer) * (pirsch ? 1.15 : 1.35);
       if (dt > 0) a.tempo += (soll - a.tempo) * Math.min(1, dt * 3);

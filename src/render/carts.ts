@@ -50,6 +50,13 @@ function tiefe(A: Lage, a: Kasten, B: Lage, b: Kasten, luft: number): number {
     al + bl * c + bw * q - Math.abs(dx * A.s + dz * A.c), aw + bl * q + bw * c - Math.abs(dx * A.c - dz * A.s),
     bl + al * c + aw * q - Math.abs(dx * B.s + dz * B.c), bw + al * q + aw * c - Math.abs(dx * B.c - dz * B.s));
 }
+/** Richtung (Länge 1), in der A am schnellsten aus B herauskommt; t = tiefe(A, a, B, b, luft) */
+function hinaus(A: Lage, a: Kasten, B: Lage, b: Kasten, t: number, luft: number): [number, number] {
+  const am = (a[0] + a[1]) / 2, bm = (b[0] + b[1]) / 2, dx = A.x + A.s * am - B.x - B.s * bm, dz = A.z + A.c * am - B.z - B.c * bm;
+  const al = (a[1] - a[0]) / 2 + luft, bl = (b[1] - b[0]) / 2, aw = a[2] + luft, bw = b[2], c = Math.abs(A.s * B.s + A.c * B.c), q = Math.abs(A.s * B.c - A.c * B.s);
+  const [x, z] = Math.abs(al + bl * c + bw * q - Math.abs(dx * A.s + dz * A.c) - t) < 1e-9 ? [A.s, A.c] : Math.abs(aw + bl * q + bw * c - Math.abs(dx * A.c - dz * A.s) - t) < 1e-9 ? [A.c, -A.s] : Math.abs(bl + al * c + aw * q - Math.abs(dx * B.s + dz * B.c) - t) < 1e-9 ? [B.s, B.c] : [B.c, -B.s];
+  return dx * x + dz * z < 0 ? [-x, -z] : [x, z];
+}
 const steckt = (A: Lage, B: Lage, luft: number) => { let t = -9; for (const a of TEILE) for (const b of TEILE) t = Math.max(t, tiefe(A, a, B, b, luft)); return t; };
 /** Wer gerade wendet, schwenkt in diesem Quadrat um seinen Punkt auf dem Weg herum */
 const SCHWENK: Kasten = [-0.44, 0.44, 0.44];
@@ -82,7 +89,8 @@ class Fahrt {
     this.sx = x; this.sz = z;
     if (dt > 0) {
       this.halt = s > 1e-4 && !sprung ? 0 : this.halt + dt;
-      if (this.halt > 0.02) this.soll *= Math.exp(-dt * 6); else if (!sprung) this.soll += (s / dt - this.soll) * Math.min(1, dt * 8);
+      // (beginnt gerade eine neue Fahrt, ist der Abstand zur letzten kein Tempo)
+      if (this.halt > 0.02) this.soll *= Math.exp(-dt * 6); else if (!sprung && l!.an && an) this.soll += (s / dt - this.soll) * Math.min(1, dt * 8);
     }
     if (!l || sprung || Math.hypot(x - l.x, z - l.z) > 0.015 || l.an !== an || l.g !== g) this.spur.push(this.stand = { x, z, an, g, sprung });
     if (this.spur.length > 400) this.spur.splice(0, 200);
@@ -135,6 +143,20 @@ class Fahrt {
     }
     for (let i = 1; i < aus.length; i++) { const l = aus[i]; l.x -= l.c * RECHTS; l.z += l.s * RECHTS; }
     return aus;
+  }
+  /** Wo kehrt er als Nächstes um, und wie weit ist es bis dorthin? (null = nicht auf dem nächsten Stück) */
+  kehrpunkt(weit: number): [number, number, number] | null {
+    let x = this.x, z = this.z, rx = 0, rz = 0, weg = 0, aus = false;
+    const weiter = (px: number, pz: number): boolean => {
+      const l = Math.hypot(px - x, pz - z);
+      if (l < 1e-6) return true;
+      const nx = (px - x) / l, nz = (pz - z) / l;
+      if (weg > 0.015 && nx * rx + nz * rz < -0.3) { aus = true; return false; }
+      rx = nx; rz = nz; weg += l; x = px; z = pz;
+      return weg < weit;
+    };
+    if (this.spur.every((p) => !p.sprung && weiter(p.x, p.z)) && this.weg.every((p) => weiter(p[0], p[1]))) aus = this.kehrt && weg < weit;
+    return aus ? [x, z, weg] : null;
   }
   /** Punkt ein Stück voraus, höchstens bis zur nächsten Kehre */
   private voraus(d: number): [number, number] {
@@ -191,6 +213,8 @@ class Fahrt {
       if (!p.an) { this.an = false; break; }
     }
   }
+  /** so weit ist er gerade zur Seite gerückt, um einen anderen vorbeizulassen */
+  ax = 0; az = 0;
   /** gerade aufgetaucht: Die Fahrtrichtung ist noch nicht bekannt, der Karren noch nicht zu sehen */
   frisch = false;
 }
@@ -204,6 +228,11 @@ const STUFE = 0.12, SICHT = 1.2;
 const TAKT = 0.034;
 /** Abstand zwischen zwei Gespannen, deren Wege sich kreuzen bzw. die gerade aneinander vorbeifahren (der Umriss hat schon etwas Luft); so weit darf das Bild höchstens hinter dem Spiel zurückbleiben, wenn einer den anderen vorlässt */
 const LUFT = 0.015, STREIF = -0.01, GEDULD = 2.6;
+
+/** so weit vor der Stelle zum Umkehren wartet einer, bis sie frei ist */
+const PLATZ_ZUM_WENDEN = 0.8;
+/** Ausweichen zur Seite: ab so wenig Luft, so schnell (Felder je Sekunde), höchstens so weit */
+const SEITLICH = 0.02, RUECKT = 0.8, AUSWEICHEN = 0.16;
 
 export class CartLayer {
   private fahrten = new Map<number, Fahrt>();
@@ -293,9 +322,34 @@ export class CartLayer {
       f.weiter(dt / n);
       if (da && !f.an) u.weg = true;
       this.richte(f);
+      if (dt > 0) this.ruecke(u.id, f, dt / n);
     }
     for (const u of L) if (u.f.an && !u.f.frisch) this.zeige(u.id, u.f);
     L.length = 0;
+  }
+  /**
+   * Kommt ihm an einer Ecke doch einer zu nahe (wer abbiegt, schwenkt aus), weicht er ein kleines Stück zur Seite aus, der andere
+   * auch; danach rückt er langsam wieder an seinen Platz.
+   */
+  private ruecke(id: number, f: Fahrt, dt: number) {
+    let px = 0, pz = 0;
+    if (f.an && !f.frisch) for (const [k, o] of this.fahrten) {
+      if (k === id || !o.an || o.frisch || Math.abs(o.ort.x - f.ort.x) > 1 || Math.abs(o.ort.z - f.ort.z) > 1) continue;
+      for (const a of TEILE) for (const b of TEILE) {
+        const t = tiefe(f.ort, a, o.ort, b, SEITLICH);
+        if (t <= 0) continue;
+        // entlang der kürzesten Richtung hinaus
+        const [x, z] = hinaus(f.ort, a, o.ort, b, t, SEITLICH);
+        if (Math.abs(x * t) > Math.abs(px)) px = x * t;
+        if (Math.abs(z * t) > Math.abs(pz)) pz = z * t;
+      }
+    }
+    const l = Math.hypot(px, pz);
+    if (l > 0) { const w = Math.min(l, RUECKT * dt) / l; f.ax += px * w; f.az += pz * w; }
+    else { const w = Math.exp(-dt * 2.5); f.ax *= w; f.az *= w; }
+    const m = Math.hypot(f.ax, f.az);
+    if (m > AUSWEICHEN) { f.ax *= AUSWEICHEN / m; f.az *= AUSWEICHEN / m; }
+    if (l > 0) this.richte(f);
   }
   private meine: Lage[] = []; private seine: Lage[] = [];
   /**
@@ -317,6 +371,7 @@ export class CartLayer {
     if (f.frisch) return;
     const rest = f.rest();
     const M = this.meine, S = this.seine; let da = false;
+    const kp = f.kehrpunkt(SICHT);
     for (const [k, o] of this.fahrten) {
       if (k === id || !o.an || o.frisch || Math.abs(o.x - f.x) > SICHT * 2 || Math.abs(o.z - f.z) > SICHT * 2) continue;
       if (!da) { f.lagen(SICHT, M); da = true; }
@@ -331,22 +386,31 @@ export class CartLayer {
       if (rest > (gleich ? GEDULD * 2 : GEDULD)) continue; // lange genug gewartet
       // (einmal entschieden, bleibt es dabei; fahren beide in dieselbe Richtung, geht der Vordere voran)
       const v = er - ich + (o.laesst === id ? 3 : f.laesst === k ? -3 : 0), hinten = (o.ort.x - f.ort.x) * (f.ort.s + o.ort.s) + (o.ort.z - f.ort.z) * (f.ort.c + o.ort.c) > 0;
-      const vor = ich < 99 && (gleich ? hinten : ich === 0 ? er === 0 && (f.laesst === k || (o.laesst !== id && k < id)) : er === 0 || v < 0 || (v === 0 && k < id));
+      // stehe ich da, wo der andere gleich umkehren will, fahre ich zuerst weg (er wartet davor)
+      const ko = o.kehrpunkt(SICHT), raus = !!ko && ko[2] > 0.12 && this.imSchwenk(f.ort, ko) && !(kp && this.imSchwenk(o.ort, kp)) && !(gleich && hinten);
+      const vor = !raus && ich < 99 && (gleich ? hinten : ich === 0 ? er === 0 && (f.laesst === k || (o.laesst !== id && k < id)) : er === 0 || v < 0 || (v === 0 && k < id));
       if (vor) f.laesst = k; else if (f.laesst === k) f.laesst = 0;
       if (vor && jetzt <= 0) f.platz = Math.min(f.platz, Math.max(0, ich - 1) * STUFE);
-      const mitte: Lage = { x: o.wx, z: o.wz, s: 0, c: 1 }, schwenk = (l: Lage) => Math.max(tiefe(l, TEILE[0], mitte, SCHWENK, 0), tiefe(l, TEILE[1], mitte, SCHWENK, 0));
-      const um = o.wendet > 0 && schwenk(f.ort) <= 0;
+      const mitte = [o.wx, o.wz] as const;
+      // Dort, wo er gleich umkehren will, steht noch einer: davor warten, bis der weg ist (der andere fährt auf seiner Seite an ihm vorbei)
+      if (kp && kp[2] > 0.12 && this.imSchwenk(o.ort, kp) && !(gleich && !hinten)) f.platz = Math.min(f.platz, Math.max(0, kp[2] - PLATZ_ZUM_WENDEN));
+      const um = o.wendet > 0 && !this.imSchwenk(f.ort, mitte);
       for (let i = 1; i < M.length && (i - 1) * STUFE < f.platz; i++) {
         const t = steckt(M[i], o.ort, eng);
         if (t > 0 && t > jetzt - 0.01) { f.platz = Math.min(f.platz, Math.max((i - 1) * STUFE, i * STUFE - t)); break; }
-        if (um && schwenk(M[i]) > 0) { f.platz = Math.min(f.platz, (i - 1) * STUFE); break; }
+        if (um && this.imSchwenk(M[i], mitte)) { f.platz = Math.min(f.platz, (i - 1) * STUFE); break; }
       }
     }
+  }
+  /** Steht eines hier in dem Quadrat, in dem ein anderes beim Umkehren um diesen Punkt herumschwenkt? */
+  private imSchwenk(l: Lage, [x, z]: readonly [number, number, ...number[]]): boolean {
+    const m: Lage = { x, z, s: 0, c: 1 };
+    return tiefe(l, TEILE[0], m, SCHWENK, 0) > 0 || tiefe(l, TEILE[1], m, SCHWENK, 0) > 0;
   }
   /** Lage des Gespanns im Bild: rechts der Wegmitte; ragte beim Wenden eine Ecke in ein Gebäude, rückt es um dieses Stück davon weg */
   private richte(f: Fahrt) {
     const o = f.ort, g = this.g; o.s = Math.sin(f.dreh); o.c = Math.cos(f.dreh);
-    o.x = f.x - o.c * RECHTS; o.z = f.z + o.s * RECHTS;
+    o.x = f.x - o.c * RECHTS + f.ax; o.z = f.z + o.s * RECHTS + f.az;
     const wx = Math.floor(f.x), wz = Math.floor(f.z);
     for (let v = 0; v < 2; v++) {
       let xp = 0, xm = 0, zp = 0, zm = 0;

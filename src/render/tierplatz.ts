@@ -15,7 +15,9 @@ export const MENSCH: Umriss = { hinten: 0, vorn: 0.001, dick: 0.075 };
 export interface Bahn { p: number[]; x0: number; z0: number; x1: number; z1: number }
 export const SCHRITT = 0.05;
 /** ein Tier in der gemeinsamen Karte; t = Zeit seit dem Loslaufen (nur mit Bahn wichtig) */
-export interface Koerper { x: number; z: number; dir: number; t: number; umriss: Umriss; bahn: Bahn | null; zelle?: number; /** Es steht jemandem im Weg: bald ein Stück weitergehen */ stoer?: boolean }
+export interface Koerper { x: number; z: number; dir: number; t: number; umriss: Umriss; bahn: Bahn | null; zelle?: number; /** Es steht jemandem im Weg: so weit und auf diesem Weg will er vorbei */ stoert?: Vorbei | null }
+/** Jemand kommt nicht vorbei: wer, die nächsten Punkte seines Wegs (x, z, x, z …), und wartet er schon länger? */
+export interface Vorbei { wer: Koerper; punkte: number[]; lang: boolean }
 
 /** so viel Luft bleibt zwischen zwei Tieren beim Vorbeigehen und dort, wo eines stehen bleibt */
 export const VORBEI = 0.04, STEHT = 0.1;
