@@ -1,0 +1,60 @@
+{
+ "id": "hirschkuh",
+ "datei": "hirschkuh.glb",
+ "fern": "hirschkuh-fern.glb",
+ "hoehe": 0.943,
+ "besitzerfarbe": false,
+ "bewegungen": [
+  {
+   "name": "stehen",
+   "dauer": 8.0,
+   "weg": 0.0,
+   "schleife": true
+  },
+  {
+   "name": "aesen",
+   "dauer": 9.0,
+   "weg": 0.0,
+   "schleife": true,
+   "unten_von": 0.0,
+   "unten_bis": 0.7333
+  },
+  {
+   "name": "gehen",
+   "dauer": 1.1333,
+   "weg": 0.73143,
+   "schleife": true
+  },
+  {
+   "name": "fliehen",
+   "dauer": 0.6,
+   "weg": 2.0,
+   "schleife": true,
+   "schwebephase": true
+  },
+  {
+   "name": "fallen",
+   "dauer": 2.4,
+   "weg": 0.0,
+   "schleife": false,
+   "luft": true
+  }
+ ],
+ "grenze_dreiecke": 4000,
+ "massstab": 0.465,
+ "varianten": [
+  {
+   "name": "rotbraun",
+   "fell": "#fffaf0",
+   "lang": "#fffaf0",
+   "haeufig": 0.6
+  },
+  {
+   "name": "graubraun",
+   "fell": "#e8e4da",
+   "lang": "#e8e4da",
+   "haeufig": 0.4
+  }
+ ],
+ "farbkanaele": "tier"
+}

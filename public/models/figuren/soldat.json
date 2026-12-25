@@ -18,6 +18,13 @@
    "schleife": true
   },
   {
+   "name": "laufen",
+   "dauer": 0.7667,
+   "weg": 1.7,
+   "schleife": true,
+   "luft": true
+  },
+  {
    "name": "angreifen",
    "dauer": 1.4,
    "weg": 0.0,

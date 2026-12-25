@@ -167,7 +167,9 @@ export class UI {
 
   private onShot(kind: ShotKind, fx: number, fy: number, tx: number, ty: number, hit: boolean) {
     if (!this.visible(fx, fy) && !this.visible(tx, ty)) return;
-    this.view.fx.shot(kind, fx, fy, tx, ty, hit);
+    // Blitz und Rauch genau an der Mündung der Waffe (Musketier, Kanonier)
+    const ab = kind === 'muskete' || kind === 'kanone' ? this.view.units.muendung(fx, fy, kind) : null;
+    this.view.fx.shot(kind, fx, fy, tx, ty, hit, ab);
     const at = { x: fx, z: fy };
     if (kind === 'schwert') sound.play('schwert', at);
     else if (kind === 'muskete') sound.play('muskete', at);

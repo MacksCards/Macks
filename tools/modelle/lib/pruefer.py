@@ -163,12 +163,13 @@ class Figur:
         return np.einsum('ij,ijkl,il->ik', W, A[J], h)
 
 
-def fusspruefung(f, clip, weg, dauer, schleife=True, nah=0.004, hz=120, sohle=0.02):
+def fusspruefung(f, clip, weg, dauer, schleife=True, nah=0.004, hz=120, sohle=0.02, rollt=False):
     """Rutschen, Einsinken, Schweben. Der Boden läuft mit weg/dauer nach hinten (−z); ein Punkt, der den Boden berührt
     (tiefer als „nah“), muss mitlaufen. Gemessen wird die Abweichung je Berührung vom Aufsetzen bis zum Abheben."""
     n = max(8, int(round(dauer * hz)))
     zeit = np.arange(n + (0 if schleife else 1)) * dauer / n
-    kand = np.nonzero(f.P[:, 1] < f.P[:, 1].min() + sohle)[0]
+    unten = (f.P[:f.anzahl_haupt] if f.extra else f.P)[:, 1].min()     # eigene Knoten (Netz, Leine) dürfen tiefer hängen als die Füße
+    kand = np.nonzero(f.P[:, 1] < unten + (9 if rollt else sohle))[0]      # Räder: jeder Punkt kommt einmal unten an
     kand = kand[kand < f.anzahl_haupt] if f.extra else kand
     X = np.stack([f.punkte(clip, t, kand) for t in zeit])  # Zeit × Punkte × 3
     tief = X[:, :, 1].min(1)
@@ -231,7 +232,9 @@ def pruefe(pfad, grenze_dreiecke=None, still=False):
     mpfad = pfad.replace('-fern.glb', '.glb')[:-4] + '.json'
     meta = json.load(open(mpfad)) if os.path.exists(mpfad) else {}
     g = grenze_dreiecke or (GRENZEN['fern'] if fern else meta.get('grenze_dreiecke', GRENZEN['dreiecke']))
-    zeile(len(f.F) <= g, f'{len(f.F)} Dreiecke (höchstens {g}), {len(f.P)} Punkte')
+    lad = [z for n, z, _ in f.extra if n in meta.get('ladung', [])]     # von mehreren Ladungen ist immer nur eine zu sehen
+    zu = len(f.F) - (sum(lad) - max(lad) if len(lad) > 1 else 0)
+    zeile(zu <= g, f'{zu} Dreiecke (höchstens {g}), {len(f.P)} Punkte' + (f' – mit der größten Ladung, alle zusammen {len(f.F)}' if zu != len(f.F) else ''))
     zeile(len(j.get('materials', [])) == 1 and sum(len(m['primitives']) for m in j['meshes']) - len(f.extra) == 1, f"{len(j.get('materials', []))} Material, {sum(len(m['primitives']) for m in j['meshes'])} Netz-Teil (Ziel 1 und 1)")
     bilder = [(j['images'][i].get('mimeType'), f.g.bild(i).size, j['bufferViews'][j['images'][i]['bufferView']]['byteLength']) for i in range(len(j.get('images', [])))]
     zeile(all(b[0] == 'image/webp' and max(b[1]) <= GRENZEN['bild'] for b in bilder), 'Bilder: ' + ', '.join(f'{b[1][0]}×{b[1][1]} {b[2] / 1024:.0f} KB' for b in bilder))
@@ -265,11 +268,12 @@ def pruefe(pfad, grenze_dreiecke=None, still=False):
             zeile(np.abs(a - e).max() < 2e-3, f'   nahtlos (Sprung {np.abs(a - e).max():.5f})')
         z, wer, wann = zucken(f, k)
         zeile(z < GRENZEN['zucken'], f'   kein Umklappen (schnellste Drehung {z:.0f}° je Bild: {wer} bei {wann} s)')
-        m = fusspruefung(f, k, b.get('weg', 0.0), d, b.get('schleife', True))
+        m = fusspruefung(f, k, b.get('weg', 0.0), d, b.get('schleife', True), rollt=b.get('rollt', False))
         h = meta.get('hoehe', hi[1] - lo[1])
         boden = not b.get('luft', False)
+        hoch = 0.07 if b.get('schwebephase') else 0.01   # Trab und Galopp: kurz sind alle Hufe in der Luft
         zeile(m['rutschen'] < GRENZEN['rutschen'] * h or not boden, f'   Fuß-Rutschen höchstens {m["rutschen"] / h * 100:.2f} % (Mittel {m["rutschen_mittel"] / h * 100:.2f} %) der Körpergröße, bei {m["wo"]}')
-        zeile((m['einsinken'] < 0.01 * h and m['schweben'] < 0.01 * h) or not boden, f'   Einsinken {m["einsinken"] / h * 100:.2f} %, Schweben {m["schweben"] / h * 100:.2f} %')
+        zeile((m['einsinken'] < 0.01 * h and m['schweben'] < hoch * h) or not boden, f'   Einsinken {m["einsinken"] / h * 100:.2f} %, Schweben {m["schweben"] / h * 100:.2f} %')
     t = f'{os.path.basename(pfad)}: ' + ('ALLES IN ORDNUNG' if ok else 'NICHT IN ORDNUNG') + '\n  ' + '\n  '.join(aus)
     if not still:
         print(t, flush=True)

@@ -1,0 +1,91 @@
+{
+ "id": "reiter",
+ "datei": "reiter.glb",
+ "fern": "reiter-fern.glb",
+ "hoehe": 1.0,
+ "besitzerfarbe": true,
+ "bewegungen": [
+  {
+   "name": "stehen",
+   "dauer": 8.0,
+   "weg": 0.0,
+   "schleife": true,
+   "luft": true
+  },
+  {
+   "name": "gehen",
+   "dauer": 1.1333,
+   "weg": 0.98286,
+   "schleife": true,
+   "luft": true
+  },
+  {
+   "name": "traben",
+   "dauer": 0.6667,
+   "weg": 1.48571,
+   "schleife": true,
+   "luft": true
+  },
+  {
+   "name": "galoppieren",
+   "dauer": 0.5333,
+   "weg": 2.56,
+   "schleife": true,
+   "luft": true
+  },
+  {
+   "name": "angreifen",
+   "dauer": 1.4,
+   "weg": 0.0,
+   "schleife": true,
+   "treffer": 0.8,
+   "trefferpunkt": [
+    -0.279,
+    1.067,
+    0.655
+   ],
+   "luft": true
+  },
+  {
+   "name": "aufbaeumen",
+   "dauer": 2.4,
+   "weg": 0.0,
+   "schleife": false,
+   "luft": true
+  },
+  {
+   "name": "fallen",
+   "dauer": 2.6,
+   "weg": 0.0,
+   "schleife": false,
+   "luft": true
+  }
+ ],
+ "massstab": 0.5,
+ "teile": {
+  "saebel": [
+   "stehen",
+   "gehen",
+   "traben",
+   "galoppieren",
+   "angreifen",
+   "aufbaeumen",
+   "fallen"
+  ]
+ },
+ "reittier": {
+  "datei": "pferd.glb",
+  "ort": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "gleiche_bewegung": true,
+  "zeigen": [
+   "buegel_reiter"
+  ],
+  "ausblenden": [
+   "buegel"
+  ]
+ }
+}

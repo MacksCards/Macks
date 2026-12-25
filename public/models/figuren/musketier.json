@@ -1,0 +1,67 @@
+{
+ "id": "musketier",
+ "datei": "musketier.glb",
+ "fern": "musketier-fern.glb",
+ "hoehe": 1.0,
+ "besitzerfarbe": true,
+ "bewegungen": [
+  {
+   "name": "stehen",
+   "dauer": 6.0,
+   "weg": 0.0,
+   "schleife": true
+  },
+  {
+   "name": "gehen",
+   "dauer": 1.0667,
+   "weg": 0.8,
+   "schleife": true
+  },
+  {
+   "name": "laufen",
+   "dauer": 0.7667,
+   "weg": 1.52,
+   "schleife": true,
+   "luft": true
+  },
+  {
+   "name": "schiessen",
+   "dauer": 2.0,
+   "weg": 0.0,
+   "schleife": true,
+   "treffer": 0.95,
+   "muendung": [
+    -0.082,
+    0.8363,
+    0.8946
+   ]
+  },
+  {
+   "name": "fallen",
+   "dauer": 1.7,
+   "weg": 0.0,
+   "schleife": false,
+   "luft": true
+  }
+ ],
+ "massstab": 0.5,
+ "teile": {
+  "muskete": [
+   "stehen",
+   "gehen",
+   "laufen",
+   "schiessen",
+   "fallen"
+  ],
+  "gabel": [
+   "stehen",
+   "gehen",
+   "laufen",
+   "schiessen",
+   "fallen"
+  ]
+ },
+ "anker": [
+  "muendung"
+ ]
+}

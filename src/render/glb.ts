@@ -8,12 +8,13 @@
 // nur einmal geladen; alle Kopien teilen sich Form und Oberflächenbilder im Grafikspeicher.
 import * as THREE from 'three';
 import { BuildingId } from '../data';
+import type { FigurDatei, FigurMeta } from './figuren';
 
 declare const __MODELLE__: boolean;
 
 type Loader = {
-  loadAsync(url: string): Promise<{ scene: THREE.Object3D }>;
-  parseAsync(data: ArrayBuffer, path: string): Promise<{ scene: THREE.Object3D }>;
+  loadAsync(url: string): Promise<FigurDatei>;
+  parseAsync(data: ArrayBuffer, path: string): Promise<FigurDatei>;
 };
 
 /** Lader nur einbauen, wenn es beim Bauen Modelle gab (sonst entfernt das Bauwerkzeug diesen Teil ganz) */
@@ -41,6 +42,8 @@ interface Entry {
   knoten?: string;
   /** höchstens so hoch (in Feldern); sonst gilt MAX_HEIGHT je Grundfläche */
   hoehe?: number;
+  /** bei art „figur“ (Menschen, Tiere): Angaben aus der JSON-Datei des Modells (Bewegungen, Teile, Farben) */
+  meta?: FigurMeta;
 }
 
 /** Was nach einem Ladevorgang neu da ist (damit nur diese Gebäude/Schiffe neu aufgebaut werden) */
@@ -68,6 +71,8 @@ export class ModelLibrary {
   private loader: Promise<Loader> | null = null;
   private batch: Loaded | null = null;
   onLoaded: (what: Loaded) => void = () => {};
+  /** Liste der Figuren mit Skelett (Name ohne „figur-“) – gezeichnet werden sie in figuren.ts */
+  onFiguren: (liste: Map<string, { file: string; meta?: FigurMeta }>) => void = () => {};
 
   /** Nur die Liste lesen – die Modelle selbst kommen erst, wenn sie gebraucht werden */
   async load(base = 'models/') {
@@ -83,12 +88,15 @@ export class ModelLibrary {
     if (!manifest || typeof manifest !== 'object' || !Object.keys(manifest).length) return;
     if (!loadLoader) { console.warn('Modelle vorhanden, aber diese Datei wurde ohne Modell-Lader gebaut (npm run build neu ausführen).'); return; }
     const what: Loaded = { buildings: new Set(), others: new Set() };
+    const figuren = new Map<string, Entry>();
     for (const [id, e] of Object.entries(manifest)) {
       if (!e?.file) continue;
+      if (e.art === 'figur') { figuren.set(id.replace(/^figur-/, ''), e); continue; }
       if (e.building && e.size) { this.entries.set(`${e.building}:${e.tier ?? 0}`, e); what.buildings.add(e.building); } else { this.entries.set(id, e); what.others.add(id); }
     }
     // Liste ist da: Gebäude und Schiffe einmal fragen lassen (das stößt das Laden der gebrauchten Modelle an)
     if (this.entries.size) this.onLoaded(what);
+    if (figuren.size) this.onFiguren(figuren);
   }
 
   /**
@@ -176,17 +184,24 @@ export class ModelLibrary {
     if (e.building && e.size) this.batch.buildings.add(e.building); else this.batch.others.add(key);
   }
 
+  private async lies(name: string): Promise<FigurDatei> {
+    if (!this.loader) this.loader = loadLoader!();
+    const loader = await this.loader;
+    // Vorschau-Seite auf claude.ai liefert keine .glb-Dateien aus: dort liegen die Modelle als Text (base64, *.glb.txt)
+    return name.endsWith('.txt') ? loader.parseAsync(await base64File(this.base + name), '') : loader.loadAsync(this.base + name);
+  }
+
+  /** Datei einer Figur mit Skelett samt Bewegungen laden (figuren.ts merkt sich das Ergebnis selbst) */
+  async figur(name: string): Promise<FigurDatei | null> {
+    try { return await this.lies(name); } catch (err) { console.warn('Figur konnte nicht geladen werden:', name, err); return null; }
+  }
+
   private file(name: string): Promise<THREE.Object3D | null> {
     let p = this.files.get(name);
     if (!p) {
       p = (async () => {
         try {
-          if (!this.loader) this.loader = loadLoader!();
-          const loader = await this.loader;
-          // Vorschau-Seite auf claude.ai liefert keine .glb-Dateien aus: dort liegen die Modelle als Text (base64, *.glb.txt)
-          const gltf = name.endsWith('.txt')
-            ? await loader.parseAsync(await base64File(this.base + name), '')
-            : await loader.loadAsync(this.base + name);
+          const gltf = await this.lies(name);
           gltf.scene.traverse((o) => {
             const m = o as THREE.Mesh;
             if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; }

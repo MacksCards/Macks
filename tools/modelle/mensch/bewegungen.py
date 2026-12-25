@@ -133,6 +133,9 @@ class Bew(bw.Bewegung):
         self._setze(R, D, o, _rahmen(M - H[o], n) @ _rahmen(a0, n0).T)
         Du = _rahmen(C - M, n) @ _rahmen(b0, n0).T
         w = drehwinkel(Du.T @ Dk, e(b0))
+        if seite in getattr(self, 'drehmitte', {}):      # Verdrehung um einen Mittelwert (Grad) zählen, damit sie bei ±180° nicht umspringt
+            m = np.radians(self.drehmitte[seite])
+            w = (w - m + np.pi) % (2 * np.pi) - np.pi + m
         rest = um_achse(b0, w).T @ (Du.T @ Dk)
         knick = np.degrees(np.arccos(np.clip((np.trace(rest) - 1) / 2, -1, 1)))
         self.protokoll = getattr(self, 'protokoll', []) + [(round(ph, 3), seite, round(np.degrees(w)), round(knick), round(float(np.linalg.norm(C - hg)), 3))]
@@ -416,6 +419,18 @@ def soldat(arm, so):
     b.schildarm({0.0: arm_(SCHILD_GANG, (0, 0.12, 0), (0, 0.05, 0)), 0.5: arm_(SCHILD_GANG, (0, -0.16, 0), (0, -0.08, 0.08))})
     b.werkzeug('r', {0.0: ((-0.175, -0.164, 0.692), (0.15, 0.05, 0.99), (0.24, -0.97, 0.01)), 0.5: ((-0.177, -0.174, 0.701), (0.15, 0.07, 0.99), (0.27, -0.96, 0.02))}, pol=(0.7, 1.0, -0.4), **sw)
     gang(b, rig, so, W, spur=0.044, stand=0.60, hub=0.050)
+    B.append(b)
+    # --- laufen: Sturmlauf, Schild schützend vor dem Leib, Klinge schräg nach vorn; so schnell rücken die Trupps auf der Karte vor ---
+    W = 1.70
+    b = Neu(rig, 'laufen', 0.76, W, luft=True)      # Flugphase: kurz sind beide Füße in der Luft
+    b.halbschritt(0.0, {'huefte': (0, -0.02, -0.030)}, huefte=(10, -11, 0.5), bauch=(3, 5, 0), brust=(5, 10, -1), hals=(-6, -3, 0), kopf=(-8, -2, 0))
+    b.halbschritt(0.12, {'huefte': (0.006, -0.02, -0.046)}, huefte=(12, -7, -3.0), bauch=(4, 4, 2), brust=(6, 7, 1), hals=(-7, -2, 0.5), kopf=(-9, -2, 0))
+    b.halbschritt(0.30, {'huefte': (0.004, -0.02, 0.004)}, huefte=(9, 5, -1.0), bauch=(3, -1, 1), brust=(4, -3, 1), hals=(-5, 0, 0), kopf=(-8, 0, 0))
+    b.halbschritt(0.42, {'huefte': (0.000, -0.02, 0.012)}, huefte=(9, 0, 0), bauch=(3, 0, 0), brust=(4, 2, 0), hals=(-5, 0, 0), kopf=(-8, 0, 0))
+    b.schildarm({0.0: arm_(SCHILD_WACHE, (0.05, 0.10, -0.06), (0.05, 0.05, 0)), 0.5: arm_(SCHILD_WACHE, (0.02, -0.12, 0.02), (0.02, -0.06, 0.06))})
+    q = lambda dy, dz: ((-0.208, -0.200 + dy, 0.590 + dz), (0.12, -0.42, 0.90), (0.10, -0.90, -0.42))  # noqa: E731
+    b.werkzeug('r', {0.0: q(-0.045, 0.030), 0.25: q(0.0, -0.005), 0.5: q(0.045, 0.005), 0.75: q(0.0, -0.005)}, pol=(0.8, 0.7, -0.6), **sw)
+    gang(b, rig, so, W, spur=0.038, stand=0.36, hub=0.105, auftritt=-8, abdruck=52, mitte=-0.02)
     B.append(b)
     # --- angreifen: ausholen, Ausfallschritt rechts, Hieb von rechts oben nach links unten, zurück in die Wache ---
     TR = 18 / 42

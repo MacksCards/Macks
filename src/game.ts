@@ -122,6 +122,8 @@ export interface Unit {
   cd: number;
   /** Spielzeit des letzten Angriffs (für die Ausholbewegung) */
   atk?: number;
+  /** wann zuletzt ein Ziel in Reichweite war (Spielzeit): davor muss der Soldat erst anlegen */
+  aim?: number;
   /** Ziel des laufenden Wegs (zum Neuberechnen) */
   goal?: [number, number];
   repath?: number;

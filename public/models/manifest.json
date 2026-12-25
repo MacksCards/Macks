@@ -410,5 +410,1128 @@
   "file": "dorf.glb",
   "art": "gebaeude",
   "building": "haeuptling"
+ },
+ "figur-arbeiter": {
+  "file": "figuren/spiel/arbeiter.glb",
+  "art": "figur",
+  "meta": {
+   "id": "arbeiter",
+   "hoehe": 1,
+   "besitzerfarbe": false,
+   "bewegungen": [
+    {
+     "name": "gehen",
+     "dauer": 1.1,
+     "weg": 0.78,
+     "schleife": true
+    },
+    {
+     "name": "stehen",
+     "dauer": 6,
+     "weg": 0,
+     "schleife": true
+    },
+    {
+     "name": "tragen",
+     "dauer": 1.2,
+     "weg": 0.7,
+     "schleife": true
+    },
+    {
+     "name": "hacken",
+     "dauer": 1.8,
+     "weg": 0,
+     "schleife": true,
+     "treffer": 0.936,
+     "trefferpunkt": [
+      0.095,
+      0.41,
+      0.633
+     ]
+    }
+   ],
+   "massstab": 0.5,
+   "teile": {
+    "axt": [
+     "stehen",
+     "gehen",
+     "hacken"
+    ],
+    "last": [
+     "tragen"
+    ]
+   }
+  }
+ },
+ "figur-schaf": {
+  "file": "figuren/spiel/schaf.glb",
+  "art": "figur",
+  "meta": {
+   "id": "schaf",
+   "hoehe": 0.426,
+   "besitzerfarbe": false,
+   "bewegungen": [
+    {
+     "name": "stehen",
+     "dauer": 8,
+     "weg": 0,
+     "schleife": true
+    },
+    {
+     "name": "gehen",
+     "dauer": 1.0667,
+     "weg": 0.42,
+     "schleife": true
+    },
+    {
+     "name": "grasen",
+     "dauer": 11,
+     "weg": 0,
+     "schleife": true,
+     "unten_von": 0.1636,
+     "unten_bis": 0.8182
+    },
+    {
+     "name": "hinlegen",
+     "dauer": 3.4,
+     "weg": 0,
+     "schleife": false
+    },
+    {
+     "name": "ruhen",
+     "dauer": 8,
+     "weg": 0,
+     "schleife": true
+    },
+    {
+     "name": "aufstehen",
+     "dauer": 3.8,
+     "weg": 0,
+     "schleife": false
+    }
+   ],
+   "massstab": 0.55,
+   "varianten": [
+    {
+     "name": "hell",
+     "vlies": "#ffffff",
+     "haut": "#f6ecdd",
+     "haeufig": 0.55
+    },
+    {
+     "name": "creme",
+     "vlies": "#fff5e4",
+     "haut": "#f3e2cb",
+     "haeufig": 0.18
+    },
+    {
+     "name": "dunkelkopf",
+     "vlies": "#f7f3ea",
+     "haut": "#51453d",
+     "haeufig": 0.17
+    },
+    {
+     "name": "grau",
+     "vlies": "#8f9094",
+     "haut": "#6a6766",
+     "haeufig": 0.07
+    },
+    {
+     "name": "braun",
+     "vlies": "#a98c6e",
+     "haut": "#7a6350",
+     "haeufig": 0.03
+    }
+   ]
+  }
+ },
+ "figur-soldat": {
+  "file": "figuren/spiel/soldat.glb",
+  "art": "figur",
+  "meta": {
+   "id": "soldat",
+   "hoehe": 1,
+   "besitzerfarbe": true,
+   "bewegungen": [
+    {
+     "name": "stehen",
+     "dauer": 5,
+     "weg": 0,
+     "schleife": true
+    },
+    {
+     "name": "gehen",
+     "dauer": 1,
+     "weg": 0.78,
+     "schleife": true
+    },
+    {
+     "name": "laufen",
+     "dauer": 0.7667,
+     "weg": 1.7,
+     "schleife": true,
+     "luft": true
+    },
+    {
+     "name": "angreifen",
+     "dauer": 1.4,
+     "weg": 0,
+     "schleife": true,
+     "treffer": 0.6,
+     "trefferpunkt": [
+      -0.04,
+      0.846,
+      0.758
+     ]
+    },
+    {
+     "name": "fallen",
+     "dauer": 1.7,
+     "weg": 0,
+     "schleife": false,
+     "luft": true
+    }
+   ],
+   "massstab": 0.5
+  }
+ },
+ "figur-musketier": {
+  "file": "figuren/spiel/musketier.glb",
+  "art": "figur",
+  "meta": {
+   "id": "musketier",
+   "hoehe": 1,
+   "besitzerfarbe": true,
+   "bewegungen": [
+    {
+     "name": "stehen",
+     "dauer": 6,
+     "weg": 0,
+     "schleife": true
+    },
+    {
+     "name": "gehen",
+     "dauer": 1.0667,
+     "weg": 0.8,
+     "schleife": true
+    },
+    {
+     "name": "laufen",
+     "dauer": 0.7667,
+     "weg": 1.52,
+     "schleife": true,
+     "luft": true
+    },
+    {
+     "name": "schiessen",
+     "dauer": 2,
+     "weg": 0,
+     "schleife": true,
+     "treffer": 0.95,
+     "muendung": [
+      -0.082,
+      0.8363,
+      0.8946
+     ]
+    },
+    {
+     "name": "fallen",
+     "dauer": 1.7,
+     "weg": 0,
+     "schleife": false,
+     "luft": true
+    }
+   ],
+   "massstab": 0.5,
+   "teile": {
+    "muskete": [
+     "stehen",
+     "gehen",
+     "laufen",
+     "schiessen",
+     "fallen"
+    ],
+    "gabel": [
+     "stehen",
+     "gehen",
+     "laufen",
+     "schiessen",
+     "fallen"
+    ]
+   },
+   "anker": [
+    "muendung"
+   ]
+  }
+ },
+ "figur-kanonier": {
+  "file": "figuren/spiel/kanonier.glb",
+  "art": "figur",
+  "meta": {
+   "id": "kanonier",
+   "hoehe": 1,
+   "besitzerfarbe": true,
+   "bewegungen": [
+    {
+     "name": "stehen",
+     "dauer": 6.4,
+     "weg": 0,
+     "schleife": true
+    },
+    {
+     "name": "gehen",
+     "dauer": 1.2333,
+     "weg": 0.66,
+     "schleife": true
+    },
+    {
+     "name": "laufen",
+     "dauer": 0.8333,
+     "weg": 1.02,
+     "schleife": true,
+     "luft": true
+    },
+    {
+     "name": "marsch",
+     "dauer": 1.1,
+     "weg": 0.76,
+     "schleife": true
+    },
+    {
+     "name": "laden_feuern",
+     "dauer": 4.5,
+     "weg": 0,
+     "schleife": true,
+     "treffer": 0.5
+    },
+    {
+     "name": "fallen",
+     "dauer": 1.7,
+     "weg": 0,
+     "schleife": false,
+     "luft": true
+    }
+   ],
+   "massstab": 0.5,
+   "teile": {
+    "ladestock": [
+     "stehen",
+     "marsch",
+     "laden_feuern",
+     "fallen"
+    ],
+    "lunte": [
+     "stehen",
+     "marsch",
+     "laden_feuern",
+     "fallen"
+    ]
+   },
+   "anker": [
+    "glut"
+   ],
+   "geschuetz": {
+    "datei": "kanone.glb",
+    "stehen": [
+     0.62,
+     0,
+     0.1
+    ],
+    "gehen": [
+     0,
+     0,
+     1.285
+    ],
+    "laufen": [
+     0,
+     0,
+     1.285
+    ],
+    "laden_feuern": [
+     0.62,
+     0,
+     0.1
+    ],
+    "passend": {
+     "gehen": "rollen",
+     "laufen": "rollen",
+     "laden_feuern": "rueckstoss",
+     "stehen": "stehen"
+    }
+   }
+  }
+ },
+ "figur-kanone": {
+  "file": "figuren/spiel/kanone.glb",
+  "art": "figur",
+  "meta": {
+   "id": "kanone",
+   "hoehe": 0.7,
+   "besitzerfarbe": false,
+   "bewegungen": [
+    {
+     "name": "stehen",
+     "dauer": 1,
+     "weg": 0,
+     "schleife": true
+    },
+    {
+     "name": "rollen",
+     "dauer": 2,
+     "weg": 2.13628,
+     "schleife": true,
+     "luft": true
+    },
+    {
+     "name": "rueckstoss",
+     "dauer": 4.5,
+     "weg": 0,
+     "schleife": false,
+     "treffer": 0.5,
+     "luft": true
+    }
+   ],
+   "massstab": 0.5,
+   "muendung": [
+    0,
+    0.462,
+    0.59
+   ],
+   "anker": [
+    "muendung",
+    "deichsel"
+   ],
+   "radhalbmesser": 0.34
+  }
+ },
+ "figur-reiter": {
+  "file": "figuren/spiel/reiter.glb",
+  "art": "figur",
+  "meta": {
+   "id": "reiter",
+   "hoehe": 1,
+   "besitzerfarbe": true,
+   "bewegungen": [
+    {
+     "name": "stehen",
+     "dauer": 8,
+     "weg": 0,
+     "schleife": true,
+     "luft": true
+    },
+    {
+     "name": "gehen",
+     "dauer": 1.1333,
+     "weg": 0.98286,
+     "schleife": true,
+     "luft": true
+    },
+    {
+     "name": "traben",
+     "dauer": 0.6667,
+     "weg": 1.48571,
+     "schleife": true,
+     "luft": true
+    },
+    {
+     "name": "galoppieren",
+     "dauer": 0.5333,
+     "weg": 2.56,
+     "schleife": true,
+     "luft": true
+    },
+    {
+     "name": "angreifen",
+     "dauer": 1.4,
+     "weg": 0,
+     "schleife": true,
+     "treffer": 0.8,
+     "trefferpunkt": [
+      -0.279,
+      1.067,
+      0.655
+     ],
+     "luft": true
+    },
+    {
+     "name": "aufbaeumen",
+     "dauer": 2.4,
+     "weg": 0,
+     "schleife": false,
+     "luft": true
+    },
+    {
+     "name": "fallen",
+     "dauer": 2.6,
+     "weg": 0,
+     "schleife": false,
+     "luft": true
+    }
+   ],
+   "massstab": 0.5,
+   "teile": {
+    "saebel": [
+     "stehen",
+     "gehen",
+     "traben",
+     "galoppieren",
+     "angreifen",
+     "aufbaeumen",
+     "fallen"
+    ]
+   },
+   "reittier": {
+    "datei": "pferd.glb",
+    "ort": [
+     0,
+     0,
+     0
+    ],
+    "gleiche_bewegung": true,
+    "zeigen": [
+     "buegel_reiter"
+    ],
+    "ausblenden": [
+     "buegel"
+    ]
+   }
+  }
+ },
+ "figur-pferd": {
+  "file": "figuren/spiel/pferd.glb",
+  "art": "figur",
+  "meta": {
+   "id": "pferd",
+   "hoehe": 1.211,
+   "besitzerfarbe": true,
+   "bewegungen": [
+    {
+     "name": "stehen",
+     "dauer": 8,
+     "weg": 0,
+     "schleife": true
+    },
+    {
+     "name": "gehen",
+     "dauer": 1.1333,
+     "weg": 0.98286,
+     "schleife": true
+    },
+    {
+     "name": "traben",
+     "dauer": 0.6667,
+     "weg": 1.48571,
+     "schleife": true,
+     "schwebephase": true
+    },
+    {
+     "name": "galoppieren",
+     "dauer": 0.5333,
+     "weg": 2.56,
+     "schleife": true,
+     "schwebephase": true
+    },
+    {
+     "name": "angreifen",
+     "dauer": 1.4,
+     "weg": 0,
+     "schleife": true,
+     "treffer": 0.6
+    },
+    {
+     "name": "aufbaeumen",
+     "dauer": 2.4,
+     "weg": 0,
+     "schleife": false,
+     "treffer": 0.75
+    },
+    {
+     "name": "fallen",
+     "dauer": 2.6,
+     "weg": 0,
+     "schleife": false,
+     "luft": true
+    }
+   ],
+   "massstab": 0.5,
+   "varianten": [
+    {
+     "name": "brauner",
+     "fell": "#7f4a28",
+     "lang": "#2a1d17",
+     "haeufig": 0.4
+    },
+    {
+     "name": "fuchs",
+     "fell": "#a85c30",
+     "lang": "#b06a35",
+     "haeufig": 0.25
+    },
+    {
+     "name": "rappe",
+     "fell": "#3a322e",
+     "lang": "#28221f",
+     "haeufig": 0.2
+    },
+    {
+     "name": "schimmel",
+     "fell": "#f4f1ea",
+     "lang": "#d9d4cb",
+     "haeufig": 0.15
+    }
+   ],
+   "farbkanaele": "tier",
+   "teile": {
+    "buegel": [
+     "stehen",
+     "gehen",
+     "traben",
+     "galoppieren",
+     "angreifen",
+     "aufbaeumen",
+     "fallen"
+    ],
+    "buegel_reiter": []
+   },
+   "mit_reiter": {
+    "zeigen": [
+     "buegel_reiter"
+    ],
+    "ausblenden": [
+     "buegel"
+    ]
+   }
+  }
+ },
+ "figur-karren": {
+  "file": "figuren/spiel/karren.glb",
+  "art": "figur",
+  "meta": {
+   "id": "karren",
+   "hoehe": 1,
+   "besitzerfarbe": false,
+   "bewegungen": [
+    {
+     "name": "rollen_schwer",
+     "dauer": 4.2,
+     "weg": 1.8,
+     "schleife": true,
+     "rollt": true
+    },
+    {
+     "name": "rollen",
+     "dauer": 2.8333,
+     "weg": 1.8,
+     "schleife": true,
+     "rollt": true
+    },
+    {
+     "name": "stehen",
+     "dauer": 4,
+     "weg": 0,
+     "schleife": true
+    }
+   ],
+   "massstab": 0.5,
+   "teile": {
+    "saecke": [
+     "stehen",
+     "rollen_schwer"
+    ],
+    "kiste": [],
+    "fass": [],
+    "staemme": [],
+    "steine": []
+   },
+   "ladung": [
+    "saecke",
+    "kiste",
+    "fass",
+    "staemme",
+    "steine"
+   ],
+   "zieher": {
+    "figur": "karrenzieher",
+    "versatz": [
+     0,
+     0,
+     0.68
+    ]
+   }
+  }
+ },
+ "figur-karrenzieher": {
+  "file": "figuren/spiel/karrenzieher.glb",
+  "art": "figur",
+  "meta": {
+   "id": "karrenzieher",
+   "hoehe": 1,
+   "besitzerfarbe": false,
+   "bewegungen": [
+    {
+     "name": "ziehen",
+     "dauer": 1.4,
+     "weg": 0.6,
+     "schleife": true
+    },
+    {
+     "name": "ziehen_leer",
+     "dauer": 1.1333,
+     "weg": 0.72,
+     "schleife": true
+    },
+    {
+     "name": "traben",
+     "dauer": 0.7,
+     "weg": 1.8,
+     "schleife": true,
+     "luft": true
+    },
+    {
+     "name": "traben_leer",
+     "dauer": 0.7,
+     "weg": 1.8,
+     "schleife": true,
+     "luft": true
+    },
+    {
+     "name": "stehen",
+     "dauer": 7,
+     "weg": 0,
+     "schleife": true
+    }
+   ],
+   "massstab": 0.5,
+   "karren": {
+    "modell": "karren",
+    "versatz": [
+     0,
+     0,
+     -0.68
+    ],
+    "bewegungen": {
+     "ziehen": "rollen_schwer",
+     "ziehen_leer": "rollen",
+     "stehen": "stehen",
+     "traben": "rollen_schwer",
+     "traben_leer": "rollen"
+    }
+   }
+  }
+ },
+ "figur-jaeger": {
+  "file": "figuren/spiel/jaeger.glb",
+  "art": "figur",
+  "meta": {
+   "id": "jaeger",
+   "hoehe": 1,
+   "besitzerfarbe": false,
+   "bewegungen": [
+    {
+     "name": "stehen",
+     "dauer": 6.4,
+     "weg": 0,
+     "schleife": true
+    },
+    {
+     "name": "gehen",
+     "dauer": 1.1,
+     "weg": 0.78,
+     "schleife": true
+    },
+    {
+     "name": "pirschen",
+     "dauer": 1.8,
+     "weg": 0.5,
+     "schleife": true
+    },
+    {
+     "name": "zielen_schiessen",
+     "dauer": 3.6,
+     "weg": 0,
+     "schleife": true,
+     "treffer": 1.656,
+     "trefferpunkt": [
+      -0.059,
+      0.869,
+      0.405
+     ]
+    },
+    {
+     "name": "tragen",
+     "dauer": 1.2333,
+     "weg": 0.66,
+     "schleife": true
+    }
+   ],
+   "massstab": 0.5,
+   "teile": {
+    "armbrust": [
+     "stehen",
+     "gehen",
+     "pirschen",
+     "zielen_schiessen"
+    ],
+    "bolzen": [
+     "stehen",
+     "gehen",
+     "pirschen",
+     "zielen_schiessen"
+    ],
+    "reh": [
+     "tragen"
+    ]
+   }
+  }
+ },
+ "figur-fischer": {
+  "file": "figuren/spiel/fischer.glb",
+  "art": "figur",
+  "meta": {
+   "id": "fischer",
+   "hoehe": 1,
+   "besitzerfarbe": false,
+   "bewegungen": [
+    {
+     "name": "rudern",
+     "dauer": 2.4,
+     "weg": 1.35,
+     "schleife": true,
+     "luft": true,
+     "sitzt": true
+    },
+    {
+     "name": "netz_werfen",
+     "dauer": 3.8,
+     "weg": 0,
+     "schleife": true,
+     "treffer": 2.432,
+     "trefferpunkt": [
+      0.05,
+      0.057,
+      1.18
+     ]
+    },
+    {
+     "name": "netz_einholen",
+     "dauer": 4.4,
+     "weg": 0,
+     "schleife": true
+    },
+    {
+     "name": "gehen",
+     "dauer": 1.1333,
+     "weg": 0.74,
+     "schleife": true
+    },
+    {
+     "name": "stehen",
+     "dauer": 7.2,
+     "weg": 0,
+     "schleife": true
+    }
+   ],
+   "massstab": 0.5,
+   "teile": {
+    "buendel": [
+     "netz_werfen"
+    ],
+    "wurfnetz": [
+     "netz_werfen"
+    ],
+    "leine": [
+     "netz_werfen",
+     "netz_einholen"
+    ],
+    "fang": [
+     "netz_einholen"
+    ]
+   },
+   "wasser": 0.057,
+   "boot": {
+    "modell": "fischerboot",
+    "bewegungen": {
+     "rudern": "rudern",
+     "netz_werfen": "treiben",
+     "netz_einholen": "treiben",
+     "stehen": "treiben"
+    }
+   }
+  }
+ },
+ "figur-fischerboot": {
+  "file": "figuren/spiel/fischerboot.glb",
+  "art": "figur",
+  "meta": {
+   "id": "fischerboot",
+   "hoehe": 1,
+   "besitzerfarbe": false,
+   "bewegungen": [
+    {
+     "name": "rudern",
+     "dauer": 2.4,
+     "weg": 1.35,
+     "schleife": true,
+     "luft": true,
+     "schwimmt": true
+    },
+    {
+     "name": "treiben",
+     "dauer": 1,
+     "weg": 0,
+     "schleife": true,
+     "luft": true,
+     "schwimmt": true
+    }
+   ],
+   "massstab": 0.5,
+   "teile": {
+    "netz": [
+     "rudern",
+     "treiben"
+    ],
+    "koerbe": [
+     "rudern",
+     "treiben"
+    ],
+    "fische": [
+     "rudern",
+     "treiben"
+    ]
+   },
+   "ladung": [
+    "netz",
+    "koerbe",
+    "fische"
+   ],
+   "wasserlinie": 0.135,
+   "plaetze": {
+    "rudern": {
+     "figur": "fischer",
+     "versatz": [
+      0,
+      0.078,
+      0.06
+     ],
+     "drehung": 180
+    },
+    "fischen": {
+     "figur": "fischer",
+     "versatz": [
+      0,
+      0.078,
+      0.4
+     ],
+     "drehung": 90
+    }
+   }
+  }
+ },
+ "figur-schwein": {
+  "file": "figuren/spiel/schwein.glb",
+  "art": "figur",
+  "meta": {
+   "id": "schwein",
+   "hoehe": 0.471,
+   "besitzerfarbe": false,
+   "bewegungen": [
+    {
+     "name": "stehen",
+     "dauer": 7,
+     "weg": 0,
+     "schleife": true
+    },
+    {
+     "name": "gehen",
+     "dauer": 0.9333,
+     "weg": 0.4,
+     "schleife": true
+    },
+    {
+     "name": "wuehlen",
+     "dauer": 8,
+     "weg": 0,
+     "schleife": true,
+     "unten_von": 0,
+     "unten_bis": 1
+    },
+    {
+     "name": "hinlegen",
+     "dauer": 3.2,
+     "weg": 0,
+     "schleife": false,
+     "luft": true
+    },
+    {
+     "name": "liegen",
+     "dauer": 8,
+     "weg": 0,
+     "schleife": true
+    },
+    {
+     "name": "aufstehen",
+     "dauer": 3.4,
+     "weg": 0,
+     "schleife": false,
+     "luft": true
+    }
+   ],
+   "massstab": 0.5,
+   "varianten": [
+    {
+     "name": "rosa",
+     "fell": "#ffffff",
+     "lang": "#ffffff",
+     "fleck": "#ffffff",
+     "haeufig": 0.4
+    },
+    {
+     "name": "gefleckt",
+     "fell": "#fff4ea",
+     "lang": "#fff4ea",
+     "fleck": "#4a3f3a",
+     "haeufig": 0.35
+    },
+    {
+     "name": "dunkel",
+     "fell": "#5e4a40",
+     "lang": "#5e4a40",
+     "fleck": "#4a3a33",
+     "haeufig": 0.25
+    }
+   ],
+   "farbkanaele": "tier"
+  }
+ },
+ "figur-hirsch": {
+  "file": "figuren/spiel/hirsch.glb",
+  "art": "figur",
+  "meta": {
+   "id": "hirsch",
+   "hoehe": 1.246,
+   "besitzerfarbe": false,
+   "bewegungen": [
+    {
+     "name": "stehen",
+     "dauer": 8,
+     "weg": 0,
+     "schleife": true
+    },
+    {
+     "name": "aesen",
+     "dauer": 9,
+     "weg": 0,
+     "schleife": true,
+     "unten_von": 0,
+     "unten_bis": 0.7333
+    },
+    {
+     "name": "gehen",
+     "dauer": 1.1333,
+     "weg": 0.73143,
+     "schleife": true
+    },
+    {
+     "name": "fliehen",
+     "dauer": 0.6,
+     "weg": 2,
+     "schleife": true,
+     "schwebephase": true
+    },
+    {
+     "name": "fallen",
+     "dauer": 2.4,
+     "weg": 0,
+     "schleife": false,
+     "luft": true
+    }
+   ],
+   "massstab": 0.5,
+   "varianten": [
+    {
+     "name": "rotbraun",
+     "fell": "#f6e2cf",
+     "lang": "#f6e2cf",
+     "haeufig": 0.6
+    },
+    {
+     "name": "graubraun",
+     "fell": "#d2cfc8",
+     "lang": "#d2cfc8",
+     "haeufig": 0.4
+    }
+   ],
+   "farbkanaele": "tier",
+   "teile": {
+    "geweih": [
+     "stehen",
+     "aesen",
+     "gehen",
+     "fliehen",
+     "fallen"
+    ]
+   }
+  }
+ },
+ "figur-hirschkuh": {
+  "file": "figuren/spiel/hirschkuh.glb",
+  "art": "figur",
+  "meta": {
+   "id": "hirschkuh",
+   "hoehe": 0.943,
+   "besitzerfarbe": false,
+   "bewegungen": [
+    {
+     "name": "stehen",
+     "dauer": 8,
+     "weg": 0,
+     "schleife": true
+    },
+    {
+     "name": "aesen",
+     "dauer": 9,
+     "weg": 0,
+     "schleife": true,
+     "unten_von": 0,
+     "unten_bis": 0.7333
+    },
+    {
+     "name": "gehen",
+     "dauer": 1.1333,
+     "weg": 0.73143,
+     "schleife": true
+    },
+    {
+     "name": "fliehen",
+     "dauer": 0.6,
+     "weg": 2,
+     "schleife": true,
+     "schwebephase": true
+    },
+    {
+     "name": "fallen",
+     "dauer": 2.4,
+     "weg": 0,
+     "schleife": false,
+     "luft": true
+    }
+   ],
+   "massstab": 0.465,
+   "varianten": [
+    {
+     "name": "rotbraun",
+     "fell": "#fffaf0",
+     "lang": "#fffaf0",
+     "haeufig": 0.6
+    },
+    {
+     "name": "graubraun",
+     "fell": "#e8e4da",
+     "lang": "#e8e4da",
+     "haeufig": 0.4
+    }
+   ],
+   "farbkanaele": "tier"
+  }
  }
 }

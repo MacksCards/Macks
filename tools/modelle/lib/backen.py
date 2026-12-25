@@ -79,11 +79,13 @@ def _lauf(leicht, fein, bild, art, strahlen, kaefig, reichweite):
     return a.reshape(bild.size[1], bild.size[0], 4)[:, :, :3].copy()
 
 
-def backen(paare, ordner, name='figur', groesse=1024, ueber=2, kaefig=0.012, reichweite=0.0, strahlen_ao=12, ao_weite=0.22, ao_in_farbe=0.25, ao_hell=1.0, umgebung=(), protokoll=True, hell=0.80, satt=1.15):
+def backen(paare, ordner, name='figur', groesse=1024, ueber=2, kaefig=0.012, reichweite=0.0, strahlen_ao=12, ao_weite=0.22, ao_in_farbe=0.25, ao_hell=1.0, umgebung=(), protokoll=True, hell=0.80, satt=1.15, schatten_von=None):
     """paare: Liste (leicht, [feine Objekte]) oder (leicht, [fein], käfig) – käfig = Abstand der Suchhülle oder eigenes Objekt.
     ueber: doppelt so groß backen und verkleinern (glatte Kanten). umgebung: weitere Objekte, die nur Schatten werfen.
     ao_in_farbe: Anteil der Verschattung, der auch die Farbe abdunkelt (damit Falten in der Sonne Tiefe haben).
     hell/satt: Anpassung ans Spiel-Licht – dort wirkt alles heller und blasser als in Blender (gemessen an Leinen und Haut).
+    schatten_von: je Paar die Objekte, die außer den eigenen feinen Teilen Schatten auf es werfen (ohne Angabe: alle). Wichtig, wenn
+    mehrere Teile denselben Platz haben und nie zugleich zu sehen sind (Ladungen des Karrens) – sonst verdunkeln sie sich gegenseitig.
     Ergebnis: Wörterbuch mit den Dateien 'farbe', 'normal', 'orm' (PNG) – weiter mit ausgabe.material_mit_bildern()."""
     os.makedirs(ordner, exist_ok=True)
     s = bpy.context.scene
@@ -120,7 +122,7 @@ def backen(paare, ordner, name='figur', groesse=1024, ueber=2, kaefig=0.012, rei
             zur()
         summe['normal'][da] = _lauf(leicht, fein, bild, 'NORMAL', 2, kf, reichweite)[da]
         for o in alle_fein:
-            o.hide_render = False
+            o.hide_render = schatten_von is not None and o not in fein and o not in schatten_von[nr]
         for o in leichte:
             o.hide_render = o is not leicht
         summe['ao'][da] = _lauf(leicht, fein, bild, 'AO', strahlen_ao, kf, reichweite)[da]

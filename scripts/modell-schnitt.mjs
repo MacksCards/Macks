@@ -32,6 +32,11 @@
 //   theater.glb: --box -0.2,0.1,0.46,0.7,0.4,0.6   (Fahne auf dem Dach)
 //   schiff-krieg.glb: --box -0.14,-0.04,0.62,0.75,-0.1,0.05, --box 0.80,0.98,0.10,0.22,-0.10,0.06,
 //                --box 0.84,0.97,-0.115,0.02,-0.07,0.005   (Wimpel und Heckflagge)
+//   schaffarm.glb: die zwei starren, zu großen Schafe (24.12.2026, seit echte Schafe rings um den Hof weiden), nacheinander:
+//                --box -1.01,-0.7,-0.6,0,-0.05,0.36, --box -1.01,-0.7,-0.41,0,0.36,0.5   (Schaf hinter den Wollballen)
+//                --box -0.18,0.37,-0.6,-0.2,0.59,0.92   (Schaf vorn mit seinem Futterplatz)
+//                --box 0.38,0.72,-0.6,-0.2,0.55,0.95, --box -1.01,-0.45,-0.6,0,0.3,0.41   (Reste: Brocken vor dem Haus, Splitter am Wollplatz)
+//   fischer.glb: --box -0.93,-0.07,-0.67,-0.45,0.622,1.0   (festes Boot; der Fischer rudert jetzt mit seinem eigenen hinaus)
 const { NodeIO } = await import('@gltf-transform/core');
 const { ALL_EXTENSIONS } = await import('@gltf-transform/extensions');
 const { MeshoptDecoder, MeshoptEncoder } = await import('meshoptimizer');

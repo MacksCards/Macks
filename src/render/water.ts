@@ -285,6 +285,24 @@ const WATER_OUT = /* glsl */ `
 }
 `;
 
+/** Unterteilung der gezeichneten Wasserfläche und ihre Größe (Vielfaches der Welt) */
+const MASCHEN = 160, WEIT = 5;
+/** Höhe der Welle an einem Ort, genau gerechnet (dieselbe Formel wie unten beim Zeichnen) – danach neigen sich die Boote */
+export const wellenhoehe = (x: number, z: number, zeit: number) => Math.sin(x * 0.7 + zeit * 1.3) * 0.04 + Math.cos(z * 0.55 + zeit * 0.9) * 0.04 + Math.sin((x + z) * 1.6 + zeit * 2.1) * 0.015;
+
+/**
+ * Höhe der GEZEICHNETEN Wasserfläche an einem Ort. Die Fläche kennt die Welle nur an ihren Ecken (alle 10 bis 12 Felder) und ist
+ * dazwischen gerade – bis zu 0,17 Felder neben der genauen Welle. Was schwimmt, muss sich hiernach richten, sonst läuft das
+ * Boot scheinbar voll oder schwebt. Dieselben Dreiecke wie THREE.PlaneGeometry in createWater.
+ */
+export function wasserstand(N: number, x: number, z: number, zeit: number): number {
+  const c = (N * WEIT) / MASCHEN, rand = (N - N * WEIT) / 2;
+  const u = (x - rand) / c, v = (z - rand) / c, i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j;
+  const h = (p: number, q: number) => wellenhoehe(rand + (i + p) * c, rand + (j + q) * c, zeit);
+  const rechts = h(1, 0), unten = h(0, 1);
+  return a + b < 1 ? h(0, 0) * (1 - a - b) + rechts * a + unten * b : h(1, 1) * (a + b - 1) + unten * (1 - a) + rechts * (1 - b);
+}
+
 /**
  * Wasserfläche samt Meeresboden. `uni` sind die gemeinsamen Werte (uTime wird von außen weitergezählt);
  * die Tiefenkarte landet in uni.uDepth, das Nebel-Datenbild (vom Aufrufer beschrieben) in uni.uSeen.
@@ -294,7 +312,7 @@ export function createWater(g: Game, terrain: Terrain, uni: Record<string, THREE
   // feste Unterteilung (auch in großen Welten): die Wellen-Lichter rechnet das Farbprogramm je Bildpunkt, die Fläche
   // hebt und senkt sich nur um wenige Zentimeter – mehr Ecken kosten nur Rechenzeit (bei 384 Feldern sonst 131 000
   // statt 51 000 Dreiecke in jedem Bild)
-  const geo = new THREE.PlaneGeometry(N * 5, N * 5, 160, 160).rotateX(-Math.PI / 2);
+  const geo = new THREE.PlaneGeometry(N * WEIT, N * WEIT, MASCHEN, MASCHEN).rotateX(-Math.PI / 2);
   const mat = new THREE.MeshStandardMaterial({
     color: 0xffffff, transparent: true, roughness: 0.2, metalness: 0.0, envMapIntensity: 0.85,
   });
@@ -333,7 +351,7 @@ ${WATER_LIGHT}`)
   };
   mat.customProgramCacheKey = () => 'wasser-v5';
   const mesh = new THREE.Mesh(geo, mat);
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(N * 5, N * 5).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x0a2a3c }));
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(N * WEIT, N * WEIT).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x0a2a3c }));
   floor.position.set(0, -2.4, 0);
   mesh.add(floor);
   mesh.position.set(N / 2, 0, N / 2);

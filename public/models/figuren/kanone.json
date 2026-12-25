@@ -1,0 +1,72 @@
+{
+ "id": "kanone",
+ "datei": "kanone.glb",
+ "fern": "kanone-fern.glb",
+ "hoehe": 0.7,
+ "besitzerfarbe": false,
+ "bewegungen": [
+  {
+   "name": "stehen",
+   "dauer": 1.0,
+   "weg": 0.0,
+   "schleife": true
+  },
+  {
+   "name": "rollen",
+   "dauer": 2.0,
+   "weg": 2.13628,
+   "schleife": true,
+   "luft": true
+  },
+  {
+   "name": "rueckstoss",
+   "dauer": 4.5,
+   "weg": 0.0,
+   "schleife": false,
+   "treffer": 0.5,
+   "luft": true
+  }
+ ],
+ "massstab": 0.5,
+ "muendung": [
+  0.0,
+  0.462,
+  0.59
+ ],
+ "zuendloch": [
+  0.0,
+  0.524,
+  -0.205
+ ],
+ "anker": [
+  "muendung",
+  "deichsel"
+ ],
+ "griffe": {
+  "stehen": [
+   [
+    0.15,
+    0.215,
+    -1.035
+   ],
+   [
+    -0.15,
+    0.215,
+    -1.035
+   ]
+  ],
+  "rollen": [
+   [
+    0.15,
+    0.5051,
+    -1.0294
+   ],
+   [
+    -0.15,
+    0.5051,
+    -1.0294
+   ]
+  ]
+ },
+ "radhalbmesser": 0.34
+}

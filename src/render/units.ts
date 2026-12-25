@@ -8,6 +8,7 @@ import { Builder, M, Paint } from './kit';
 import { buildingMaterial } from './materials';
 import { FussSchatten } from './fussschatten';
 import { flushInstances } from './instances';
+import { FigurenEbene, Figur, ANGRIFF, SOLDATEN, schlagzeit } from './figuren';
 
 /** Maßstab: Figuren werden in „1 = Körpergröße“ gebaut */
 const S = 0.5;
@@ -294,8 +295,21 @@ function kanonier(): Kind {
 
 const KINDS: Record<UnitType, () => Kind> = { infanterie, reiter, musketier, kanonier };
 
-interface Track { x: number; y: number; ph: number; mv: number }
+/** sx, sz = wie weit ein Reiter gerade zur Seite ausweicht (nur im Bild) */
+interface Track { x: number; y: number; ph: number; mv: number; sx: number; sz: number }
 interface Dying { group: THREE.Group; t: number; mats: THREE.Material[]; axis: THREE.Vector3 }
+/** gefallener Soldat mit Skelett: fällt, bleibt kurz liegen und versinkt dann im Boden */
+interface Gefallen { type: UnitType; id: number; x: number; z: number; dir: number; color: number; t: number; dazu?: [number, number, number] }
+/** Platz des Geschützes beim Kanonier (links, vorn; in Feldern): zusammen bleiben beide nah am Ort des Soldaten */
+const GESCHUETZ = [0.08, 0.2] as const;
+const zufall = (n: number) => { const v = Math.sin(n * 78.233 + 2.17) * 43758.5453; return v - Math.floor(v); };
+/** höchstens um max drehen, auf dem kürzeren Weg */
+const wenden = (von: number, nach: number, max: number) => { let d = nach - von; d -= Math.round(d / (Math.PI * 2)) * Math.PI * 2; return Math.max(-max, Math.min(max, d)); };
+const LIEGT = 5, VERSINKT = 2.5;
+/** Reiter gegen Reiter: jeder reitet so weit links am Gegner vorbei (Felder) – der steht dann rechts vorn, wo der Säbel hinschlägt */
+const VORBEI = 0.24, VORBEI_AB = 3;
+/** Dauer eines Rechenschritts des Spiels (s, wie in main.ts) */
+const TICK = 0.25;
 
 export class UnitLayer {
   group = new THREE.Group();
@@ -320,9 +334,14 @@ export class UnitLayer {
   // je Bild wiederverwendet (kein neuer Speicher)
   private counts = new Map<UnitType, number>();
   private alive = new Set<number>();
+  private reiter = new Map<number, Unit>();
   private pz = { rx: 0, dz: 0 };
 
-  constructor(private g: Game, private height: (x: number, z: number) => number) {
+  private gefallen: Gefallen[] = [];
+  /** Kanoniere: Platz des Mannes vom Geschütz aus (links, vorn) */
+  private leute = new Map<number, { x: number; z: number; faehrt: number }>();
+
+  constructor(private g: Game, private height: (x: number, z: number) => number, private figuren?: FigurenEbene) {
     for (const t of Object.keys(KINDS) as UnitType[]) {
       const def = KINDS[t]();
       const meshes = def.parts.map((p) => {
@@ -351,6 +370,134 @@ export class UnitLayer {
     this.selected.clear(); this.track.clear();
     for (const d of this.dying) { this.group.remove(d.group); d.mats.forEach((m) => m.dispose()); }
     this.dying = [];
+    this.gefallen = []; this.leute.clear();
+  }
+
+  /** alle Modelle dieser Soldatenart da? (stößt das Laden an) */
+  private modell(t: UnitType): boolean {
+    const e = this.figuren, s = SOLDATEN[t];
+    return !!e && e.bereit(s.art, s.dazu);
+  }
+
+  /** Soldat mit Skelett zeigen: laufen, stehen, zuschlagen – der Treffer sitzt genau, wenn Schaden und Geräusch kommen */
+  private zeigeFigur(u: Unit, x: number, z: number, dir: number, color: number) {
+    const e = this.figuren!, S2 = SOLDATEN[u.type], g = this.g, jetzt = g.time + g.alpha * TICK;
+    let seit = -1, bis = Infinity;
+    if (u.atk !== undefined) seit = Math.max(0, jetzt - u.atk);
+    // nächster Schlag: steht im Spiel schon fest (Pause bis zum nächsten Hieb bzw. Takt beim Bäumefällen)
+    const rest = u.chop !== undefined ? 1 - (u.chop % 1) : u.target !== undefined && !u.path.length && this.zielt(u) ? u.cd : Infinity;
+    if (rest < 1e9) bis = Math.max(0, (Math.max(1, Math.ceil(rest / TICK - 1e-6)) - g.alpha) * TICK);
+    if (u.type === 'kanonier') { this.zeigeGeschuetz(u, x, z, dir, color, seit, bis); return; }
+    const f = e.figur(S2.art, u.id)!;
+    f.variante(zufall(u.id)).ort(x, z, dir).farbe(color);
+    this.bewege(f, f.strecke > 1e-4, seit, bis);
+    if (S2.dazu) { this.sattle(f, true); e.figur(S2.dazu, u.id)!.farbe(color).wie(f); }
+  }
+  /** Zwei Reiter gegeneinander: Die Pferde stehen nicht Kopf an Kopf ineinander, sondern reiten links aneinander vorbei */
+  private vorbei(u: Unit, tr: Track, x: number, z: number): [number, number] {
+    const o = u.target !== undefined ? this.reiter.get(u.target) : undefined;
+    let zx = 0, zz = 0;
+    if (o && o.ship === undefined) {
+      const [ox, oz] = this.g.ip(o), dx = ox - x, dz = oz - z, d = Math.hypot(dx, dz);
+      if (d < VORBEI_AB && d > 0.05) { zx = (dz / d) * VORBEI; zz = (-dx / d) * VORBEI; }
+    }
+    const wx = zx - tr.sx, wz = zz - tr.sz, w = Math.hypot(wx, wz), s = Math.min(1, ((this.figuren?.dt ?? 0) * 0.7) / Math.max(1e-6, w));
+    tr.sx += wx * s; tr.sz += wz * s;
+    return [x + tr.sx, z + tr.sz];
+  }
+  /** steht der Soldat so, dass er gleich wieder zuschlägt? (Ziel in Reichweite – sonst holt er schon beim Hinlaufen aus) */
+  private zielt(u: Unit): boolean {
+    return u.aim !== undefined && this.g.time - u.aim < TICK * 1.5;
+  }
+  /** Pferd mit Reiter: Steigbügel mit Fuß darin statt der hängenden */
+  private sattle(f: Figur, mit: boolean) {
+    const m = f.art.meta.mit_reiter;
+    if (!m) return;
+    for (const t of m.zeigen) f.teil(t, mit);
+    for (const t of m.ausblenden) f.teil(t, !mit);
+  }
+
+  private bewege(f: Figur, laeuft: boolean, seit: number, bis: number) {
+    if (laeuft) { f.geht(); return; }
+    const a = ANGRIFF.find((n) => f.art.bew.has(n)), b = a && f.art.bew.get(a);
+    if (b && (seit >= 0 || bis < 1e9)) {
+      const t = schlagzeit(b, seit >= 0 ? seit : 1e9, bis);
+      if (t !== null) { f.tut(b.name, t, bis < 0.6 && bis > 0.3 ? 0.24 : 0.14); return; }
+    }
+    f.tut('stehen');
+  }
+
+  /**
+   * Kanonier mit Geschütz: Das Geschütz bleibt immer an derselben Stelle beim Soldaten. Beim Fahren schiebt er es von hinten,
+   * zum Laden und Schießen geht er um das Rad herum daneben – so rutscht niemand und das Rohr springt nicht.
+   */
+  private zeigeGeschuetz(u: Unit, x: number, z: number, dir: number, color: number, seit: number, bis: number) {
+    const e = this.figuren!, k = e.figur('kanone', u.id)!, f = e.figur('kanonier', u.id)!, G = f.art.meta.geschuetz!, M = f.art.massstab;
+    const neu = k.neu, gx = GESCHUETZ[0], gz = GESCHUETZ[1];
+    // Geschütz: dreht sich um den Platz des Soldaten
+    const d0 = k.dreh, dd = neu ? 0 : wenden(d0, dir, e.dt * 3.5);
+    const kd = neu ? dir : d0 + dd, s = Math.sin(kd), c = Math.cos(kd);
+    k.ort(x + c * gx + s * gz, z - s * gx + c * gz, kd, undefined, true).farbe(color);
+    let st = this.leute.get(u.id);
+    if (!st || neu) this.leute.set(u.id, (st = { x: 0, z: 0, faehrt: 0 }));
+    const rollt = k.strecke > 1e-4 && u.path.length > 0;
+    st.faehrt = rollt ? 1 : Math.max(0, st.faehrt - e.dt);
+    // Sollplatz des Mannes, vom Geschütz aus (links, vorn; in Feldern)
+    const v = (rollt || u.path.length ? G.gehen : G.laden_feuern) as [number, number, number], zx = -v[0] * M, zz = -v[2] * M;
+    if (neu) { st.x = zx; st.z = zz; }
+    const wx = zx - st.x, wz = zz - st.z, w = Math.hypot(wx, wz), schritt = Math.min(w, e.dt * 0.95);
+    if (w > 1e-5) { st.x += (wx / w) * schritt; st.z += (wz / w) * schritt; }
+    const hinten = w - schritt < 0.02;
+    const mx = k.x + c * st.x + s * st.z, mz = k.z - s * st.x + c * st.z;
+    // Blick: beim Umhergehen dorthin, wohin er wirklich geht, sonst in Schussrichtung
+    const bx = mx - f.x, bz = mz - f.z, bl = Math.hypot(bx, bz);
+    f.ort(mx, mz, !hinten && !f.neu && e.dt > 0 && bl / e.dt > 0.25 ? Math.atan2(bx, bz) : kd).farbe(color);
+    const A = f.art, schuss = A.bew.get('laden_feuern')!, passt = (G.passend ?? {}) as Record<string, string>;
+    let kt: number | null = null;
+    if (hinten && rollt) f.geht('gehen', 'laufen');
+    else if (!hinten) { if (f.strecke > 1e-4) f.geht('marsch'); else f.tut('stehen'); }
+    else if (u.path.length) f.tut('gehen', f.zeit); // Pause mitten im Schieben: Stellung halten
+    else {
+      const t = seit >= 0 || bis < 1e9 ? schlagzeit(schuss, seit >= 0 ? seit : 1e9, bis) : null;
+      if (t !== null) { f.tut(schuss.name, t, 0.2); kt = t; } else f.tut('stehen');
+    }
+    // Rückstoß folgt dem Schuss, auch wenn der Kanonier gerade nicht mitspielt
+    const rueck = k.art.bew.get(passt.laden_feuern ?? 'rueckstoss');
+    if (rollt) k.geht('rollen');
+    else if (rueck && kt !== null) k.tut(rueck.name, Math.min(rueck.dauer, Math.max(0, kt - schuss.treffer + rueck.treffer)), 0.1);
+    else if (rueck && seit >= 0 && seit < rueck.dauer - rueck.treffer) k.tut(rueck.name, rueck.treffer + seit, 0.1);
+    else k.tut('stehen');
+  }
+
+  /** Mündung der Waffe eines Schützen, der gerade von (x, z) schießt: dort sitzen Blitz und Rauch. Fragt jedes Mal nach der gezeigten Haltung */
+  muendung(x: number, z: number, art: 'muskete' | 'kanone'): (() => THREE.Vector3 | null) | null {
+    const typ: UnitType = art === 'muskete' ? 'musketier' : 'kanonier', id = art === 'muskete' ? 'musketier' : 'kanone';
+    for (const s of this.shown) {
+      if (s.u.type !== typ || s.u.x !== x || s.u.y !== z) continue;
+      const f = this.figuren?.kennt(id, s.u.id);
+      return f?.bew ? () => f.muendung() : null;
+    }
+    return null;
+  }
+
+  /** Gefallene: umfallen, liegen bleiben, versinken */
+  private zeigeGefallene(dt: number) {
+    const e = this.figuren;
+    if (!e || !this.gefallen.length) return;
+    for (const d of this.gefallen) {
+      d.t += dt;
+      const S2 = SOLDATEN[d.type], f = e.figur(S2.art, d.id);
+      if (!f) continue;
+      const tief = Math.max(0, d.t - LIEGT) * 0.09;
+      f.variante(zufall(d.id)).ort(d.x, d.z, d.dir, Math.max(0.02, this.height(d.x, d.z)) - tief).farbe(d.color);
+      f.tut('fallen', d.t, 0.12);
+      if (d.type === 'reiter') { this.sattle(f, true); e.figur(S2.dazu!, d.id)?.farbe(d.color).wie(f); }
+      else if (S2.dazu) { // das Geschütz bleibt stehen und versinkt mit
+        const k = e.figur(S2.dazu, d.id);
+        if (k && d.dazu) { k.ort(d.dazu[0], d.dazu[1], d.dazu[2], Math.max(0.02, this.height(d.dazu[0], d.dazu[1])) - tief).farbe(d.color); k.tut('stehen'); }
+      }
+    }
+    if (this.gefallen.some((d) => d.t > LIEGT + VERSINKT)) this.gefallen = this.gefallen.filter((d) => d.t <= LIEGT + VERSINKT);
   }
 
   private visible(u: Unit) {
@@ -399,31 +546,38 @@ export class UnitLayer {
     alive.clear();
     this.shown.length = 0;
     const far = cam ? Math.max(40, cam.dist * 2.2) : 1e9;
+    this.reiter.clear();
+    for (const u of g.units) if (u.type === 'reiter') this.reiter.set(u.id, u);
     for (const u of g.units) {
       alive.add(u.id);
       // flüssige Position zwischen den Rechenschritten
-      const [ux, uy] = g.ip(u), udir = g.ipDir(u);
+      let [ux, uy] = g.ip(u);
+      const udir = g.ipDir(u);
       let tr = this.track.get(u.id);
-      if (!tr) { tr = { x: ux, y: uy, ph: Math.random() * 6, mv: 0 }; this.track.set(u.id, tr); }
+      if (!tr) { tr = { x: ux, y: uy, ph: Math.random() * 6, mv: 0, sx: 0, sz: 0 }; this.track.set(u.id, tr); }
       const moved = Math.hypot(ux - tr.x, uy - tr.y);
       tr.x = ux; tr.y = uy;
       // Beine bewegen sich, solange der Soldat einen Weg hat (nicht nur bei Positionsänderung im Bild)
       const moving = dt > 0 && (moved > 0.0005 || u.path.length > 0);
       tr.mv += ((moving ? 1 : 0) - tr.mv) * Math.min(1, dt * 8);
       tr.ph += moved * (u.type === 'reiter' ? 7 : 13);
+      const neu = this.modell(u.type); // (lädt schon, wenn es irgendwo so einen Soldaten gibt)
+      if (neu && u.type === 'reiter') { const v = this.vorbei(u, tr, ux, uy); ux = v[0]; uy = v[1]; }
       if (!this.visible(u)) continue;
       if (cam && Math.abs(ux - cam.x) > far && Math.abs(uy - cam.z) > far) continue;
       const k = this.kinds.get(u.type);
       if (!k) continue;
+      const color = g.players[u.owner]?.color ?? 0xffffff;
+      const gy = Math.max(0.02, this.height(ux, uy));
       const i = counts.get(u.type) ?? 0;
+      if (neu) this.zeigeFigur(u, ux, uy, udir, color);
+      else {
       if (i >= MAX) continue;
       counts.set(u.type, i + 1);
-      const gy = Math.max(0.02, this.height(ux, uy));
       const bob = Math.abs(Math.sin(tr.ph)) * 0.025 * tr.mv * (u.type === 'reiter' ? 2 : 1);
       tm.base.compose(tm.v.set(ux, gy + bob, uy), tm.q.setFromAxisAngle(tm.s.set(0, 1, 0), udir), tm.s.set(S, S, S));
       if (u.type === 'reiter') this.fuss.setze(ux, gy, uy, udir, 0.17, 0.3); else this.fuss.setze(ux, gy, uy, udir, 0.15, 0.14);
       const atk = u.atk !== undefined ? g.time - u.atk : 99;
-      const color = g.players[u.owner]?.color ?? 0xffffff;
       const parts = k.def.parts;
       for (let pi = 0; pi < parts.length; pi++) {
         const p = parts[pi], m = k.meshes[pi];
@@ -436,6 +590,7 @@ export class UnitLayer {
         }
         m.setMatrixAt(i, tm.part);
         if (p.tint) m.setColorAt(i, this.col.setHex(color));
+      }
       }
       if (this.selected.has(u.id) && rings < MAX) {
         const r = k.def.ring * S * 1.6;
@@ -450,9 +605,10 @@ export class UnitLayer {
     }
     flushInstances(this.rings, rings);
     this.fuss.fertig();
-    for (const id of this.track.keys()) if (!alive.has(id)) this.track.delete(id);
+    for (const id of this.track.keys()) if (!alive.has(id)) { this.track.delete(id); this.leute.delete(id); }
     for (const id of this.selected) if (!alive.has(id)) this.selected.delete(id);
     this.animateDying(dt);
+    this.zeigeGefallene(this.figuren?.dt ?? 0);
   }
 
   /** Soldat gefallen: Figur kippt um und verblasst */
@@ -460,6 +616,12 @@ export class UnitLayer {
     if (!this.visible(u)) return;
     const k = this.kinds.get(u.type);
     if (!k) return;
+    if (this.modell(u.type)) {
+      // genau dort umfallen, wo die Figur gerade steht (der Kanonier steht neben seinem Geschütz)
+      const f = this.figuren!.kennt(SOLDATEN[u.type].art, u.id), k = u.type === 'kanonier' ? this.figuren!.kennt('kanone', u.id) : undefined, da = f && !f.neu, [x, z] = da ? [f.x, f.z] : this.g.ip(u);
+      this.gefallen.push({ type: u.type, id: u.id, x, z, dir: da ? f.dreh : this.g.ipDir(u), color: this.g.players[u.owner]?.color ?? 0xffffff, t: 0, dazu: k && !k.neu ? [k.x, k.z, k.dreh] : undefined });
+      return;
+    }
     const grp = new THREE.Group();
     const mats: THREE.Material[] = [];
     const color = this.g.players[u.owner]?.color ?? 0xffffff;

@@ -1,5 +1,6 @@
 // Test im Browser: Felder der Farmen (L4) – Bauvorschau mit Preis, Bauen, Feld-Werkzeug (antippen, ergänzen, wischen baut
 // nichts), Weg über ein Feld, Holzfäller-Schalter. Aufruf: PORT=4191 node scripts/felder.mjs <Bilder-Ordner> [Breite] [Höhe]
+// Die Welt ist jedes Mal eine andere, ihre Nummer steht in der Ausgabe; SEED=<Nummer> spielt genau diese Welt noch einmal.
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
@@ -22,6 +23,8 @@ page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
 await page.goto(`http://localhost:${port}/`);
 await page.waitForFunction(() => window.__view, null, { timeout: 60000 });
 await page.click('#hClose').catch(() => {});
+if (process.env.SEED) await page.evaluate((s) => { const ui = window.__ui; ui.onNewGame(window.__game().constructor.create(s, 2)); ui.closeModal(); }, +process.env.SEED);
+console.log('Welt', await page.evaluate(() => window.__game().seed));
 await page.waitForTimeout(500);
 const spot = await page.evaluate(() => {
   const g = window.__game();
@@ -176,24 +179,47 @@ await page.evaluate(([x, y]) => {
   const r = window.__view.rig; r.tx = x + 1.5; r.tz = y + 1.5; r.dist = 22; window.__view.updateCamera();
 }, spot.f);
 await shot('7-reif');
-// Farm, deren Felder der Schaffarm das Gras wegnehmen: der Hinweis nennt sie mit Vorher und Nachher
+// Farm, deren Felder der Schaffarm das Gras wegnehmen: der Hinweis nennt sie mit Vorher und Nachher. Auf einer großen Wiese ist
+// mehr Gras da, als die Schafe brauchen: Dann gibt es zu Recht keinen Hinweis (in etwa jeder fünften Welt). Der Test stellt in dem
+// Fall weitere Schaffarmen daneben, bis das Gras knapp ist, und rechnet selbst aus, was der Hinweis sagen muss.
 const eng = await page.evaluate(() => {
-  const g = window.__game(), s = g.buildings.find((b) => b.type === 'schaffarm' && b.owner === 0); if (!s) return null;
+  const g = window.__game(), hof = () => g.buildings.filter((b) => b.type === 'schaffarm' && b.owner === 0), s = hof()[0]; if (!s) return null;
   g.speed = 0;
-  // wie weideVerlust (src/felder.ts): erst ab 3 Prozentpunkten gibt es einen Hinweis (hat die Schaffarm mehr Gras, als sie braucht, zu Recht nicht)
-  const d = g.def(s), need = (d.harvest.per / d.prod.time) * 90;
-  const verlust = (ks) => { const neu = new Set(ks.filter((k) => g.weideGenutzt(k))); let alle = 0, weg = 0; for (const k of g.felderVon(s)) if (g.nutzbar(s, k)) { const v = 1 / g.weideTeiler(k); alle += v; if (neu.has(k)) weg += v; } return Math.min(1, alle / need) - Math.min(1, (alle - weg) / need); };
-  let p = null, n = 0.03;
-  for (let y = s.y - 8; y <= s.y + 8; y++) for (let x = s.x - 8; x <= s.x + 8; x++) if (g.canPlace('getreidefarm', x, y).ok) { const v = verlust(g.feldPlan('getreidefarm', x, y)); if (v > n) { n = v; p = [x, y]; } }
-  if (p) { const r = window.__view.rig; r.tx = p[0] + 1.5; r.tz = p[1] + 1.5; r.dist = 20; window.__view.updateCamera(); window.__ui.setMode({ kind: 'build', type: 'getreidefarm', gx: 0, gy: 0, has: false }); }
-  return p && [...p, n];
+  const BRAUCHT = 22.5; // Weidefelder für volle Arbeit: 1,25 Gras je Wolle, alle 5 s eine, nach 90 s nachgewachsen
+  const wahl = () => {
+    let best = null;
+    const l = hof().map((b) => ({ ks: g.felderVon(b).filter((k) => g.nutzbar(b, k)) })); for (const o of l) o.alle = o.ks.reduce((a, k) => a + 1 / g.weideTeiler(k), 0);
+    for (let y = s.y - 8; y <= s.y + 8; y++) for (let x = s.x - 8; x <= s.x + 8; x++) {
+      if (!g.canPlace('getreidefarm', x, y).ok) continue;
+      const neu = new Set(g.feldPlan('getreidefarm', x, y).filter((k) => g.weideGenutzt(k)));
+      for (const o of l) {
+        const weg = o.ks.reduce((a, k) => a + (neu.has(k) ? 1 / g.weideTeiler(k) : 0), 0), vor = Math.min(1, o.alle / BRAUCHT), nach = Math.min(1, (o.alle - weg) / BRAUCHT);
+        if (!best || vor - nach > best.vor - best.nach) best = { x, y, n: neu.size, vor, nach };
+      }
+    }
+    return best;
+  };
+  const gut = (p) => p && p.vor - p.nach >= 0.05; // deutlich über der Schwelle von 3 Prozentpunkten
+  let p = wahl();
+  for (let i = 0; i < 4 && !gut(p); i++) {
+    const l = g.lagerOf(0, s.island); l.holz = l.werkzeug = 30; g.players[0].money = 5000;
+    let o = null, bd = 1e9;
+    for (let y = s.y - 8; y <= s.y + 8; y++) for (let x = s.x - 8; x <= s.x + 8; x++) { const d = Math.hypot(x - s.x, y - s.y); if (d < bd && g.canPlace('schaffarm', x, y).ok) { bd = d; o = [x, y]; } }
+    if (!o || !g.place('schaffarm', o[0], o[1]).ok) break;
+    p = wahl();
+  }
+  if (!gut(p)) return null;
+  g.players[0].money = 5000; const l = g.lagerOf(0, s.island); l.holz = l.werkzeug = 30;
+  const r = window.__view.rig; r.tx = p.x + 1.5; r.tz = p.y + 1.5; r.dist = 20; window.__view.updateCamera(); window.__ui.setMode({ kind: 'build', type: 'getreidefarm', gx: 0, gy: 0, has: false });
+  return { ...p, hoefe: hof().length };
 });
 if (eng) {
-  await tap(eng[0] + 1, eng[1] + 1);
+  await tap(eng.x + 1, eng.y + 1);
   h = await hint(); console.log(h);
-  check(/Die Felder nehmen Weide weg: Schaf\S* nur noch \d+ % statt \d+ %/.test(h), `Hinweis: Felder nehmen der Schaffarm ${Math.round(eng[2] * 100)} % Weide weg`);
-  await shot('8-weide');
-} else console.log('HINWEIS in dieser Zufallswelt nimmt keine Farm der Schaffarm Weide weg – Prüfung übersprungen');
+  const soll = `${Math.round(eng.nach * 100)} % statt ${Math.round(eng.vor * 100)} %`;
+  check(new RegExp(`Die Felder nehmen Weide weg: Schaf\\S* nur noch ${soll}`).test(h), `Hinweis: ${eng.n} Felder auf der Weide, Schaffarm nur noch ${soll} (${eng.hoefe} Schaffarmen)`);
+await shot('8-weide');
+} else check(false, 'Platz für eine Farm neben der Schaffarm');
 check(!errs.length, `keine Fehler im Browser ${errs.slice(0, 3).join(' / ')}`);
 await browser.close(); server.close();
 console.log(fails.length ? `${fails.length} Prüfungen fehlgeschlagen` : 'Alle Prüfungen in Ordnung');

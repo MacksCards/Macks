@@ -23,11 +23,13 @@ if (existsSync('dist/models/manifest.json')) {
   const man = JSON.parse(readFileSync('dist/models/manifest.json', 'utf8'));
   const done = new Set();
   for (const e of Object.values(man)) {
+    // alles in einen Ordner: figuren/spiel/schaf.glb → figuren-spiel-schaf.glb.txt
+    const flach = e.file.replaceAll('/', '-') + '.txt';
     if (!done.has(e.file)) {
-      writeFileSync(`dist/artifact-models/${e.file}.txt`, readFileSync(`dist/models/${e.file}`).toString('base64'));
+      writeFileSync(`dist/artifact-models/${flach}`, readFileSync(`dist/models/${e.file}`).toString('base64'));
       done.add(e.file);
     }
-    e.file = e.file + '.txt';
+    e.file = flach;
   }
   writeFileSync('dist/artifact-models/manifest.json', JSON.stringify(man));
   console.log('dist/artifact-models:', done.size, 'Modelle als Text');

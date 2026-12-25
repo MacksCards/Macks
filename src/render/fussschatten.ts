@@ -36,11 +36,11 @@ export class FussSchatten {
     this.mesh.renderOrder = 1;
   }
   beginne() { this.n = 0; }
-  /** Fleck auf Bodenhöhe y; quer/laengs = Halbmesser quer zur und in Blickrichtung */
-  setze(x: number, y: number, z: number, rot: number, quer: number, laengs: number) {
+  /** Fleck auf Bodenhöhe y; quer/laengs = Halbmesser quer zur und in Blickrichtung; lage = ganze Drehung (mit Neigung am Hang) statt nur rot */
+  setze(x: number, y: number, z: number, rot: number, quer: number, laengs: number, lage?: THREE.Quaternion) {
     if (this.n >= this.max) return;
     if (this.n >= this.mesh.instanceMatrix.count) ensureCapacity(this.mesh, this.n + 1, this.max);
-    this.mesh.setMatrixAt(this.n++, M.compose(V.set(x, y + 0.012, z), Q.setFromAxisAngle(UP, rot), S.set(quer, 1, laengs)));
+    this.mesh.setMatrixAt(this.n++, M.compose(V.set(x, y + 0.012, z), lage ?? Q.setFromAxisAngle(UP, rot), S.set(quer, 1, laengs)));
   }
   fertig() { flushInstances(this.mesh, this.n); }
 }

@@ -1,0 +1,95 @@
+{
+ "id": "kanonier",
+ "datei": "kanonier.glb",
+ "fern": "kanonier-fern.glb",
+ "hoehe": 1.0,
+ "besitzerfarbe": true,
+ "bewegungen": [
+  {
+   "name": "stehen",
+   "dauer": 6.4,
+   "weg": 0.0,
+   "schleife": true
+  },
+  {
+   "name": "gehen",
+   "dauer": 1.2333,
+   "weg": 0.66,
+   "schleife": true
+  },
+  {
+   "name": "laufen",
+   "dauer": 0.8333,
+   "weg": 1.02,
+   "schleife": true,
+   "luft": true
+  },
+  {
+   "name": "marsch",
+   "dauer": 1.1,
+   "weg": 0.76,
+   "schleife": true
+  },
+  {
+   "name": "laden_feuern",
+   "dauer": 4.5,
+   "weg": 0.0,
+   "schleife": true,
+   "treffer": 0.5
+  },
+  {
+   "name": "fallen",
+   "dauer": 1.7,
+   "weg": 0.0,
+   "schleife": false,
+   "luft": true
+  }
+ ],
+ "massstab": 0.5,
+ "teile": {
+  "ladestock": [
+   "stehen",
+   "marsch",
+   "laden_feuern",
+   "fallen"
+  ],
+  "lunte": [
+   "stehen",
+   "marsch",
+   "laden_feuern",
+   "fallen"
+  ]
+ },
+ "anker": [
+  "glut"
+ ],
+ "geschuetz": {
+  "datei": "kanone.glb",
+  "stehen": [
+   0.62,
+   0.0,
+   0.1
+  ],
+  "gehen": [
+   0.0,
+   0.0,
+   1.285
+  ],
+  "laufen": [
+   0.0,
+   0.0,
+   1.285
+  ],
+  "laden_feuern": [
+   0.62,
+   0.0,
+   0.1
+  ],
+  "passend": {
+   "gehen": "rollen",
+   "laufen": "rollen",
+   "laden_feuern": "rueckstoss",
+   "stehen": "stehen"
+  }
+ }
+}
