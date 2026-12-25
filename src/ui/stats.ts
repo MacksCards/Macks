@@ -269,9 +269,9 @@ export class StatsWindow implements Part {
     h += `<div class="row"><span>👥 Einwohner</span><b>${L.v(fmt(total))}${before !== undefined ? ` <small>${L.v(`(vor ${Math.min(10, tr.length - 1)} Min: ${fmt(before)})`)}</small>` : ''}</b></div>`;
     ps.tiers.forEach((t, i) => {
       if (!t.houses) return;
-      // fehlt etwas, kein 😊 und der Wert, auf den die Zufriedenheit sinkt (Regel 16)
-      const m = stimmungsBild(t.ehrlich, t.missing.length > 0).gesicht;
-      h += `<div class="tcard"><div class="th"><b>${L.v(m)} ${TIERS[i].name}</b><span>${L.v(`${t.houses} ${t.houses === 1 ? 'Haus' : 'Häuser'} · ${fmt(t.residents)} / ${fmt(t.max)} Bewohner · zufrieden ${Math.round(t.ehrlich * 100)} %${t.happy > t.ehrlich + 0.015 ? ' ↘' : ''}`)}</span></div>`;
+      // fehlt etwas, kein 😊 und dazu der Wert, auf den die Zufriedenheit sinkt (Regel 16)
+      const m = stimmungsBild(t.happy, t.missing.length > 0).gesicht;
+      h += `<div class="tcard"><div class="th"><b>${L.v(m)} ${TIERS[i].name}</b><span>${L.v(`${t.houses} ${t.houses === 1 ? 'Haus' : 'Häuser'} · ${fmt(t.residents)} / ${fmt(t.max)} Bewohner · zufrieden ${Math.round(t.happy * 100)} %${t.happy > t.ehrlich + 0.015 ? ` ↘ ${Math.round(t.ehrlich * 100)} %` : ''}`)}</span></div>`;
       for (const x of t.missing.slice(0, 4)) {
         h += `<button class="jrow bad" data-miss="${i}|${esc(x.what)}" aria-label="Erstes Haus ohne ${esc(x.what)} zeigen"><span>❌ Es fehlt: ${esc(x.what)}<small>${L.v(`bei ${x.houses} von ${t.houses} Häusern`)}</small></span><i>📍</i></button>`;
       }

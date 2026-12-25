@@ -43,11 +43,14 @@ const ROAD_PAD = 30;
 /** Speicherort der gemerkten Drehung je Gebäudeart (nur Bequemlichkeit: fehlt er, gilt die Grundrichtung) */
 const TURN_KEY = 'neueufer-drehung';
 
+/** Steinbruch und Minen richten sich an jedem Platz neu zum Berg aus – ihre Drehung gilt nur für das eine Gebäude */
+const amBerg = (type: BuildingId) => BUILDINGS[type].needs === 'berg';
+
 function loadTurns(): Partial<Record<BuildingId, number>> {
   try {
     const v = JSON.parse(localStorage.getItem(TURN_KEY) ?? '{}') as Record<string, unknown>;
     const out: Partial<Record<BuildingId, number>> = {};
-    for (const [k, n] of Object.entries(v ?? {})) if (k in BUILDINGS && typeof n === 'number' && n >= 0 && n <= 3) out[k as BuildingId] = Math.round(n);
+    for (const [k, n] of Object.entries(v ?? {})) if (k in BUILDINGS && !amBerg(k as BuildingId) && typeof n === 'number' && n >= 0 && n <= 3) out[k as BuildingId] = Math.round(n);
     return out;
   } catch { return {}; }
 }
@@ -230,6 +233,7 @@ export class BuildTool {
     const ui = this.ui, v = ui.view;
     this.cancelPendingTap();
     ui.mode = m;
+    if (m.kind === 'build' && amBerg(m.type)) delete this.turns[m.type];
     this.roadStart = null;
     this.roadCells = [];
     this.roadEndSet = false;
@@ -769,6 +773,7 @@ export class BuildTool {
     // (L4) was gleich fehlt, ehrlich sagen
     if (b && hatFelder(m.type) && (b.felder?.length ?? 0) < feldBedarf(m.type)) ui.toast(`🌾 ${b.felder?.length ?? 0} von ${feldBedarf(m.type)} Feldern angelegt – später mit „🌾 Felder“ ergänzen`, 'info');
     if (m.type === 'kontor') { this.setMode({ kind: 'none' }); return; }
+    if (amBerg(m.type)) delete this.turns[m.type];
     // Vorschau bleibt aktiv für das nächste Gebäude
     m.has = false;
     ui.view.setGhost(null);

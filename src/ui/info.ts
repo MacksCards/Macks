@@ -492,15 +492,15 @@ export class InfoPanel {
     const tier = TIERS[b.tier];
     const cov = g.coverage.get(b.id) ?? new Set();
     const fl = flows(g, HUMAN, b.island);
-    // ehrlich (Regel 16): fehlt etwas, kein 😊 und kein grüner Balken, sondern gleich, worauf die Zufriedenheit sinkt
+    // ehrlich (Regel 16): fehlt etwas, kein 😊 und kein grüner Balken, dazu, worauf die Zufriedenheit sinkt
     const s0 = stimmung(g, b, fl), pz = (x: number) => `${Math.round(x * 100)}\u00a0%`;
     const leer = houseVorrat(g, b, 'nahrung', fl) === 'fehlt';
     const food = leer ? Math.min(0.4, b.need.nahrung ?? 1) : Math.max(0, Math.min(1, b.need.nahrung ?? 1));
     const hungry = g.hungry(b);
     let h = `<h3>🏠 Haus der ${tier.name}</h3>
       <div class="row hhead"><span>Bewohner <b>${L.v(`${b.residents}\u00a0/\u00a0${tier.maxResidents}`)}</b></span><span>${L.v(s0.gesicht)} Zufrieden <b>${L.v(s0.sinkt ? `${pz(b.happy)} ↘ ${pz(s0.ziel)}` : pz(b.happy))}</b></span></div>
-      ${L.bar(s0.wert, s0.farbe)}
-      <div class="mangel">${L.v(s0.fehlt.length ? `<p class="sub neg">❌ ${und(s0.fehlt)} ${verb(s0.fehlt, 'fehlt', 'fehlen')} – ${s0.sinkt ? 'die Zufriedenheit sinkt.' : 'darum sind die Bewohner nicht richtig zufrieden.'}</p>` : '')}</div>
+      ${L.bar(b.happy, s0.farbe)}
+      <div class="mangel">${L.v(s0.fehlt.length ? `<p class="sub neg">❌ ${und(s0.fehlt)} ${verb(s0.fehlt, 'fehlt', 'fehlen')} – ${s0.sinkt ? 'die Zufriedenheit sinkt, solange das so bleibt.' : 'darum sind die Bewohner nicht richtig zufrieden.'}</p>` : '')}</div>
       <div class="row"><span>🍖 Satt</span><b ${L.cls(hungry || leer ? 'neg' : '')}>${L.v(hungry ? 'Hunger!' : leer ? 'Vorrat leer!' : `${Math.round(food * 100)} %`)}</b></div>
       ${L.bar(food, hungry || leer ? '#e2553f' : food < 0.85 ? '#e8b93a' : '#7cc95a')}
       <h4>Bedürfnisse</h4><div class="chips">`;

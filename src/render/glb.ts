@@ -44,6 +44,10 @@ interface Entry {
   rauch?: [number, number, number][];
   /** nur dieser benannte Teil der Datei (mehrere Modelle in einer Datei mit gemeinsamen Bildern, z. B. dorf.glb) */
   knoten?: string;
+  /** Oberflächenbilder aus einer eigenen, von mehreren Gebäuden geteilten Datei (die Gebäude-Datei enthält nur die Form) */
+  stoff?: string;
+  /** Modell ist schon in Feldern gemessen, steht mittig und auf y = 0: nicht strecken, nicht verschieben, nicht auf Bruchstücke prüfen */
+  mass?: boolean;
   /** höchstens so hoch (in Feldern); sonst gilt MAX_HEIGHT je Grundfläche */
   hoehe?: number;
   /** bei art „figur“ (Menschen, Tiere): Angaben aus der JSON-Datei des Modells (Bewegungen, Teile, Farben) */
@@ -204,7 +208,7 @@ export class ModelLibrary {
    */
   release(keep: Set<BuildingId>) {
     const keepFiles = new Set<string>();
-    for (const [key, e] of this.entries) if (!e.building || keep.has(e.building) || this.wanted.has(key) || ZUERST.includes(key)) keepFiles.add(e.file);
+    for (const [key, e] of this.entries) if (!e.building || keep.has(e.building) || this.wanted.has(key) || ZUERST.includes(key)) { keepFiles.add(e.file); if (e.stoff) keepFiles.add(e.stoff); }
     for (const [key, e] of this.entries) {
       if (keepFiles.has(e.file)) continue;
       const m = this.ready.get(key);
@@ -214,7 +218,7 @@ export class ModelLibrary {
     for (const [file, p] of this.files) {
       if (keepFiles.has(file)) continue;
       this.files.delete(file);
-      void p.then((raw) => { if (raw) disposeModel(raw); });
+      void p.then((raw) => { if (raw) disposeModel(raw, true); });
     }
   }
 
@@ -251,10 +255,10 @@ export class ModelLibrary {
 
   private async fetchModel(key: string) {
     const e = this.entries.get(key)!;
-    let datei: THREE.Object3D | null = null;
-    for (let i = 0; !datei; i++) {
-      datei = await this.file(e.file);
-      if (datei) break;
+    let datei: THREE.Object3D | null = null, stoff: THREE.Object3D | null = null;
+    for (let i = 0; ; i++) {
+      [datei, stoff] = await Promise.all([this.file(e.file), e.stoff ? this.file(e.stoff) : null]);
+      if (datei && (stoff || !e.stoff)) break;
       if (i + 1 >= VERSUCHE && !this.failed.has(key)) {
         // mehrmals nicht geklappt: Form aus Code zeigen, Platz für andere machen, in Ruhe weiter versuchen
         this.failed.add(key);
@@ -265,11 +269,12 @@ export class ModelLibrary {
       if (i >= PAUSEN.length) { this.ready.set(key, false); this.wanted.delete(key); return; }
       await warte(PAUSEN[i]);
     }
-    const raw = e.knoten ? knoten(datei, e.knoten) : datei;
+    let raw = e.knoten ? knoten(datei, e.knoten) : datei;
+    if (raw && e.stoff && !(stoff && beziehen(raw, stoff))) raw = null; // ohne Oberflächen lieber das Code-Modell
     let model: THREE.Object3D | false = false;
     if (raw) {
       if (e.building && e.size) {
-        if (plausible(raw, key)) model = fitToFootprint(raw.clone(true), e);
+        if (e.mass || plausible(raw, key)) model = fitToFootprint(raw.clone(true), e);
       } else model = raw.clone(true);
     }
     this.ready.set(key, model);
@@ -334,6 +339,23 @@ function knoten(datei: THREE.Object3D, name: string): THREE.Object3D | null {
   return new THREE.Group().add(o.clone(true));
 }
 
+/** Gebäude, das nur aus Form besteht, mit den geteilten Oberflächenbildern beziehen (ein Satz Bilder für alle) */
+function beziehen(form: THREE.Object3D, stoff: THREE.Object3D): boolean {
+  let mat: THREE.MeshStandardMaterial | null = null;
+  stoff.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) mat = m.material as THREE.MeshStandardMaterial; });
+  if (!mat) return false;
+  const neu: THREE.MeshStandardMaterial = mat;
+  neu.userData.geteilt = true;
+  if (neu.map) neu.map.anisotropy = 4; // schräg gesehene Dächer und Pflaster bleiben scharf
+  form.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || m.material === neu) return;
+    (m.material as THREE.Material).dispose();
+    m.material = neu;
+  });
+  return true;
+}
+
 /** Liest eine Textdatei mit base64-Inhalt und gibt die Bytes zurück */
 async function base64File(url: string): Promise<ArrayBuffer> {
   const res = await fetch(url);
@@ -367,13 +389,13 @@ function fitToFootprint(obj: THREE.Object3D, e: Entry): THREE.Object3D {
   const dim = box.getSize(new THREE.Vector3());
   // auf die Grundfläche passen, aber nicht höher als sinnvoll (gleichmäßig verkleinern, nie stauchen)
   const maxH = e.hoehe ?? MAX_HEIGHT[size] ?? size * 1.2;
-  const s = Math.min((size * 0.96) / Math.max(dim.x, dim.z, 0.001), maxH / Math.max(box.max.y - (e.knoten ? 0 : box.min.y), 0.001));
+  const s = e.mass ? 1 : Math.min((size * 0.96) / Math.max(dim.x, dim.z, 0.001), maxH / Math.max(box.max.y - (e.knoten ? 0 : box.min.y), 0.001));
   // eigene Modelle in einer gemeinsamen Datei: y = 0 ist der Boden, Pfähle und Steine reichen tiefer (Hang, Ufer)
-  const unten = e.knoten ? 0 : box.min.y;
+  const unten = e.knoten || e.mass ? 0 : box.min.y;
   const wrap = new THREE.Group();
   obj.scale.multiplyScalar(s);
   const c = box.getCenter(new THREE.Vector3());
-  obj.position.set(-c.x * s, -unten * s, -c.z * s);
+  if (!e.mass) obj.position.set(-c.x * s, -unten * s, -c.z * s);
   wrap.add(obj);
   wrap.updateMatrixWorld(true);
   wrap.userData.peak = highestPoint(wrap);
@@ -387,13 +409,14 @@ function fitToFootprint(obj: THREE.Object3D, e: Entry): THREE.Object3D {
   return wrap;
 }
 
-/** Form, Oberflächen und Bilder eines geladenen Modells im Grafikspeicher freigeben */
-function disposeModel(root: THREE.Object3D) {
+/** Form, Oberflächen und Bilder eines geladenen Modells im Grafikspeicher freigeben (geteilte Oberflächen nur mit auchGeteilte) */
+function disposeModel(root: THREE.Object3D, auchGeteilte = false) {
   root.traverse((o) => {
     const m = o as THREE.Mesh;
     if (!m.isMesh) return;
     m.geometry.dispose();
     for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
+      if (mat.userData.geteilt && !auchGeteilte) continue;
       for (const v of Object.values(mat)) if (v instanceof THREE.Texture) v.dispose();
       mat.dispose();
     }

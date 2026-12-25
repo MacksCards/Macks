@@ -10,7 +10,8 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
-from dorf.streifen import uv, hoehe, LANG  # noqa: E402
+from dorf import streifen as dorfbild  # noqa: E402
+from dorf.streifen import LANG  # noqa: E402
 
 
 def einheit(v):
@@ -37,6 +38,8 @@ def kurve(punkte, n):
 
 
 class Bau:
+    bild = dorfbild       # welches Oberflächenbild gilt (uv, hoehe); die Gebäude der Siedler nehmen bauten/oberflaechen.py
+
     def __init__(self, saat=1):
         self.P, self.N, self.U, self.C, self.F = [], [], [], [], []
         self.n = 0
@@ -68,7 +71,7 @@ class Bau:
                 N = -N
         else:
             N = np.broadcast_to(einheit(normal), P.shape).copy()
-        U = np.stack(uv(streifen, np.broadcast_to(u, (m, n)), np.broadcast_to(v, (m, n))), -1)
+        U = np.stack(self.bild.uv(streifen, np.broadcast_to(u, (m, n)), np.broadcast_to(v, (m, n))), -1)
         c = np.asarray(farbe, float)
         if c.ndim == 2:
             c = c[..., None]
@@ -135,7 +138,7 @@ class Bau:
         ring = q[None] * np.cos(w)[:, None] + o[None] * np.sin(w)[:, None]
         l = np.linalg.norm(b - a)
         P = np.stack([a + ring * r * 0.85, a + t * l * 0.12 + ring * r * 1.08, b - t * l * 0.12 + ring * r * 1.08, b + ring * r * 0.85])
-        v = np.array([0.0, 0.08, 0.92, 1.0]) * min(1, l / hoehe('seil'))
+        v = np.array([0.0, 0.08, 0.92, 1.0]) * min(1, l / self.bild.hoehe('seil'))
         self.gitter(P, (w * r)[None] + self.r.uniform(0, 2), v[:, None], 'seil', farbe, um=True)
 
     # ---- Drehkörper: Krüge, Körbe, runde Steine ----
@@ -150,7 +153,7 @@ class Bau:
         P = np.stack([p[:, :1] * np.cos(w)[None] * g, p[:, :1] * np.sin(w)[None] * oval * g, np.broadcast_to(p[:, 1:], (len(p), seiten + 1)) * (g if unruhe else 1)], -1) + np.asarray(mitte, float)
         l = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]
         if v is None:
-            v = np.clip(l / hoehe(streifen), 0, 1)
+            v = np.clip(l / self.bild.hoehe(streifen), 0, 1)
         else:
             v = np.interp(l / l[-1], np.linspace(0, 1, len(v)), v)
         um = 2 * np.pi * p[:, 0].max()
@@ -226,7 +229,7 @@ class Bau:
                 wd = max(1, round(wd / LANG)) * LANG
             u = l / l[-1] * wd + self.r.uniform(0, LANG)
             tief = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P[:, 0], axis=0), axis=1))]
-            v = (tief[-1] - tief) * fein / hoehe('dach')
+            v = (tief[-1] - tief) * fein / self.bild.hoehe('dach')
             v = np.clip(v + 0.005, 0, 1)
             fl = 0.93 + self.r.normal(0, 0.055, spalten + 1) + 0.05 * np.sin(np.linspace(0, 2 * np.pi, spalten + 1) * self.r.integers(1, 4) + self.r.uniform(0, 6))
             if um:
@@ -311,8 +314,9 @@ def verschatten(P, N, F, boden=0.0, strahlen=56, weit=0.55, staerke=0.8, saat=3,
     return 1 - staerke * aus[zur]
 
 
-def glb(pfad, teile, bilder, name='dorf', zusatz=None):
-    """Alle Teile als eigene Knoten in EINE Datei, ein gemeinsames Material. teile: {Name: (P, N, U, C, F)} (z oben)."""
+def glb(pfad, teile, bilder, name='dorf', zusatz=None, deckend=False):
+    """Alle Teile als eigene Knoten in EINE Datei, ein gemeinsames Material. teile: {Name: (P, N, U, C, F)} (z oben).
+    bilder=None: nur die Form (die Bilder kommen aus einer gemeinsamen zweiten Datei); deckend: einseitig, ohne ausgeschnittene Ränder."""
     j = dict(asset=dict(version='2.0', generator='Neue Ufer – Werkbank'), scene=0, scenes=[dict(nodes=[])], nodes=[], meshes=[], accessors=[], bufferViews=[], images=[], textures=[],
              samplers=[dict(magFilter=9729, minFilter=9987, wrapS=10497, wrapT=33071)], buffers=[])
     st = []
@@ -333,13 +337,22 @@ def glb(pfad, teile, bilder, name='dorf', zusatz=None):
             d['min'], d['max'] = [float(x) for x in a.min(0)], [float(x) for x in a.max(0)]
         j['accessors'].append(d)
         return len(j['accessors']) - 1
-    for i, k in enumerate(('farbe', 'normal', 'orm')):
-        with open(bilder[k], 'rb') as f:
-            j['images'].append(dict(bufferView=sicht(f.read()), mimeType='image/webp', name=f'{name}-{k}'))
-        j['textures'].append(dict(sampler=0, extensions=dict(EXT_texture_webp=dict(source=i))))
-    j['extensionsUsed'] = ['EXT_texture_webp']; j['extensionsRequired'] = ['EXT_texture_webp']
-    j['materials'] = [dict(name=name, doubleSided=True, alphaMode='MASK', alphaCutoff=0.45, pbrMetallicRoughness=dict(baseColorTexture=dict(index=0), metallicRoughnessTexture=dict(index=2), metallicFactor=0.0, roughnessFactor=1.0),
-                           normalTexture=dict(index=1), occlusionTexture=dict(index=2, strength=0.8))]
+    m = dict(name=name, pbrMetallicRoughness=dict(metallicFactor=0.0, roughnessFactor=1.0))
+    if not deckend:
+        m.update(doubleSided=True, alphaMode='MASK', alphaCutoff=0.45)
+    if bilder:
+        for i, k in enumerate(('farbe', 'normal', 'orm')):
+            with open(bilder[k], 'rb') as f:
+                j['images'].append(dict(bufferView=sicht(f.read()), mimeType='image/webp', name=f'{name}-{k}'))
+            j['textures'].append(dict(sampler=0, extensions=dict(EXT_texture_webp=dict(source=i))))
+        j['extensionsUsed'] = ['EXT_texture_webp']; j['extensionsRequired'] = ['EXT_texture_webp']
+        m['pbrMetallicRoughness'].update(baseColorTexture=dict(index=0), metallicRoughnessTexture=dict(index=2), metallicFactor=1.0 if deckend else 0.0)
+        m.update(normalTexture=dict(index=1), occlusionTexture=dict(index=2, strength=0.8))
+    else:
+        for k in ('images', 'textures', 'samplers'):
+            del j[k]
+        j['extensionsUsed'], j['extensionsRequired'] = [], []
+    j['materials'] = [m]
     um = lambda a: np.stack([a[:, 0], a[:, 2], -a[:, 1]], 1)  # noqa: E731
     for nm, (P, N, U, C, F) in teile.items():
         U = np.stack([U[:, 0], 1 - U[:, 1]], 1)

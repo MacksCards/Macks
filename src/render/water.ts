@@ -13,7 +13,7 @@
 import * as THREE from 'three';
 import { Game } from '../game';
 import { T } from '../world';
-import { Terrain } from './terrain';
+import { Platz, Terrain } from './terrain';
 
 const RES = 2; // Bildpunkte der Tiefenkarte je Feld (wie das Gelände)
 
@@ -87,6 +87,8 @@ function waveTexture(): THREE.DataTexture {
   return t;
 }
 
+const tiefe = (h: number) => Math.round(Math.min(1, Math.max(0, -h / 2.0)) * 255);
+
 /**
  * Tiefenkarte (2 Bildpunkte je Feld): Rot = Wassertiefe aus dem Gelände (0 an der Küste, 1 ab 2 Einheiten
  * Tiefe), Grün = Abstand zum nächsten Land (0 an der Küste, 1 ab 12 Feldern) für das tiefe Blau draußen.
@@ -123,7 +125,7 @@ function depthTexture(g: Game, terrain: Terrain): THREE.DataTexture {
     const d = (dist[iz * N + ix] * (1 - tx) + dist[iz * N + ix + 1] * tx) * (1 - tz)
       + (dist[(iz + 1) * N + ix] * (1 - tx) + dist[(iz + 1) * N + ix + 1] * tx) * tz;
     const o = (j * M + i) * 4;
-    data[o] = Math.round(Math.min(1, Math.max(0, -h / 2.0)) * 255);
+    data[o] = tiefe(h);
     data[o + 1] = Math.round(Math.min(1, d / 12) * 255);
     data[o + 2] = 0;
     data[o + 3] = 255;
@@ -132,7 +134,29 @@ function depthTexture(g: Game, terrain: Terrain): THREE.DataTexture {
   t.magFilter = THREE.LinearFilter;
   t.minFilter = THREE.LinearFilter;
   t.needsUpdate = true;
+  t.onUpdate = () => { t.userData.da = true; };
   return t;
+}
+
+/** Bauplätze wurden aufgeschüttet oder zurückgenommen: Wassertiefe dort neu eintragen (Schaum folgt dem neuen Ufer) */
+export function tiefeAnpassen(t: THREE.DataTexture, terrain: Terrain, plaetze: Platz[]) {
+  const M = t.image.width, data = t.image.data as Uint8Array;
+  let neu = false;
+  for (const p of plaetze) {
+    const i0 = Math.max(0, (p.x - 3) * RES), i1 = Math.min(M - 1, (p.x + p.s + 3) * RES);
+    for (let j = Math.max(0, (p.y - 3) * RES); j <= Math.min(M - 1, (p.y + p.s + 3) * RES); j++) {
+      let zeile = false;
+      for (let i = i0; i <= i1; i++) {
+        const o = (j * M + i) * 4, v = tiefe(terrain.heightAt(i / RES, j / RES));
+        if (data[o] !== v) { data[o] = v; zeile = true; }
+      }
+      if (!zeile) continue;
+      neu = true;
+      // Teilstücke erst, wenn das Bild einmal ganz auf der Grafikkarte ist
+      if (t.userData.da) t.addUpdateRange((j * M + i0) * 4, (i1 - i0 + 1) * 4);
+    }
+  }
+  if (neu) t.needsUpdate = true;
 }
 
 const WATER_COMMON = /* glsl */ `

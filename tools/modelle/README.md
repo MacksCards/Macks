@@ -186,6 +186,27 @@ Karrenzieher, Jäger und Fischer haben Körper und Skelett des Arbeiters, aber e
   verstecktes Teil still, solange es nicht zu sehen ist. `fern_nach` rückt Teile der Fern-Fassung nach (der Umhang ist dort ein eigenes grobes Teil, `umhang_weit`; mit der Haut verschmolzen bekäme das dünne Tuch Löcher). `rollt=True` sagt dem
   Prüfer, dass sich hier ein Rad dreht und kein Fuß aufsetzt.
 
+## Gebäude der Siedler (`bauten/`)
+
+Wie das Dorf, aber die Bilder liegen in **einer** gemeinsamen Datei für alle Gebäude; jede Gebäude-Datei enthält nur die Form.
+
+```bash
+$BLENDER_PY tools/modelle/bauten/bauen.py <ordner> [bilder[=ziegel,fels]] [nur=weberei,markt] [grob]
+node tools/modelle/bauten/schau.mjs <bild.png> weberei markt --ordner=<ordner>/roh [--winkel=35,215] [--steil=35] [--nah=1.75] [--reihe]
+PAKETE=<ordner mit npm-paketen> node tools/modelle/bauten/einbauen.mjs <ordner> [weberei …]
+```
+
+- `oberflaechen.py`: die gemeinsamen Streifen (1024 × 4096, 512 Bildpunkte je Feld): Bruchstein, Quader, Putz, Backstein, Balken, Bretter, Ziegel, Schindeln, Pflaster, Fels, Tuch, Eisen, Fell, Fleisch, Erz, Gold, Wasser, Fenster, Türen und mehr. Alles gerechnet (etwa 20 Sekunden). Der Platz ist voll; Neues über Punktfarben auf `glatt`, `tuch`, `bretter`.
+- `baukasten.py` (`Werk`): `wand` mit Öffnungen, `fachwerk`, `giebel`, `ecke`, `satteldach`, `pultdach`, `schornstein` (merkt sich den Rauchpunkt), `fenster`, `tuer`, `bretterwand`, `felswand`, `brocken`, `steinblock`, `plane`, `tuchbahn`, `fass`, `kiste`, `sack`, `korb`, `rad`, `leiter`, `handkarren`, `gras`, `umriss` (ausgesägtes Brett), `wimpelmast` (dort hängt die Fahne in Besitzerfarbe).
+- Ebenfalls in `baukasten.py`: `walmdach` (auch mit gekappten Giebeln), `kegeldach`, `bogenwand` (Bogengang), `blank` (blankes Metall mit gemaltem Glanz) und Dächer aus Stroh (`art='stroh'`). Punktfarbe + 4 (`GLUT`) heißt: glüht, bekommt keinen Schatten und keinen Schmutz.
+- `werkstaetten.py`: Schmieden, Büchsenmacher, Schneiderei, Goldschmied, Rumbrennerei und Badehaus, dazu Zubehör (Amboss, Werkzeug, Schwert, Muskete, Kleiderpuppe, Pokal, liegendes Fass, runde Kamine, Hecke).
+- `plantagen.py`: Gewürz-, Kakao- und Baumwollplantage, dazu Pflanzen und Ware (`blatt`, `palme`, `banane`, `kakaobaum`, `ausgebreitet` und `matte` für Trockengut, `offener_sack`, `flausch` und `wollballen` für Baumwolle, `stulpwand` für überlappende Bretter, `zaun`, `gelaender`, `treppe`, `gaube`, `ladewagen`, `waage`).
+- `oeffentlich.py`: Feuerwehr, Arzt, Galgen und Denkmal, dazu Zubehör (`eimer`, `schlauchrolle`, `handspritze`, `laterne`, `moerser`, `beet`, `bienenkorb`, `rabe`, `kranz`, `standbild`).
+- `standbild.mjs`: friert eine Figur aus `public/models/figuren` in einer Haltung ein (`node tools/modelle/bauten/standbild.mjs public/models/figuren/arbeiter.glb tools/modelle/bauten/standbild-siedler.json stehen 0 last_1`); das Ergebnis ist die Vorlage für das Bronzebild auf dem Denkmal.
+- Ohne `wimpelmast` setzt das Spiel selbst einen Mast auf die höchste Stelle – beim Denkmal wäre das der Hut. Darum bekommt jedes Gebäude einen.
+- `modelle.py`: ein Gebäude je Funktion, eingetragen in `MODELLE`; Grundstücke größer als 2 × 2 in `FELDER`. Höchstens etwa 30 000 Dreiecke. Vorderseite −y, Boden z = 0, ein Feld = 1, ein Mensch ist 0,5 hoch; Mauern reichen bis −0,45 (das Spiel ebnet den Bauplatz ein, `setKerben` in `src/render/terrain.ts`). Was über das Grundstück ragt, wird beim Bauen gleichmäßig verkleinert.
+- Raucht der Betrieb, muss seine Art in `SMOKE_STYLE` (`src/render/citysigns.ts`) stehen.
+
 ## Schaf (`schaf/`)
 
 `$BLENDER_PY tools/modelle/schaf/bauen.py <arbeitsordner>` baut alles; einzelne Stufen anhängen, um Zeit zu sparen

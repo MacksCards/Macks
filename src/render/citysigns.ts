@@ -95,8 +95,8 @@ export type SmokeStyle = 'dunkel' | 'mittel' | 'hell' | 'duenn';
 export const SMOKE_STYLE: Partial<Record<BuildingId, SmokeStyle>> = {
   erzschmelze: 'dunkel', schmiede: 'dunkel', schwertschmiede: 'dunkel', buechsenmacher: 'dunkel', kanonengiesserei: 'dunkel',
   brauerei: 'mittel', rumbrennerei: 'mittel', tabakwaren: 'mittel', fleischerei: 'mittel', goldschmied: 'mittel', wirtshaus: 'mittel',
-  baeckerei: 'hell',
-  haus: 'duenn',
+  baeckerei: 'hell', badehaus: 'hell', // Badehaus: Dampf über dem Becken und der Kuppel
+  haus: 'duenn', arzt: 'duenn', // Arzt: Kräuterküche, der Ofen brennt immer
 };
 
 /** Arbeitet der Betrieb gerade sichtbar? (Mühle dreht sich, Schornstein raucht) */
@@ -106,13 +106,15 @@ export function working(b: Building): boolean {
 
 /**
  * Wie stark ein Gebäude raucht (0 = gar nicht, 1 = voll): Betriebe nur, wenn sie arbeiten (mehr Arbeit,
- * mehr Rauch); Wohnhäuser, solange jemand darin wohnt (höhere Stufen etwas mehr); das Wirtshaus immer.
+ * mehr Rauch); Wohnhäuser, solange jemand darin wohnt (höhere Stufen etwas mehr); Wirtshaus, Badehaus (Dampf) und Arzt immer.
  */
 export function smokeStrength(b: Building): number {
   const style = SMOKE_STYLE[b.type];
   if (!style) return 0;
   if (b.type === 'haus') return b.residents > 0 ? 0.55 + b.tier * 0.1 : 0;
   if (b.type === 'wirtshaus') return 0.7;
+  if (b.type === 'badehaus') return 0.45;
+  if (b.type === 'arzt') return 0.5;
   return working(b) ? Math.min(1, Math.max(0.4, b.active * 1.3)) : 0;
 }
 

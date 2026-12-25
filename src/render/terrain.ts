@@ -10,6 +10,8 @@ import { FELD_GLSL, feldUni } from './feldbild';
 
 export const LAND_Y = 0.3;
 const RES = 2; // Gitterpunkte pro Kachel
+/** Gefälle der aufgeschütteten Böschung um einen Bauplatz am Strand (Höhe je Feld Abstand) */
+const BOESCHUNG = 0.8;
 
 function blur(src: Float32Array, N: number, passes: number): Float32Array {
   let a = src;
@@ -357,6 +359,8 @@ interface Chunk {
 
 /** Rechteck in Feldern (einschließlich) */
 export interface TileRect { x0: number; y0: number; x1: number; y1: number }
+/** Bauplatz: obere linke Ecke und Seitenlänge in Feldern */
+export interface Platz { x: number; y: number; s: number }
 
 export class Terrain {
   group = new THREE.Group();
@@ -365,6 +369,9 @@ export class Terrain {
   private W: number; // Punkte pro Zeile der ganzen Welt
   private H: Float32Array;
   private bergB: Float32Array;
+  /** eingeebnete Bauplätze und die ursprünglichen Höhen dort (siehe setKerben) */
+  private kerben = new Map<string, Platz>();
+  private hang = new Map<number, number>();
   private mat: THREE.MeshStandardMaterial;
   /** Wald/Sand je Feld und weichgezeichnet (für die Bodenfarbe), entdeckt je Feld (für den Nebel) */
   private forest: Float32Array;
@@ -549,6 +556,59 @@ if (vFog < 0.999) {
       if (a0 > a1 || b0 > b1) continue;
       fn(ch, a0 - ch.i0, b0 - ch.j0, a1 - ch.i0, b1 - ch.j0);
     }
+  }
+
+  /** Ist dieser Bauplatz schon eingeebnet (siehe setKerben)? */
+  hatKerbe(x: number, y: number, s: number): boolean { return this.kerben.has(`${x},${y},${s}`); }
+
+  /**
+   * Bauplätze eben machen, damit offene Höfe und Plätze weder schweben noch im Hang stecken: Am Berg wird der Hang
+   * unter dem Gebäude abgetragen und steigt dahinter steil wieder an; am Strand wird der Boden auf die Höhe des
+   * Landes aufgeschüttet und fällt ringsum als Böschung ab. list = alle Plätze, die es gerade gibt; fällt einer
+   * weg (Abriss, Vorschau weitergeschoben), kommt der alte Boden zurück. Zurück kommen die Plätze, an denen sich der Boden geändert hat.
+   * Nur im Bild: Die Spiellogik rechnet weiter mit dem ursprünglichen Boden (src/landhoehe.ts).
+   */
+  setKerben(list: Platz[]): Platz[] {
+    const neu = new Map(list.map((p) => [`${p.x},${p.y},${p.s}`, p])), W = this.W, H = this.H, M = 3;
+    const anders = [...neu].filter(([k]) => !this.kerben.has(k)).concat([...this.kerben].filter(([k]) => !neu.has(k)));
+    if (!anders.length) return [];
+    this.kerben = neu;
+    const geaendert: Platz[] = [];
+    for (const [, p] of anders) {
+      const i0 = Math.max(0, (p.x - M) * RES), i1 = Math.min(W - 1, (p.x + p.s + M) * RES);
+      const j0 = Math.max(0, (p.y - M) * RES), j1 = Math.min(W - 1, (p.y + p.s + M) * RES);
+      // nur Bauplätze, die bis hierher wirken (sonst dauert das Laden einer großen Stadt zu lange)
+      const nah = [...neu.values()].filter((q) => q.x < p.x + p.s + 2 * M && q.x + q.s > p.x - 2 * M && q.y < p.y + p.s + 2 * M && q.y + q.s > p.y - 2 * M);
+      let hier = false;
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const k = j * W + i, alt = this.hang.get(k) ?? H[k];
+        let oben = Infinity, unten = -Infinity;
+        for (const q of nah) {
+          const d = Math.hypot(Math.max(q.x - i / RES, i / RES - q.x - q.s, 0), Math.max(q.y - j / RES, j / RES - q.y - q.s, 0));
+          if (d >= M) continue;
+          oben = Math.min(oben, LAND_Y + 0.02 + d + 1.2 * d * d);
+          unten = Math.max(unten, LAND_Y - BOESCHUNG * d);
+        }
+        let h = Math.min(oben, Math.max(unten, alt));
+        if (Math.abs(h - alt) < 1e-4) { h = alt; this.hang.delete(k); } else this.hang.set(k, alt);
+        if (H[k] !== Math.fround(h)) { H[k] = h; hier = true; }
+      }
+      if (!hier) continue;
+      geaendert.push(p);
+      const hAt = (i: number, j: number) => H[Math.min(W - 1, Math.max(0, j)) * W + Math.min(W - 1, Math.max(0, i))];
+      this.forChunks(i0 - 1, j0 - 1, i1 + 1, j1 + 1, (ch, a0, b0, a1, b1) => {
+        const at = ch.mesh.geometry.attributes, pos = at.position as THREE.BufferAttribute, nrm = at.normal as THREE.BufferAttribute;
+        for (let b = b0; b <= b1; b++) for (let a = a0; a <= a1; a++) {
+          const k = b * ch.w + a, gi = ch.i0 + a, gj = ch.j0 + b;
+          pos.setY(k, H[gj * W + gi]);
+          const dx = (hAt(gi + 1, gj) - hAt(gi - 1, gj)) * RES * 0.5, dz = (hAt(gi, gj + 1) - hAt(gi, gj - 1)) * RES * 0.5, l = Math.hypot(dx, 1, dz);
+          nrm.setXYZ(k, -dx / l, 1 / l, -dz / l);
+          this.splatPoint(ch, a, b);
+        }
+        for (const x of [pos, nrm, at.splat as THREE.BufferAttribute]) this.upload(x, ch.w, b0, b1);
+      });
+    }
+    return geaendert;
   }
 
   /** nur die Zeilen b0..b1 eines Datenfeldes zur Grafikkarte schicken */

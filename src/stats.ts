@@ -419,14 +419,14 @@ export interface Stimmung {
 
 /**
  * Wie zufrieden ist ein Haus? Die Bewohner merken ein leeres Lager erst nach einer Weile – die Anzeige sagt es sofort:
- * Fehlt eine Ware oder ein Gebäude, gibt es nie 😊 und nie einen vollen grünen Balken, sondern gleich den Wert,
- * auf den die Zufriedenheit sinkt.
+ * Fehlt eine Ware oder ein Gebäude, gibt es nie 😊 und nie einen grünen Balken, dazu den Wert, auf den die Zufriedenheit
+ * sinkt („80 % ↘ 0 %“). Gesicht und Balken zeigen den Stand von jetzt (😐, gelb): 😠 erst, wenn sie wirklich verärgert sind.
  */
 export function stimmung(g: Game, h: Building, fl?: Partial<Record<GoodId, Flow>>): Stimmung {
   const waren = fehlendeWaren(g, h, fl), cov = g.coverage.get(h.id);
   const fehlt = [...waren.map((x) => GOOD[x].name), ...(TIERS[h.tier]?.services ?? []).filter((s) => !cov?.has(s)).map((s) => BUILDINGS[s].name)];
   const ziel = g.happyZiel(h, waren), wert = fehlt.length ? Math.min(h.happy, ziel) : h.happy;
-  return { wert, ziel, sinkt: fehlt.length > 0 && h.happy > ziel + 0.015, fehlt, ...stimmungsBild(wert, fehlt.length > 0) };
+  return { wert, ziel, sinkt: fehlt.length > 0 && h.happy > ziel + 0.015, fehlt, ...stimmungsBild(h.happy, fehlt.length > 0) };
 }
 
 /** Gesicht und Balkenfarbe zu einem Wert; mangel = es fehlt etwas (dann nie 😊, nie grün) */

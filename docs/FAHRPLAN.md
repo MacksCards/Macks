@@ -26,7 +26,7 @@ Akt 2 und 3 werden **erst nach Akt 1** gebaut. Vorher gibt es dafür ein eigenes
 | Szenarien (F2) | ❌ fehlt |
 | Prestigebauten Palast, Kathedrale, Denkmal; Plätze; Anlegesteg; Flüsse und Brücken (L3, L5-Rest) | ❌ fehlt |
 | Figuren, Soldaten, Tiere als richtige Modelle mit Bewegung (G5d) | 🔧 Welle 1 ist im Spiel (24.12.2026): Arbeiter, Karrenzieher, Jäger, Fischer, vier Soldatenarten, Schaf, Schwein, Hirsch, Pferd. Es fehlt Welle 2: Bewohner je Stufe, Handwerker, Feuerwehr, Arzt, Möwe, Hund, Hühner (mit G3b) |
-| 16 Gebäude ohne richtiges Modell, z. B. Marktplatz, Badehaus, Jagdhütte, Weberei (G5c) | ❌ fehlt, werden selbst modelliert |
+| Gebäude ohne richtiges Modell (G5c) | ✅ alle 22 fehlenden Gebäude selbst modelliert (25.12.2026); offen nur noch Zierbaum, Mauern und Tore, Palast, Kathedrale |
 | Bewohner und Arbeiter in der Stadt (G3b) | ❌ fehlt |
 | Landschaft: Berge, Nord- und Südinseln, Bäume, Schiffe mit bewegten Segeln (G4) | teilweise |
 | Klänge und Musik (A1) | teilweise |
@@ -36,7 +36,7 @@ Akt 2 und 3 werden **erst nach Akt 1** gebaut. Vorher gibt es dafür ein eigenes
 1. ✅ Große Inseln (Version 11), Gegner (Version 12), Felder und Weiden (Version 13), Ureinwohner (Version 14), Spielstart ohne Fenster davor (Version 15), neue Figuren, Soldaten und Tiere (Version 16).
    **Vorrang seit 24.12.2026 (Nutzerliste):** keine alten Ersatzmodelle mehr (auch beim Laden), die Gebäude ohne echtes Modell nachbauen, ehrliche Zufriedenheit am Haus, Figuren ins Spiel, Inselgröße klären.
    **Danach gleich (25.12.2026):** Startbildschirm, Endlosspiel ohne Aufgabenleiste und sechs kurze Missionen (CLAUDE.md Regel 23).
-2. ✅ Figuren, Soldaten und Tiere der ersten Welle sind im Spiel. 🔧 Fehlende Gebäude in Arbeit.
+2. ✅ Figuren, Soldaten und Tiere der ersten Welle sind im Spiel. ✅ Die 22 fehlenden Gebäude sind selbst modelliert und im Spiel.
 3. ✅ Felder und Weiden (L4); offen: Leben in der Stadt (G3b).
 4. Ureinwohner (S4: Spielregeln und Dörfer fertig, Bewohner folgen), Kampf-Feinheiten (M2).
 5. Prestigebauten, Plätze, Flüsse und Brücken (L3/L5).

@@ -1,7 +1,7 @@
 // 3D-Darstellung mit three.js: Insel, Wasser, Bäume, Berge, Wege, Gebäude.
 import * as THREE from 'three';
 import { BUILDINGS, BuildingId, UNITS } from '../data';
-import { Building, Game, HUMAN, Unit, turnOf, turnable } from '../game';
+import { Building, Game, HUMAN, Unit, bergSeite, turnOf, turnable } from '../game';
 import { fireStrength, iconFor } from '../events';
 import { sound } from '../audio';
 import { T } from '../world';
@@ -9,9 +9,9 @@ import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { WALLS, WALL_LINKS, buildingModel } from './models';
 import { UnitLayer } from './units';
 import { Fx } from './fx';
-import { createWater, wasserstand, wellenhoehe } from './water';
+import { createWater, tiefeAnpassen, wasserstand, wellenhoehe } from './water';
 import { borderGeometry, borderMaterial } from './border';
-import { LAND_Y, Terrain, TileRect } from './terrain';
+import { Platz, LAND_Y, Terrain, TileRect } from './terrain';
 import { Vegetation, windTime } from './vegetation';
 import { calmClock, tickCalm } from './cloth';
 import { ModelLibrary } from './glb';
@@ -330,6 +330,7 @@ export class View {
     // Meshy-Modelle, die das neue Spiel (noch) nicht braucht, aus dem Grafikspeicher nehmen;
     // sie werden bei Bedarf neu geladen. Gebraucht = Gebäudearten im neuen Spiel (geladener Spielstand).
     this.lib.release(new Set(g.buildings.map((b) => b.type)));
+    this.ghostKerbe = null; // der alte Boden wird gleich ganz weggeräumt
     // getönte Vorschau-Oberflächen gehören zu den alten Modellkopien
     this.setGhost(null);
     for (const [a, b] of this.ghostTint.values()) { a.dispose(); b.dispose(); }
@@ -375,6 +376,7 @@ export class View {
     }
     this.terrain = new Terrain(g);
     this.scene.add(this.terrain.group);
+    this.terrain.setKerben(this.bauplaetze()); // vor Bäumen und Gras, damit sie auf dem richtigen Boden stehen
     if (!this.ships) { this.ships = new ShipLayer(g); this.scene.add(this.ships.group); this.ships.models = (id) => this.lib.other(id); this.ships.waiting = (id) => this.lib.waitingOther(id); }
     const h = (x: number, z: number) => this.terrain.heightAt(x, z);
     this.figuren.boden = (x, z) => Math.max(0.03, this.terrain.heightAt(x, z));
@@ -837,7 +839,7 @@ export class View {
 
   /**
    * Blickrichtung (Drehung um die Hochachse) eines Gebäudes an Feld (x, y): Kontor, Fischer und Werften
-   * schauen zum Wasser, alle anderen nach ihrer Drehung turn (Vierteldrehungen, siehe game.turnOf).
+   * schauen zum Wasser, Steinbruch und Minen mit der Rückseite zum Berg, alle anderen nach ihrer Drehung turn (Vierteldrehungen, siehe game.turnOf).
    * Gilt gleich für die Vorschau beim Platzieren und das fertige Gebäude.
    */
   private facingAt(type: BuildingId, x: number, y: number, turn: number): number {
@@ -854,7 +856,9 @@ export class View {
       const best = sides.indexOf(Math.max(...sides));
       return best * (Math.PI / 2);
     }
-    return turnable(type) ? turn * (Math.PI / 2) : 0;
+    // Steinbruch und Minen: Fels des Modells zum Berg, von dort aus dreht ⟳ weiter
+    if (BUILDINGS[type].needs === 'berg') turn += bergSeite(g, x, y, s);
+    return turnable(type) ? (turn % 4) * (Math.PI / 2) : 0;
   }
 
   /** Nachbarmaske für Mauern (1 = -z, 2 = +x, 4 = +z, 8 = -x) */
@@ -889,11 +893,35 @@ export class View {
   }
 
   /**
+   * Bauplätze einebnen (Hang abtragen, Strand aufschütten; mit Vorschau auch dort, wo gerade gebaut werden soll).
+   * Nicht bei Arten mit eigener Ausrichtung (turnable): Kontor, Werften und Fischer reichen mit ihren Stegen ins
+   * Wasser, Mauern und Tore folgen dem Boden, Hütten der Ureinwohner haben ihren eigenen Lageplan.
+   */
+  private kerben(vorschau: Platz | null = this.ghostKerbe) {
+    const list = this.bauplaetze();
+    if (vorschau) list.push(vorschau);
+    this.ghostKerbe = vorschau;
+    const um = this.terrain.setKerben(list);
+    if (!um.length) return;
+    this.dirty = true;
+    if (this.waterUniforms.uDepth) tiefeAnpassen(this.waterUniforms.uDepth.value as THREE.DataTexture, this.terrain, um);
+    // Bäume und Gras ringsum auf den neuen Boden stellen (die Böschung reicht bis drei Felder über den Bauplatz hinaus)
+    for (const p of um) for (const dy of [-3, 0, p.s + 2]) for (const dx of [-3, 0, p.s + 2]) if (this.g.inMap(p.x + dx, p.y + dy)) this.veg.markTile(this.g.idx(p.x + dx, p.y + dy));
+    this.pend |= 1;
+  }
+  private bauplaetze(): Platz[] {
+    return this.g.buildings.filter((b) => turnable(b.type) && this.g.byId.has(b.id)).map((b) => ({ x: b.x, y: b.y, s: BUILDINGS[b.type].size }));
+  }
+  /** Bauplatz, der gerade nur für die Bauvorschau eingeebnet ist */
+  private ghostKerbe: Platz | null = null;
+
+  /**
    * Gebäude darstellen. neighbors = true heißt „wirklich neu gebaut“ (Ereignis aus dem Spiel): dann auch
    * Mauer-Nachbarn anpassen und – wenn es im Bild ist – die kurze Bau-Animation zeigen.
    */
   addBuilding(b: Building, neighbors = true) {
     const d = BUILDINGS[b.type];
+    if (turnable(b.type) && !this.terrain.hatKerbe(b.x, b.y, d.size)) this.kerben();
     const isWall = WALLS.has(b.type), isGate = !!d.gate;
     const mask = isWall ? this.wallMask(b) : isGate ? this.gateTurn(b) : 0;
     const level = b.level ?? 0;
@@ -1054,6 +1082,7 @@ export class View {
   removeBuilding(b: Building, neighbors = true) {
     const v = this.views.get(b.id);
     if (!v) return;
+    if (neighbors && turnable(b.type)) this.kerben(); // der alte Boden kommt zurück
     this.anims.finish(b.id, false);
     this.anims.detach(v.mesh);
     this.views.delete(b.id);
@@ -1292,6 +1321,9 @@ export class View {
    */
   setGhost(type: BuildingId | null, x = 0, y = 0, ok = true, turn = 0) {
     this.dirty = true;
+    const gk = this.ghostKerbe;
+    if (type && ok && turnable(type)) { if (gk?.x !== x || gk.y !== y || gk.s !== BUILDINGS[type].size) this.kerben({ x, y, s: BUILDINGS[type].size }); }
+    else if (gk) this.kerben(null);
     if (!type) {
       if (this.ghost) this.scene.remove(this.ghost);
       this.ghost = null;
