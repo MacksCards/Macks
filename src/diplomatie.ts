@@ -170,7 +170,7 @@ export function kannFragen(g: Game, id: number): Check {
   if (vertrag(g, id)) return { ok: false, reason: 'Ihr habt schon einen Handelsvertrag.' };
   if (!g.kontor(id)) return { ok: false, reason: `${p.name} hat noch kein Kontor.` };
   const n = st(g).akten[id]?.nein;
-  if (n && n.bis > g.time) return { ok: false, reason: `${n.grund} Frag in ${Math.ceil((n.bis - g.time) / 60)} Min. noch einmal.` };
+  if (n && n.bis > g.time) return { ok: false, reason: `${n.grund} Frag in ${Math.ceil((n.bis - g.time) / 60 - 1e-6)} Min. noch einmal.` };
   return { ok: true };
 }
 

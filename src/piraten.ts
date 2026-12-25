@@ -82,9 +82,12 @@ interface State {
   heuer: { ziel: number; bis: number } | null;
   fahrten: Record<string, Fahrt>;
   t: number;
+  /** nur zur Laufzeit: Jagd im Auftrag je Piratenschiff, Plätze zum Lauern je Kontor */
+  jagd: Map<number, Jagd>;
+  lauer: Map<number, [number, number][]>;
 }
 const states = new WeakMap<Game, State>();
-const leer = (): State => ({ nest: null, heuer: null, fahrten: {}, t: 0 });
+const leer = (): State => ({ nest: null, heuer: null, fahrten: {}, t: 0, jagd: new Map(), lauer: new Map() });
 function st(g: Game): State {
   let s = states.get(g);
   if (!s) { s = leer(); states.set(g, s); }
@@ -119,7 +122,8 @@ export function nestOrt(g: Game, n: Nest): { x: number; y: number } {
 }
 
 const inselName = (g: Game, id: number) => g.islands[id]?.name ?? 'der Insel';
-const minuten = (s: number) => { const m = Math.max(1, Math.ceil(s / 60)); return m === 1 ? '1 Minute' : `${m} Minuten`; };
+/** Restzeit in Worten, auf volle Minuten aufgerundet (winzige Rechenreste zählen nicht: 30 Minuten sind 30, nicht 31) */
+export const minuten = (s: number) => { const m = Math.max(1, Math.ceil(s / 60 - 1e-6)); return m === 1 ? '1 Minute' : `${m} Minuten`; };
 
 /** Liegt das Schiff vor dem Piratenkontor? */
 export function amNest(g: Game, s: Ship): boolean {
@@ -222,6 +226,7 @@ export function kannHeuer(g: Game, s: Ship, ziel: number): Check {
   if (!p?.ai || p.defeated) return { ok: false, reason: 'Diesen Gegner gibt es nicht mehr.' };
   const h = heuer(g);
   if (h) return { ok: false, reason: `Sie jagen schon die Schiffe von ${g.players[h.ziel].name} – noch ${minuten(h.bis - g.time)}.` };
+  if (!g.ships.some((o) => o.owner === ziel)) return { ok: false, reason: `${p.name} hat gerade kein Schiff, das sie jagen könnten.` };
   if (g.players[HUMAN].money < heuerPreis(g)) return { ok: false, reason: 'Zu wenig Taler.' };
   return { ok: true };
 }
@@ -233,6 +238,9 @@ export function anheuern(g: Game, s: Ship, ziel: number): Check {
   book(g, HUMAN, 'sonstiges', -preis);
   const S = st(g);
   S.heuer = { ziel, bis: g.time + HEUER };
+  S.jagd.clear(); S.lauer.clear();
+  // vor Kurzem Ausgeraubte sind für den neuen Auftrag wieder Beute
+  for (const o of g.ships) if (o.owner === ziel) delete o.safeUntil;
   for (const o of g.ships) if (o.owner === pirates(g)?.id) { o.target = undefined; o.path = []; S.fahrten[o.id] = { ...S.fahrten[o.id], phase: 'see', bis: g.time + HEUER }; }
   // kein Schiff auf See: das nächste läuft bald aus (vor der Schonfrist kann man sie nicht anheuern)
   g.pirateT = Math.min(g.pirateT, 45);
@@ -337,23 +345,109 @@ export function heimwaerts(g: Game, s: Ship): boolean {
   return g.moveShip(s, n.anker[0], n.anker[1]);
 }
 
+// Im Auftrag des Spielers (heuer): Sie suchen gezielt die Schiffe des Gegners. Handelsschiffe sind etwas schneller als sie –
+// deshalb fahren sie dorthin, wo ein Schiff liegt oder hinwill, und lauern sonst vor seinem Hafen. Ein Ziel, dem sie nicht
+// näher kommen, lassen sie nach kurzer Zeit los.
+/** ab hier greifen sie ein fahrendes bzw. ein liegendes Schiff an (Felder) */
+const ANGRIFF_FAHRT = 14, ANGRIFF_LIEGT = 24;
+/** so lange ohne Treffer hinterher, dann loslassen; so lange ohne Bewegung und ohne Treffer; danach so lange meiden (Sekunden) */
+const NACHSETZEN = 45, STECKT = 8, MEIDEN = 60;
+/** so oft wird der Kurs auf ein fernes Ziel erneuert (Sekunden) */
+const KURS = 12;
+/** im Auftrag ausgeraubte Schiffe lassen sie nur so lange in Ruhe: mit Beute, ohne Beute (sonst 10 und 30 Minuten) */
+export const PAUSE_BEUTE = 420, PAUSE_LEER = 300;
+
+/** Jagd eines Piratenschiffs im Auftrag (nur zur Laufzeit) */
+interface Jagd { ziel: number; hp: number; seit: number; x: number; y: number; steht: number; kurs: number; platz: number; meiden: Map<number, number> }
+const neueJagd = (g: Game): Jagd => ({ ziel: -1, hp: 0, seit: g.time, x: 0, y: 0, steht: g.time, kurs: -1e9, platz: 0, meiden: new Map() });
+function jagd(g: Game, s: Ship): Jagd { const m = st(g).jagd; let j = m.get(s.id); if (!j) m.set(s.id, j = neueJagd(g)); return j; }
+
+/** Kommt das Piratenschiff seinem Ziel im Auftrag nicht näher? Dann loslassen (Denkschritt alle 3 Sekunden) */
+export function loslassen(g: Game, s: Ship): boolean {
+  if (s.target === undefined || !heuer(g)) return false;
+  const j = jagd(g, s), o = g.ships.find((x) => x.id === s.target);
+  if (!o) return true; // im Auftrag jagen sie nur Schiffe
+  const hp = o.hp ?? 0;
+  if (j.ziel !== o.id || hp < j.hp) { j.ziel = o.id; j.seit = j.steht = g.time; }
+  else if (Math.hypot(s.x - j.x, s.y - j.y) > 0.5) j.steht = g.time;
+  j.hp = hp; j.x = s.x; j.y = s.y;
+  if (g.time - j.seit < NACHSETZEN && g.time - j.steht < STECKT) return false;
+  j.meiden.set(o.id, g.time + MEIDEN);
+  j.ziel = -1; j.kurs = -1e9;
+  return true;
+}
+
+/** Wasserplätze zum Lauern vor einem Kontor: im offenen Meer, 10 bis 15 Felder vor dem Hafen, mit Abstand zueinander */
+function lauerplaetze(g: Game, k: Building): [number, number][] {
+  const S = st(g), n = S.nest!, alt = S.lauer.get(k.id);
+  if (alt) return alt;
+  const lab = g.seaLabel(), meer = lab[g.idx(Math.floor(n.anker[0]), Math.floor(n.anker[1]))], [kx, ky] = g.center(k);
+  const offen = (x: number, y: number) => g.inMap(x, y) && lab[g.idx(x, y)] === meer;
+  // der Hafen: das nächste Feld offenen Meeres beim Kontor (nicht ein Teich, nicht die andere Seite der Insel)
+  let hx = kx, hy = ky, hd = 1e9;
+  for (let y = Math.floor(ky) - 9; y <= ky + 9; y++) for (let x = Math.floor(kx) - 9; x <= kx + 9; x++) {
+    const d = Math.hypot(x + 0.5 - kx, y + 0.5 - ky);
+    if (d < hd && offen(x, y)) { hd = d; hx = x + 0.5; hy = y + 0.5; }
+  }
+  const cand: [number, number, number][] = [];
+  for (let y = Math.floor(hy) - 15; y <= hy + 15; y++) for (let x = Math.floor(hx) - 15; x <= hx + 15; x++) {
+    const d = Math.hypot(x + 0.5 - hx, y + 0.5 - hy);
+    if (d > 15 || Math.hypot(x + 0.5 - kx, y + 0.5 - ky) < 10) continue;
+    if (offen(x, y) && offen(x - 1, y) && offen(x + 1, y) && offen(x, y - 1) && offen(x, y + 1)) cand.push([x + 0.5, y + 0.5, d]);
+  }
+  cand.sort((a, b) => a[2] - b[2]);
+  const out: [number, number][] = [];
+  for (const [x, y] of cand) if (out.length < 4 && out.every(([ax, ay]) => Math.hypot(ax - x, ay - y) >= 6)) out.push([x, y]);
+  S.lauer.set(k.id, out);
+  return out;
+}
+
+/** Ein Denkschritt im Auftrag: das Schiff, das jetzt angegriffen wird – oder null (Kurs gesetzt). frei = lässt sich angreifen */
+export function jagen(g: Game, s: Ship, h: { ziel: number; bis: number }, frei: (o: Ship) => boolean): Ship | null {
+  const f = fahrt(g, s), j = jagd(g, s);
+  f.phase = 'see'; f.bis = Math.max(f.bis, h.bis);
+  const krieg = (o: Ship) => (o.type ?? '').startsWith('krieg'), handel = g.ships.some((o) => o.owner === h.ziel && !krieg(o));
+  let best: Ship | null = null, bw = 1e9, bx = 0, by = 0;
+  for (const o of g.ships) {
+    if (o.owner !== h.ziel || !frei(o) || (j.meiden.get(o.id) ?? 0) > g.time) continue;
+    const d = Math.hypot(o.x - s.x, o.y - s.y);
+    const [zx, zy] = o.path.length ? o.path[o.path.length - 1] : [o.x, o.y];
+    // Kriegsschiffe haben keine Beute: nur, wenn sie ihnen in die Quere kommen oder er keine anderen hat
+    if (handel && krieg(o) && d > ANGRIFF_FAHRT) continue;
+    const w = Math.min(d <= ANGRIFF_FAHRT ? d : 1e9, Math.hypot(zx - s.x, zy - s.y));
+    if (w < bw) { bw = w; best = o; bx = zx; by = zy; }
+  }
+  if (best && Math.hypot(best.x - s.x, best.y - s.y) <= (best.path.length ? ANGRIFF_FAHRT : ANGRIFF_LIEGT)) { j.kurs = -1e9; return best; }
+  if (best && Math.hypot(bx - s.x, by - s.y) > 5) {
+    if (s.path.length && g.time - j.kurs < KURS) return null;
+    j.kurs = g.time;
+    if (g.moveShip(s, bx, by) && s.path.length) return null;
+    j.meiden.set(best.id, g.time + MEIDEN); // dorthin gibt es keinen Weg
+  }
+  if (s.path.length && !best) return null;
+  // nichts zu holen (oder es kommt gleich hierher): vor dem Hafen auf und ab fahren
+  const k = g.kontor(h.ziel), l = k ? lauerplaetze(g, k) : [];
+  for (let i = 0; i < l.length && !s.path.length; i++) { const [x, y] = l[j.platz++ % l.length]; g.moveShip(s, x, y); }
+  return null;
+}
+
+/** Meldung an den Auftraggeber: Seine Piraten haben ein Schiff des Gegners gestellt (t = geraubte Ladung) oder versenkt */
+export function auftragMeldung(g: Game, o: Ship, t: number | 'versenkt') {
+  if (heuer(g)?.ziel !== o.owner) return;
+  const wer = `die ${o.name} von ${g.players[o.owner].name}`;
+  g.ev.message(t === 'versenkt' ? `🏴‍☠️ Die Piraten haben für dich ${wer} versenkt.`
+    : t ? `🏴‍☠️ Die Piraten haben für dich ${wer} ausgeraubt (${t} t).`
+      : `🏴‍☠️ Die Piraten haben für dich ${wer} überfallen und schwer beschädigt. Geladen hatte sie nichts.`, 'good', { x: o.x, y: o.y });
+}
+
 /**
  * Ein Denkschritt eines Piratenschiffs ohne Beute in Sicht. true = hier entschieden (heimfahren, im Hafen liegen,
- * auslaufen, zum Ziel des Auftraggebers); false = weiter kreuzen wie gewohnt. ziel = sucht einen Punkt auf dem Meer.
+ * auslaufen); false = weiter kreuzen wie gewohnt. Im Auftrag des Spielers gilt stattdessen jagen(). ziel = sucht einen Punkt auf dem Meer.
  */
 export function kreuzen(g: Game, s: Ship, ziel: () => [number, number] | null): boolean {
   const n = nest(g);
   if (!n) return false;
-  const f = fahrt(g, s), h = heuer(g);
-  if (h) {
-    // geschickt: vor die Küste des Gegners und dort lauern
-    const k = g.kontor(h.ziel);
-    f.phase = 'see'; f.bis = Math.max(f.bis, h.bis);
-    if (!k) return false;
-    const [kx, ky] = g.center(k);
-    if (Math.hypot(kx - s.x, ky - s.y) > 24) { if (!s.path.length) g.moveShip(s, kx, ky); return true; }
-    return false;
-  }
+  const f = fahrt(g, s);
   if (f.phase === 'hafen') {
     s.hp = Math.min(g.shipMaxHp(s), (s.hp ?? g.shipMaxHp(s)) + 6); // im Hafen ausbessern (Denkschritt alle 3 Sekunden)
     if (g.time < f.bis) return true;
@@ -391,6 +485,7 @@ function tick(g: Game, dt: number) {
   }
   for (const id of Object.keys(S.fahrten)) if (!g.ships.some((s) => s.id === Number(id) && s.owner === n.owner)) delete S.fahrten[id];
   if (n.weg) return;
+  // (Erkundet ein Schiff die Insel, gilt es schon im selben Augenblick: nestFund aus erkunden.ts)
   if (!n.known) {
     const b = g.byId.get(n.haupt);
     if (erkundet(g, n.island) || (b && g.seen[g.idx(b.x + 1, b.y + 1)])) entdecken(g, n);
@@ -402,6 +497,12 @@ function tick(g: Game, dt: number) {
     g.ev.message(`🏴‍☠️ Du siedelst auf der Insel der Piraten! ${weg ? 'Mit der bezahlten Ruhe ist es vorbei, und freikaufen' : 'Freikaufen'} kannst du dich nicht, solange du dort wohnst.`, 'bad', nestOrt(g, n));
   }
   n.siedler = da || undefined;
+}
+
+/** Der Spieler hat eine Insel erkundet: Steht dort das Nest, kennt er es sofort – die Inselkarte zeigt es gleich mit an */
+export function nestFund(g: Game, island: number) {
+  const n = nest(g);
+  if (n && !n.known && n.island === island) entdecken(g, n);
 }
 
 /** Der Spieler findet das Nest: Umgebung aufdecken, einmal melden */

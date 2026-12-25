@@ -10,14 +10,13 @@ import {
 } from '../diplomatie';
 import { HUMAN } from '../game';
 import type { Player } from '../game';
-import { bekanntesNest, heuer, nest, nestOrt, nestWeg, schutzRest } from '../piraten';
+import { bekanntesNest, heuer, minuten as min, nest, nestOrt, nestWeg, schutzRest } from '../piraten';
 import { sound } from '../audio';
 import type { UI } from '../ui';
 import { fmt } from './util';
 
 /** − und + ändern das Geschenk um so viele Taler */
 const SCHRITT = 250;
-const min = (s: number) => { const m = Math.max(1, Math.ceil(s / 60)); return m === 1 ? '1 Minute' : `${m} Minuten`; };
 const farbe = (p: Player) => '#' + p.color.toString(16).padStart(6, '0');
 
 export class Diplomacy {

@@ -206,18 +206,29 @@ for (const [w, h] of [[852, 393], [667, 375]].filter(([b]) => !process.env.NUR |
   await foto('handelsbote');
   check(`${w}: Handelsbote liegt sichtbar vor dem Partner-Kontor, neben deinem Schiff`, !!bote && bote.steht && bote.k < 6.6 && bote.e > 2, JSON.stringify(bote));
   // Route mit Halt beim Partner (dafür braucht es ein eigenes Kontor)
-  await page.evaluate(() => {
+  await page.evaluate((hvd) => {
     const g = window.__game(), home = g.islands.find((i) => i.heimat);
     for (let y = home.y0; y <= home.y1; y++) for (let x = home.x0; x <= home.x1; x++) g.seen[g.idx(x, y)] = 1;
     such: for (let y = home.y0; y <= home.y1; y++) for (let x = home.x0; x <= home.x1; x++) if (g.canPlace('kontor', x, y, 0, true).ok) { g.placeNeutral('kontor', x, y, 0); break such; }
+    // der Partner hat zwei Inseln, wie nach einer Stunde üblich
+    if (g.buildings.filter((b) => b.type === 'kontor' && b.owner === hvd).length < 2) such2: for (const isl of g.islands) {
+      if (g.buildings.some((b) => b.island === isl.id)) continue;
+      for (let y = isl.y0; y <= isl.y1; y++) for (let x = isl.x0; x <= isl.x1; x++) if (g.canPlace('kontor', x, y, hvd, true).ok) { g.placeNeutral('kontor', x, y, hvd); break such2; }
+    }
+    for (const b of g.buildings) if (b.type === 'kontor' && b.owner === hvd) g.reveal(b.x, b.y, 6);
     window.__lauf(1); window.__ui.selectShip(window.__schiff);
-  });
+  }, hvd);
   await page.waitForTimeout(400);
   await tipp('[data-rfold]'); await tipp('#rNew');
   await page.waitForTimeout(300);
   await foto('route');
   t = await text('.troute');
-  check(`${w}: Routen-Editor kennt das Kontor des Partners`, /🤝 Hendrik/.test(t), (await passt('.box.troute')));
+  const halte = await page.evaluate(() => [...document.querySelectorAll('.troute .tr-chip')].map((e) => e.textContent).filter((x) => x.includes('🤝')));
+  const inseln = await page.evaluate((i) => { const g = window.__game(); return g.buildings.filter((b) => b.type === 'kontor' && b.owner === i).map((b) => g.islands[b.island].name); }, hvd);
+  check(`${w}: Routen-Editor nennt je Kontor des Partners die Insel, kein Eintrag doppelt`, inseln.length > 1 && inseln.every((n) => halte.some((x) => x.includes(n) && x.includes('Hendrik'))) && new Set(halte).size === halte.length && inseln.some((n) => t.includes(n)), `${halte.join(' | ')} ${await passt('.box.troute')}`);
+  await page.evaluate(() => [...document.querySelectorAll('.troute .tr-chip')].at(-1).scrollIntoView({ block: 'end' }));
+  await page.waitForTimeout(150);
+  await foto('route-partner');
   await page.evaluate(() => window.__ui.closeModal());
 
   // ---------- 3) Piratennest ----------
@@ -235,12 +246,17 @@ for (const [w, h] of [[852, 393], [667, 375]].filter(([b]) => !process.env.NUR |
     window.__ui.selectShip(s); // wie im Spiel: Das Schiff ist angewählt
     s.x = best[0]; s.y = best[1]; s.path = []; g.reveal(s.x, s.y, 8);
     s.slots[0] = { g: 'nahrung', n: 25 };
-    window.__schau(b, 26); window.__lauf(3);
+    // in kleinen Schritten wie im Spiel: Die Karte erscheint beim ersten Anfahren und wird nicht noch einmal gezeichnet
+    window.__schau(b, 26);
+    for (let i = 0; i < 60 && window.__ui.inselkarte.shown !== b.island; i++) { g.tick(1 / 60); window.__ui.inselkarte.update(); }
+    window.__karte = document.getElementById('inselkarte').textContent;
+    window.__lauf(1);
     return document.body.textContent.includes('Piratennest auf') ? '' : 'keine Meldung';
   });
   await page.waitForTimeout(1200);
   await foto('nest-entdeckt');
   check(`${w}: Nest entdeckt: Meldung und Zeile auf der Inselkarte`, da === '' && /Hier hausen Piraten/.test(await text('#inselkarte')), da || (await text('#inselkarte')).slice(-110));
+  check(`${w}: … schon im ersten Augenblick, kein „Unbesiedelt“`, await page.evaluate(() => /Hier hausen Piraten/.test(window.__karte) && /Piratennest/.test(window.__karte) && !/Unbesiedelt/.test(window.__karte)), await page.evaluate(() => window.__karte.slice(0, 80)));
   const steht = await page.evaluate(() => [...document.querySelectorAll('#logToasts .ltoast')].map((e) => ({ t: e.textContent, rot: e.classList.contains('imp'), h: e.offsetHeight })));
   check(`${w}: „irgendwo haben sie ihr Nest“ war da und ist mit dem Fund weg`, await page.evaluate(() => window.__gesichtet) && !steht.some((x) => /Irgendwo/.test(x.t)), JSON.stringify(steht));
   check(`${w}: Fund kurz gemeldet, bleibt nicht als Warnung stehen`, steht.some((x) => /Piratennest auf .* entdeckt!/.test(x.t) && !x.rot && x.h <= 60));

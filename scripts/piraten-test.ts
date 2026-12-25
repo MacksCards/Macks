@@ -17,9 +17,10 @@ import {
   FUTTER, FUTTER_T, HEUER, RUHE, SCHATZ, SCHUTZ, SCHUTZ_MAX, amNest, anheuern, bekanntesNest, friedenVorbei, heuer, heuerPreis, kannFutter, kannHeuer, kannSchutz,
   nahrungBringen, nest, nestBau, nestOrt, nestRuhe, nestWeg, bezahltText, meldungVeraltet, schutzKaufen, schutzRest, siedeltBeiPiraten, verhandeln, type Nest,
 } from '../src/piraten';
+import { inselInfo, neuErkundet } from '../src/erkunden';
 import { dockAt } from '../src/trade';
 import { important, lange } from '../src/ueberblick';
-import { T, WORLD_SIZES, groesseRang } from '../src/world';
+import { T, WORLD_SIZES, groesseRang, rng } from '../src/world';
 
 declare const process: { exitCode?: number };
 declare const Buffer: { from(s: string, enc: string): Uint8Array };
@@ -139,6 +140,33 @@ function welt(seed = 3, zeit = 2000): { g: Game; n: Nest; msg: string[] } {
   check('dort hinsegeln geht', (() => { const [x, y] = g.starts[HUMAN]; s.x = x; s.y = y; const at = dockAt(g, g.byId.get(n.haupt)!); return !!at && g.moveShip(s, at[0], at[1]); })());
 }
 
+{
+  // Die Inselkarte wird beim ersten Anfahren genau einmal gezeichnet: Genau dann muss das Nest schon bekannt sein
+  let anfahrten = 0, ohne = 0, falsch = 0, meldung = 0;
+  for (let i = 0; i < 20; i++) for (const zumNest of [true, false]) {
+    const g = Game.create(52000 + i * 97, 1), msg = lauscher(g), n = nest(g)!, isl = g.islands[n.island], b = g.byId.get(n.haupt)!, s = g.myShips()[0], lab = g.seaLabel();
+    const meer = lab[g.idx(Math.floor(s.x), Math.floor(s.y))];
+    ruhig(g);
+    let da = false;
+    for (let q = 0; q < 24 && !da; q++) { const w = i * 2.4 + q * 0.26, x = Math.floor(isl.cx + Math.cos(w) * 42), y = Math.floor(isl.cy + Math.sin(w) * 42); if (g.inMap(x, y) && lab[g.idx(x, y)] === meer) { s.x = x + 0.5; s.y = y + 0.5; da = true; } }
+    if (!da) continue;
+    s.path = []; g.reveal(s.x, s.y, 8); neuErkundet(g);
+    const [zx, zy] = zumNest ? [b.x, b.y] : [isl.cx, isl.cy];
+    g.moveShip(s, zx, zy);
+    for (let f = 0; f < 60 * 90; f++) {
+      g.tick(1 / 60);
+      if (!s.path.length && f % 60 === 0) g.moveShip(s, zx, zy);
+      if (!neuErkundet(g).includes(n.island)) continue;
+      anfahrten++;
+      if (!bekanntesNest(g, n.island)) ohne++;
+      if (inselInfo(g, n.island)?.besitzer !== 'Piratennest') falsch++;
+      if (msg.filter((t) => t.includes('Piratennest auf')).length !== 1) meldung++;
+      break;
+    }
+  }
+  check('erstes Anfahren: die Inselkarte zeigt das Nest sofort, nie „Unbesiedelt“', anfahrten >= 30 && !ohne && !falsch && !meldung, `${anfahrten} Anfahrten, ${ohne} ohne Nest, ${falsch} mit falschem Besitzer`);
+}
+
 // ---------- 4. Verhandeln ----------
 {
   const { g, n } = welt(), me = g.players[HUMAN];
@@ -236,6 +264,52 @@ function welt(seed = 3, zeit = 2000): { g: Game; n: Nest; msg: string[] } {
   check('der Spieler erfährt vom Erfolg', !!r, r ?? msg.slice(-3).join(' | '));
   g.time = Math.max(g.time, heuer(g)?.bis ?? 0) + 1; run(g, 3);
   check('nach Ablauf endet der Auftrag mit Meldung', !heuer(g) && msg.some((t) => t.includes('Die Zeit ist um')) && atWar(g, n.owner, HUMAN));
+}
+
+{
+  // leeres Schiff: Auch das erfährt der Auftraggeber; ohne Schiffe des Gegners gibt es keinen Auftrag
+  const { g, n, msg } = welt(3, 2000), me = g.players[HUMAN], s = hin(g, n);
+  me.money = 20000;
+  g.ships = g.ships.filter((o) => o.owner !== 1);
+  check('Gegner ohne Schiff: kein Auftrag, mit Grund', !kannHeuer(g, s, 1).ok && /kein Schiff/.test(kannHeuer(g, s, 1).reason ?? ''), kannHeuer(g, s, 1).reason);
+  const leer: Ship = { id: g.nextId++, type: 'handel_klein', owner: 1, name: 'Leer', x: s.x + 4, y: s.y, dir: 0, path: [], slots: [{ g: null, n: 0 }], hp: SHIPS.handel_klein.hp, troops: [], safeUntil: g.time + 1500 };
+  const [ax, ay] = n.anker;
+  such: for (let r = 9; r < 20; r++) for (let i = 0; i < 24; i++) { const x = Math.floor(ax + Math.cos(i / 24 * 6.283) * r), y = Math.floor(ay + Math.sin(i / 24 * 6.283) * r); if (g.inMap(x, y) && g.seaLabel()[g.idx(x, y)] === g.seaLabel()[g.idx(Math.floor(ax), Math.floor(ay))]) { leer.x = x + 0.5; leer.y = y + 0.5; break such; } }
+  g.ships.push(leer);
+  check('Auftrag auch, wenn das Schiff gerade erst ausgeraubt war', anheuern(g, s, 1).ok);
+  g.pirateT = 0; run(g, 240);
+  const m = msg.filter((t) => t.includes('die Leer von'));
+  check('leeres Schiff überfallen: ehrliche Meldung', m.length === 1 && /Geladen hatte sie nichts/.test(m[0]), m[0]);
+  run(g, 330);
+  check('… und nach einer Pause wieder', msg.filter((t) => t.includes('die Leer von')).length === 2);
+}
+{
+  // Aufträge in einer gewachsenen Welt gegen jeden Gegner: Jeder bringt etwas, und das Piratenschiff steht nicht herum
+  const zahl: string[] = []; let ohne = 0, fest = 0;
+  for (const ziel of [1, 2, 3]) {
+    const zufall = Math.random; Math.random = rng(77 + ziel);
+    const g = Game.fromSave(JSON.parse(new TextDecoder().decode(gunzipSync(Buffer.from(ALT.spaet, 'base64')))) as SaveData), msg = lauscher(g), n = nest(g)!;
+    run(g, 1); g.time = Math.max(g.time, 2000); g.players[HUMAN].money = 20000;
+    const s = hin(g, n);
+    s.safeUntil = 1e9;
+    const los = anheuern(g, s, ziel), t0 = g.time;
+    let steht = 0, max = 0, x = 0, y = 0;
+    while (g.time < t0 + HEUER - 5) {
+      run(g, 1);
+      const p = g.ships.find((o) => o.owner === n.owner);
+      if (!p) continue;
+      // Kampf und Ausbessern im Nest zählen nicht
+      const beschaeftigt = p.target !== undefined && g.time - (p.shotT ?? -99) < 5 || Math.hypot(p.x - n.anker[0], p.y - n.anker[1]) < 5;
+      steht = p.x === x && p.y === y && !beschaeftigt ? steht + 1 : 0; max = Math.max(max, steht); x = p.x; y = p.y;
+    }
+    const m = msg.filter((t) => t.includes('haben für dich')).length;
+    if (!los.ok || !m) ohne++;
+    if (max > 20) fest++;
+    zahl.push(`Gegner ${ziel}: ${m} Überfälle, längster Stillstand ${max} s`);
+    Math.random = zufall;
+  }
+  check('Auftrag in gewachsener Welt: gegen jeden Gegner mindestens ein Überfall', ohne === 0, zahl.join('; '));
+  check('… und das Piratenschiff bleibt nie lange stehen', fest === 0);
 }
 
 // ---------- 7. Fahrten: auslaufen, kreuzen, heimkehren, Ersatz ----------

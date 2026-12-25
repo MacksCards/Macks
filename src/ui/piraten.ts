@@ -5,14 +5,13 @@ import { protectionPrice } from '../combat';
 import { gegner } from '../diplomatie';
 import type { Building, Check, Ship } from '../game';
 import {
-  FUTTER, FUTTER_T, HEUER, SCHUTZ, anheuern, bekanntesNest, bezahltText, heuer, heuerPreis, kannFutter, kannHeuer, kannSchutz, nahrungBringen, nestBau, schutzKaufen,
+  FUTTER, FUTTER_T, HEUER, SCHUTZ, anheuern, bekanntesNest, bezahltText, heuer, heuerPreis, kannFutter, kannHeuer, kannSchutz, minuten as min, nahrungBringen, nestBau, schutzKaufen,
   schutzRest, verhandeln,
 } from '../piraten';
 import { sound } from '../audio';
 import type { UI } from '../ui';
 import { fmt } from './util';
 
-const min = (s: number) => { const m = Math.max(1, Math.ceil(s / 60)); return m === 1 ? '1 Minute' : `${m} Minuten`; };
 
 /** so lange nach dem Bezahlen zählt ein weiterer Tipp nicht (ms) */
 const DOPPELTIPP = 700;

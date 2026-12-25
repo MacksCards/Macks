@@ -470,11 +470,11 @@ export class TradePanel implements Part {
     return g.buildings.filter((b) => b.type === 'kontor' && b.owner !== HUMAN && !!partnerKontor(g, b) && g.seen[g.idx(b.x, b.y)]);
   }
 
-  /** Name eines Halts mit Zeichen: ⚓ Insel oder 🪶 Dorf */
+  /** Name eines Halts mit Zeichen: ⚓ Insel, 🪶 Dorf oder 🤝 Insel · Partner */
   private hName(id: number): string {
     const v = dorfHalt(this.ui.g, id);
-    const p = partnerKontor(this.ui.g, this.ui.g.byId.get(id)); // (M2)
-    return v ? `🪶 Dorf ${v.name}` : p ? `🤝 ${p.name}` : `⚓ ${this.kName(id)}`;
+    const p = partnerKontor(this.ui.g, this.ui.g.byId.get(id)); // (M2) mit Insel: Ein Partner hat oft mehrere Kontore
+    return v ? `🪶 Dorf ${v.name}` : p ? `🤝 ${this.kName(id)} · ${p.name}` : `⚓ ${this.kName(id)}`;
   }
 
   private kName(id: number): string {
@@ -623,8 +623,10 @@ export class TradePanel implements Part {
     let left = '<canvas id="trMap" width="300" height="300" aria-label="Karte mit deinen Kontoren – antippen fügt einen Halt hinzu"></canvas>';
     left += `<p class="tr-tip">Kontor${mitDorf ? ' oder Dorf' : ''} antippen = nächster Halt</p><div class="tr-chips">`;
     left += mine.map((k) => {
-      const u = used(k.id);
-      return `<button class="btn tr-chip${u.length ? ' in' : ''}" data-rk-add="${k.id}">${this.hName(k.id)}${u.length ? `<small>Halt ${u.join(', ')}</small>` : ''}</button>`;
+      const u = used(k.id), p = partnerKontor(g, k);
+      // (M2) Partner: Insel groß, sein Name klein darunter – so sind mehrere Kontore desselben Partners zu unterscheiden
+      const klein = [p?.name, u.length ? `Halt ${u.join(', ')}` : ''].filter(Boolean).join(' · ');
+      return `<button class="btn tr-chip${u.length ? ' in' : ''}" data-rk-add="${k.id}">${p ? `🤝 ${this.kName(k.id)}` : this.hName(k.id)}${klein ? `<small>${klein}</small>` : ''}</button>`;
     }).join('');
     left += '</div>';
     // rechte Spalte: Halte

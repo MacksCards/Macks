@@ -16,7 +16,7 @@ import { dockAt, route, setRoute, sofort } from './trade';
 import { book } from './stats';
 import { hausratSperre } from './render/nestplan'; // (S4), (M2) Hausrat in Dörfern und im Piratennest
 import { dorfGetroffen, dorfLand, dorfZerstoert } from './natives'; // (S4)
-import { auslaufen, bekanntesNest, heimwaerts, heuer, kreuzen, nest, nestBau, nestFeind, nestGetroffen, nestRuhe, nestWeg, nestZerstoert, raub } from './piraten'; // (M2)
+import { PAUSE_BEUTE, PAUSE_LEER, auftragMeldung, auslaufen, bekanntesNest, heimwaerts, heuer, jagen, kreuzen, loslassen, nest, nestBau, nestFeind, nestGetroffen, nestRuhe, nestWeg, nestZerstoert, raub } from './piraten'; // (M2)
 import { besaenftigt, forderungText, handelsfahrt, kriegsBeginn } from './diplomatie'; // (M2)
 
 type Target = { kind: 'unit'; u: Unit; owner: number } | { kind: 'ship'; s: Ship; owner: number } | { kind: 'bau'; b: Building; owner: number };
@@ -313,10 +313,11 @@ function damage(g: Game, t: Target, dmg: number, from: number, fx: number, fy: n
       for (const sl of s.slots) if (sl.g && sl.n) waren[sl.g] = (waren[sl.g] ?? 0) + sl.n;
       if (loot) { const p = g.ships.find((o) => o.owner === from && o.target === s.id); if (p) raub(g, p, waren); } // (M2) Beute fürs Nest
       for (const sl of s.slots) { sl.g = null; sl.n = 0; }
-      s.safeUntil = g.time + (loot ? 600 : 1800);
+      const auftrag = heuer(g)?.ziel === s.owner; // (M2) vom Spieler geschickt: Sie kommen eher wieder
+      s.safeUntil = g.time + (auftrag ? (loot ? PAUSE_BEUTE : PAUSE_LEER) : loot ? 600 : 1800);
       for (const p of g.ships) if (p.owner === from && p.target === s.id) { p.target = undefined; S.shipChase.delete(p.id); sailAway(g, p); }
       if (s.owner === HUMAN && loot) g.ev.message(`🏴‍☠️ Piraten haben die ${s.name} überfallen und ${loot} t Ladung geraubt! ${pirateAdvice(g)}`, 'bad', at(s.x, s.y));
-      else if (loot && heuer(g)?.ziel === s.owner) g.ev.message(`🏴‍☠️ Die Piraten haben für dich die ${s.name} von ${g.players[s.owner].name} ausgeraubt (${loot} t).`, 'good', at(s.x, s.y)); // (M2)
+      else auftragMeldung(g, s, loot); // (M2)
       return;
     }
     if (s.hp <= 0) sinkShip(g, s, from);
@@ -367,6 +368,7 @@ function sinkShip(g: Game, s: Ship, by: number) {
   const pir = pirates(g);
   if (s.owner === HUMAN) g.ev.message(`🌊 ${s.name} wurde versenkt`, 'bad', where);
   else if (by === HUMAN) g.ev.message(s.type === 'pirat' ? '🏴‍☠️ Piratenschiff versenkt!' : `💥 Schiff von ${g.players[s.owner].name} versenkt`, 'good', where);
+  else if (pir && by === pir.id) auftragMeldung(g, s, 'versenkt'); // (M2)
   if (pir && s.owner === pir.id) {
     g.pirateT = PIRATE_RESPAWN;
     if (by === HUMAN) {
@@ -1219,8 +1221,15 @@ function tickPirates(g: Game, dt: number) {
   for (const s of ships) {
     // erst gesichtet → Warnung
     if (g.seen[g.idx(Math.floor(s.x), Math.floor(s.y))] && !g.pirateSeen) { g.pirateSeen = true; g.ev.message(`🏴‍☠️ Piraten gesichtet! Sie überfallen Schiffe. ${nest(g) ? (bekanntesNest(g) ? 'Schutz kannst du an ihrem Nest kaufen' : 'Irgendwo auf einer Insel haben sie ihr Nest – dort kannst du Schutz kaufen') : 'Schutz kannst du im Menü ☰ kaufen'}, oder hisse die weiße Flagge.`, 'bad', at(s.x, s.y)); }
+    if (loslassen(g, s)) { s.target = undefined; S.shipChase.delete(s.id); s.path = []; } // (M2) unerreichbar
     if (s.target !== undefined || S.flee.has(s.id)) continue;
-    let prey: Ship | undefined, pd = heuer(g) ? 30 : 16; // (M2) geschickt: sie suchen gezielt
+    const h = heuer(g);
+    if (h) { // (M2) vom Spieler gegen einen Gegner geschickt: nur dessen Schiffe, keine Küsten
+      const o = jagen(g, s, h, (x) => atWar(g, pir.id, x.owner) && (x.safeUntil ?? 0) <= g.time && !flagProtects(g, x, pir.id));
+      if (o) shipAttack(g, s, o.id);
+      continue;
+    }
+    let prey: Ship | undefined, pd = 16;
     for (const o of g.ships) {
       if (!atWar(g, pir.id, o.owner) || (o.safeUntil ?? 0) > g.time || flagProtects(g, o, pir.id)) continue;
       const d = Math.hypot(o.x - s.x, o.y - s.y);
