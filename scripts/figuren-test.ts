@@ -646,6 +646,10 @@ async function main() {
     pruefe('Modell da: zeichnen', eb.bereit('schaf') && !eb.kommt('schaf'));
     let versuche = 0; eb.nochmal = [5, 5]; eb.lade = async (id) => (++versuche < 3 ? null : ersatz(metas.get(id)!)); eb.kommt('soldat'); await new Promise((r) => setTimeout(r, 80));
     pruefe('Funkloch: noch einmal versuchen', versuche === 3 && eb.bereit('soldat'), `${versuche} Versuche`);
+    const e1 = new FigurenEbene(); let gut = false; e1.nochmal = [2]; e1.spaeter = 40; e1.lade = async (id) => (gut ? ersatz(metas.get(id)!) : null);
+    e1.setze(new Map([['schaf', { file: 'schaf', meta: metas.get('schaf')! }]])); e1.kommt('schaf'); await new Promise((r) => setTimeout(r, 25));
+    const weg = !e1.kommt('schaf'); gut = true; await new Promise((r) => setTimeout(r, 120));
+    pruefe('Langes Funkloch: einfache Figur, danach doch noch die neue', weg && e1.bereit('schaf'));
     const e0 = new FigurenEbene(); e0.offen = false; pruefe('Gar keine Modelle: einfache Figuren', !e0.kommt('schaf'));
   }
 
@@ -669,6 +673,14 @@ async function main() {
     const st = stand(); let nah = 9; for (let a = 0; a < st.length; a++) for (let b = 0; b < a; b++) nah = Math.min(nah, Math.hypot(st[a].x - st[b].x, st[a].z - st[b].z));
     pruefe('Zehn Angreifer auf einem Punkt stehen nicht ineinander', nah > 0.22 && haus === 0 && sprung === 0, `kleinster Abstand ${nah.toFixed(2)} Felder, ${haus} im Haus, ${sprung} Sprünge`);
     pruefe('… und stehen danach ruhig', rest < 0.02, `noch ${rest.toFixed(3)} Felder in 2 s`);
+    // zwei Schützen auf demselben Punkt schießen zugleich: jeder hat seinen eigenen Blitz
+    const zwei = w.units.filter((u) => u.type === 'musketier'); zwei[1].x = zwei[0].x; zwei[1].y = zwei[0].y; for (const u of zwei) u.atk = w.time;
+    for (let i = 0; i < 40; i++) { t += dt; eb.beginn(dt, dt); ul.update(t); eb.ende(kam); }
+    const p1 = ul.muendung(zwei[0].x, zwei[0].y, 'muskete')?.()?.clone(), p2 = ul.muendung(zwei[0].x, zwei[0].y, 'muskete')?.()?.clone();
+    pruefe('… zwei Schützen auf einem Punkt: zwei Blitze an zwei Stellen', !!p1 && !!p2 && p1.distanceTo(p2) > 0.1);
+    // Pause: niemand rückt nach
+    w.units[0].x += 0.3; const v1 = stand(); for (let i = 0; i < 30; i++) { t += dt; eb.beginn(0, dt); ul.update(t); eb.ende(kam); }
+    pruefe('… in der Pause rückt niemand', stand().every((s, i) => i === 0 || Math.hypot(s.x - v1[i].x, s.z - v1[i].z) < 1e-6)); w.units[0].x -= 0.3;
     for (const u of w.units) u.path = [[u.x, u.y]];
     for (let i = 0; i < 60; i++) { t += dt; eb.beginn(dt, dt); ul.update(t); eb.ende(kam); }
     pruefe('… beim Weiterlaufen gehen alle auf ihren Weg zurück', stand().every((s) => Math.hypot(s.x - s.u.x, s.z - s.u.y) < 0.02));

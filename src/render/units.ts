@@ -301,7 +301,9 @@ interface Track { x: number; y: number; ph: number; mv: number; sx: number; sz: 
   /** um so viel steht er im Bild neben seinem Punkt, damit im Gedränge keiner im anderen steckt */
   ox: number; oz: number;
   /** dorthin drängen ihn die anderen (seit seinem letzten Schritt) */
-  px: number; pz: number }
+  px: number; pz: number;
+  /** ist gerade dabei, Platz zu machen */
+  rueckt?: boolean }
 interface Dying { group: THREE.Group; t: number; mats: THREE.Material[]; axis: THREE.Vector3 }
 /** gefallener Soldat mit Skelett: fällt, bleibt kurz liegen und versinkt dann im Boden */
 interface Gefallen { type: UnitType; id: number; x: number; z: number; dir: number; color: number; t: number; dazu?: [number, number, number] }
@@ -400,7 +402,8 @@ export class UnitLayer {
     if (u.type === 'kanonier') { this.zeigeGeschuetz(u, x, z, dir, color, seit, bis); return; }
     const f = e.figur(S2.art, u.id)!;
     f.variante(zufall(u.id)).ort(x, z, dir).farbe(color);
-    this.bewege(f, f.strecke > 1e-4, seit, bis);
+    // wer steht und Platz macht, geht erst ab einem richtigen Schritt (sonst wechselte er ständig zwischen Gehen und Zuschlagen)
+    this.bewege(f, f.strecke > (u.path.length ? 1e-4 : Math.max(1e-4, e.dt * 0.15)), seit, bis);
     if (S2.dazu) { this.sattle(f, true); e.figur(S2.dazu, u.id)!.farbe(color).wie(f); }
   }
   /** Zwei Reiter gegeneinander: Die Pferde stehen nicht Kopf an Kopf ineinander, sondern reiten links aneinander vorbei */
@@ -439,8 +442,12 @@ export class UnitLayer {
         o.tr.px -= ex * eng; o.tr.pz -= ez * eng; // der andere rückt genauso weit (im nächsten Bild)
       }
       px += tr.px; pz += tr.pz; tr.px = tr.pz = 0;
-      const w = Math.hypot(px, pz);
-      if (w > 1e-4) { const s = Math.min(w / 3, dt * RUECKT) / w; this.ruecke(tr, x, z, px * s, pz * s); }
+      // wer gerade zuschlägt oder schießt, rückt erst danach (sonst sähe man den Hieb nicht); kleine Reste sind keinen Schritt wert
+      const w = Math.hypot(px, pz), schlaegt = (u.atk !== undefined && g.time + g.alpha * TICK - u.atk < 0.6) || (this.zielt(u) && u.cd < 0.7);
+      if (!schlaegt && w > (tr.rueckt ? 0.02 : 0.05)) {
+        tr.rueckt = true; const s = Math.min(w / 2, dt * RUECKT) / w;
+        this.ruecke(tr, x, z, px * s, pz * s);
+      } else tr.rueckt = false;
     }
     const k = Math.floor(z) * N + Math.floor(x), l = this.dicht.get(k);
     if (l) l.push({ u, tr, x, z }); else this.dicht.set(k, [{ u, tr, x, z }]);
@@ -522,13 +529,15 @@ export class UnitLayer {
   /** Mündung der Waffe eines Schützen, der gerade von (x, z) schießt: dort sitzen Blitz und Rauch. Fragt jedes Mal nach der gezeigten Haltung */
   muendung(x: number, z: number, art: 'muskete' | 'kanone'): (() => THREE.Vector3 | null) | null {
     const typ: UnitType = art === 'muskete' ? 'musketier' : 'kanonier', id = art === 'muskete' ? 'musketier' : 'kanone';
-    for (const s of this.shown) {
-      if (s.u.type !== typ || s.u.x !== x || s.u.y !== z) continue;
-      const f = this.figuren?.kennt(id, s.u.id);
-      return f?.bew ? () => f.muendung() : null;
-    }
-    return null;
+    // stehen mehrere auf demselben Punkt: der, der in diesem Augenblick abdrückt und noch keinen Blitz hat
+    const da = this.shown.filter((s) => s.u.type === typ && s.u.x === x && s.u.y === z).map((s) => s.u), jetzt = this.g.time;
+    const u = da.find((q) => q.atk === jetzt && this.blitz.get(q) !== jetzt) ?? da[0];
+    if (!u) return null;
+    this.blitz.set(u, jetzt);
+    const f = this.figuren?.kennt(id, u.id);
+    return f?.bew ? () => f.muendung() : null;
   }
+  private blitz = new WeakMap<Unit, number>();
 
   /** Gefallene: umfallen, liegen bleiben, versinken */
   private zeigeGefallene(dt: number) {
@@ -616,7 +625,7 @@ export class UnitLayer {
       if (neu && u.type === 'reiter') { const v = this.vorbei(u, tr, ux, uy); ux = v[0]; uy = v[1]; }
       if (!this.visible(u)) continue;
       if (cam && Math.abs(ux - cam.x) > far && Math.abs(uy - cam.z) > far) continue;
-      if (neu) { this.abstand(u, tr, ux, uy, dt); ux += tr.ox; uy += tr.oz; }
+      if (neu) { this.abstand(u, tr, ux, uy, Math.min(0.2, this.figuren!.dt)); ux += tr.ox; uy += tr.oz; }
       const k = this.kinds.get(u.type);
       if (!k) continue;
       const color = g.players[u.owner]?.color ?? 0xffffff;

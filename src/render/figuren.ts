@@ -690,11 +690,14 @@ export class FigurenEbene {
     let fehlt = false;
     for (const id of ids) {
       if (!id || this.art(id)) continue;
-      if (this.arten.get(id) === false || (!this.offen && !this.liste.has(id))) return false;
+      if (this.arten.get(id) === false || this.vergeblich.has(id) || (!this.offen && !this.liste.has(id))) return false;
       fehlt = true;
     }
     return fehlt;
   }
+  /** nicht zu bekommen (langes Funkloch): einfache Figuren, im Hintergrund wird weiter versucht */
+  private vergeblich = new Set<string>();
+  spaeter = 30000;
   /** Wartezeiten (ms) bis zum nächsten Versuch, wenn das Laden misslingt (Funkloch); für Tests änderbar */
   nochmal = [1500, 5000, 15000];
 
@@ -709,11 +712,12 @@ export class FigurenEbene {
       this.group.add(g);
       for (const m of g.children) m.visible = true; // nur zum Vorbereiten (es werden 0 Figuren gezeichnet)
       await this.vorbereiten(g).catch(() => {});
-      this.arten.set(id, a);
+      this.arten.set(id, a); this.vergeblich.delete(id);
       this.fertig(id);
     } catch (err) {
       console.warn(`Figur ${id} konnte nicht geladen werden – die alte Figur bleibt.`, err);
       this.arten.set(id, false);
+      if (this.vergeblich.size < 40) { this.vergeblich.add(id); setTimeout(() => { if (this.arten.get(id) === false) { this.arten.delete(id); this.art(id); } }, this.spaeter); }
     }
     this.laedt.delete(id);
   }

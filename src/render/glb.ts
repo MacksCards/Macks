@@ -78,12 +78,18 @@ export class ModelLibrary {
   async load(base = 'models/') {
     this.base = base;
     let manifest: Record<string, Entry>;
-    try {
-      const res = await fetch(base + 'manifest.json');
-      if (!res.ok) return;
-      manifest = await res.json();
-    } catch {
-      return; // keine Modelle vorhanden (z. B. Vorschau ohne Dateien)
+    // Funkloch: noch ein paarmal versuchen. Sagt der Server „gibt es nicht“ (Vorschau ohne Dateien), ist sofort Schluss
+    for (let v = 0; ; v++) {
+      try {
+        const res = await fetch(base + 'manifest.json');
+        if (!res.ok && (res.status === 404 || res.status === 403)) return;
+        if (!res.ok) throw new Error(String(res.status));
+        manifest = await res.json();
+        break;
+      } catch {
+        if (v >= 4 || location.protocol === 'file:') return;
+        await new Promise((r) => setTimeout(r, [1000, 2000, 5000, 10000][v]));
+      }
     }
     if (!manifest || typeof manifest !== 'object' || !Object.keys(manifest).length) return;
     if (!loadLoader) { console.warn('Modelle vorhanden, aber diese Datei wurde ohne Modell-Lader gebaut (npm run build neu ausführen).'); return; }
