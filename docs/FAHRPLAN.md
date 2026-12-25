@@ -33,7 +33,7 @@ Akt 2 und 3 werden **erst nach Akt 1** gebaut. Vorher gibt es dafür ein eigenes
 | Test auf dem iPhone des Nutzers | offen |
 
 ### Reihenfolge
-1. ✅ Große Inseln (Version 11), Gegner (Version 12), Felder und Weiden (Version 13), Ureinwohner (Version 14).
+1. ✅ Große Inseln (Version 11), Gegner (Version 12), Felder und Weiden (Version 13), Ureinwohner (Version 14), Spielstart ohne Fenster davor (Version 15).
    **Vorrang seit 24.12.2026 (Nutzerliste):** keine alten Ersatzmodelle mehr (auch beim Laden), die Gebäude ohne echtes Modell nachbauen, ehrliche Zufriedenheit am Haus, Figuren ins Spiel, Inselgröße klären.
    **Danach gleich (25.12.2026):** Startbildschirm, Endlosspiel ohne Aufgabenleiste und sechs kurze Missionen (CLAUDE.md Regel 23).
 2. 🔧 Figuren-Probe freigegeben, Welle 1 in Arbeit: alle Figuren, Soldaten und Tiere, dann die 16 fehlenden Gebäude.

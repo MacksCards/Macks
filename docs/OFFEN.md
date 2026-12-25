@@ -203,3 +203,9 @@ Was noch fehlt, damit „Neue Ufer“ den ganzen Umfang von 1602 hat (Regel 4/11
 
 ## Antworten des Nutzers
 - Die sechs Fragen aus dem Abgleich sind beantwortet (31.10.2026, siehe `CLAUDE.md` und `docs/ABGLEICH-1602.md`, Abschnitt 6). Die Meshy-Probe ist freigegeben (31.10.2026, „Wichtigste ~50 jetzt“). Offen ist der erste Test auf dem iPhone.
+
+## Spielstart (Version 15) – kleine Reste aus der Prüfung vom 25.12.2026
+- Vor dem ersten Kontor klappt das Schiffsfenster nur vor der ersten Insel ein: beim Weiterfahren zur nächsten Insel wieder einklappen und bei der Ankunft die Karte nachrücken (außer der Spieler hat selbst umgeschaltet).
+- Von Hand zugeklappt bleibt „Kontor bauen“ an der Küste verborgen.
+- Schneller Doppeltipp auf „Schiff antippen“ schickt das Schiff ein Stück los; Wischen ab der Aufschrift verschiebt die Karte nicht.
+- Testprogramme warten unnötig auf den Knopf `#hClose`.
