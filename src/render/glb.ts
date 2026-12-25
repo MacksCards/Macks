@@ -37,7 +37,7 @@ interface Entry {
   fahne?: [number, number, number];
   /** Schornstein-Öffnungen im Modell (Modell-Koordinaten): dort steigt Rauch auf (geprüft an Bildern, siehe docs/GRAFIK.md) */
   rauch?: [number, number, number][];
-  /** nur dieser benannte Teil der Datei (mehrere Modelle in einer Datei mit gemeinsamen Bildern, z. B. dorf.glb) */
+  /** nur dieser benannte Teil der Datei (mehrere Modelle in einer Datei mit gemeinsamen Bildern, z. B. dorf.glb, nest.glb) */
   knoten?: string;
   /** höchstens so hoch (in Feldern); sonst gilt MAX_HEIGHT je Grundfläche */
   hoehe?: number;
@@ -55,11 +55,6 @@ const MIN_DEPTH = 0.35, MIN_HEIGHT = 0.3;
  * Heute betrifft das nur den Holzturm (2,8 → 1,5); Kirche (3,1 bei 3×3) und Erzschmelze (2,6 bei 2×2) bleiben.
  */
 const MAX_HEIGHT: Record<number, number> = { 1: 1.5, 2: 2.8, 3: 3.6 };
-
-/** (M2) Das Piratennest borgt sich vorerst Modelle: Kontor, Holzturm und Pionierhütte (ohne eigene Dateien) */
-const ERSATZ: Partial<Record<BuildingId, BuildingId>> = { piratennest: 'kontor', piratenturm: 'holzturm', piratenhuette: 'haus' };
-/** Gebäudeart, deren Modell gezeigt wird */
-export const modellArt = (type: BuildingId): BuildingId => ERSATZ[type] ?? type;
 
 export class ModelLibrary {
   private base = 'models/';
@@ -101,8 +96,7 @@ export class ModelLibrary {
    * Stößt das Laden fehlender Modelle an. Solange eine höhere Stufe noch lädt, bleibt die nächstniedrige
    * fertige Stufe sichtbar (kein kurzes Zurückspringen auf das Code-Modell beim Aufstieg).
    */
-  shownKey(art: BuildingId, tier = 0): string | null {
-    const type = modellArt(art);
+  shownKey(type: BuildingId, tier = 0): string | null {
     for (let t = tier; t >= 0; t--) {
       const key = `${type}:${t}`;
       if (!this.entries.has(key)) continue;

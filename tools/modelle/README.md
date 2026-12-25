@@ -142,6 +142,22 @@ node tools/modelle/dorf/schau.mjs public/models/dorf.glb <bild.png> [huette-a,bo
 - `modelle.py`: die vier Häuser und sechs Teile (Feuerstelle, Sitzplatz, Boot, Netzgestell, Fischgestell, Speicher). Vorderseite −y, Boden z = 0.
 - Neue Teile: Funktion in `modelle.py`, in `MODELLE` oder `TEILE` eintragen; Häuser zusätzlich in `public/models/manifest.json` (`knoten`, `size` = größte Breite ÷ 0,96, `hoehe`).
 
+## Piratennest (`nest/`)
+
+Gleicher Weg wie beim Dorf: ein Oberflächenbild, darauf leichte Körper. Benutzt `netzbau.py`, `packen.mjs` und `schau.mjs` aus `dorf/`.
+
+```bash
+$BLENDER_PY tools/modelle/nest/bauen.py <ordner> [bilder] [nur=haupt,turm] [grob] [ziel=<datei.glb>]
+PAKETE=<ordner mit npm-paketen> node tools/modelle/dorf/packen.mjs <ordner>/nest-roh.glb public/models/nest.glb 12
+node tools/modelle/dorf/schau.mjs public/models/nest.glb <bild.png> [haupt,wrack] [--winkel=35,215] [--steil=30]
+```
+
+- `streifen.py`: das Oberflächenbild (1024 × 2048), ganz gerechnet, ohne Backen (`bilder`, Sekunden): Planken, Bohlen, Schindeln, Rundholz, Segeltuch mit Flicken, Netz, Eisen, Stein, dazu Flagge und Wimpel mit dem Zeichen. Ändert sich ihre Lage im Bild, auch `TUCH` in `src/render/nest.ts` anpassen.
+- `teile.py`: Bausteine (`NestBau`): Fass, Kiste, Sack, Kanone, Laterne, Taurolle, Flasche, Plankenwand, Schindeldach, Tuch.
+- `modelle.py`: fünf Gebäude und zehn Teile. Vorderseite −y (beim Boot zeigt der Bug nach −x, beim Wrack nach +x), Boden z = 0. Pfähle und Wände reichen 0,3 bis 0,6 tiefer, damit am Hang und am Ufer nichts schwebt.
+- Die `12` beim Packen ist die Genauigkeit der Punkte (sonst 14): spart Platz, kein Unterschied zu sehen.
+- Ändert sich der Umriss eines Teils, `GRUNDRISS` in `src/render/dorfplan.ts` nachziehen (`bauen.py` gibt die Maße aus), sonst stehen Dinge ineinander. Bei Gebäuden zusätzlich `size`, `fahne`, `rauch` in `public/models/manifest.json`.
+
 ## Schaf (`schaf/`)
 
 `$BLENDER_PY tools/modelle/schaf/bauen.py <arbeitsordner>` baut alles; einzelne Stufen anhängen, um Zeit zu sparen

@@ -12,7 +12,8 @@ import { BUILDINGS } from '../data';
 import { Game } from '../game';
 import { T } from '../world';
 import { LAND_Y, Terrain } from './terrain';
-import { baumfrei, dorfAnlagen, grasfrei } from './dorfplan';
+import { baumfrei, dorfAnlagen, grasfrei, type Anlage } from './dorfplan';
+import { nestAnlage } from './nestplan';
 import { feldUni } from './feldbild';
 import { laubbaum, nadelbaum, palme, treeMaterials, placeClear, Lod } from './trees';
 
@@ -340,8 +341,9 @@ export class Vegetation {
     for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) this.slots.delete(y * N + x);
     const plants: Plant[] = [];
     let ng = 0;
-    // (S4) Dörfer: keine einzelnen Bäume zwischen den Hütten, kein Gras auf Pfaden und Dorfplatz
-    const doerfer = dorfAnlagen(g, (x, z) => this.terrain.heightAt(x, z)).filter((d) => d.x + d.r > x0 - 1 && d.x - d.r < x1 + 1 && d.z + d.r > y0 - 1 && d.z - d.r < y1 + 1);
+    // (S4) Dörfer und (M2) Piratennest: keine einzelnen Bäume zwischen den Hütten, kein Gras auf Pfaden und Dorfplatz
+    const hoehe = (x: number, z: number) => this.terrain.heightAt(x, z), nest = nestAnlage(g, hoehe);
+    const doerfer: Anlage[] = [...dorfAnlagen(g, hoehe), ...(nest ? [nest] : [])].filter((d) => d.x + d.r > x0 - 1 && d.x - d.r < x1 + 1 && d.z + d.r > y0 - 1 && d.z - d.r < y1 + 1);
     const m = TMP.m, q = TMP.q, up = TMP.up;
     for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
       const i = y * N + x;

@@ -95,6 +95,27 @@ Alles selbst modelliert und berechnet, keine fremden Modelle oder Bilder. Leitge
 - **Gemessen** (Welt 3, 1100 × 620, gleiche Ansichten vorher/nachher; vorher = schlichte Ersatzhäuser im Wald): nah 51 → 53 Zeichenaufrufe und 526 000 → 550 000 Dreiecke, Spielabstand 65 → 66 und 279 000 → 341 000, fern 64 → 68 und 309 000 → 371 000. Beim Aufbau einer Welt kommen einmalig etwa 20 ms dazu (Lageplan und Pfadbild, am Testrechner). Bildrate auf dem iPhone noch nicht gemessen.
 - **Bilder und Messung:** `PORT=4194 node scripts/dorf-bilder.mjs <ordner>` (nah, Spielabstand, fern, Strand; `--welt`, `--dorf`, `--punkt`).
 
+## Piratennest (M2, Stand 25.12.2026)
+Alles selbst modelliert und berechnet. Leitgedanke: ein **verwittertes Versteck aus Treibholz und alten Schiffsteilen**. Eigenes Zeichen auf dunklem Tuch: ein Anker an einer gesprengten Kette. Keine Totenköpfe, kein Rot und Blau (Spielerfarben).
+- **Gebäude** (`public/models/nest.glb`, gebaut in `tools/modelle/nest/`): Piratenkontor (29 100 Dreiecke: Haus auf Pfählen, daran das Heck eines alten Schiffs mit Fenstern, Mast mit Ausguck und Flagge, Steinkamin, Kanonen auf der Plattform), Ausguck-Turm mit Kanone, Netz und Leiter (7 000), drei Hütten: Bretterhütte mit Segel-Vordach (6 400), umgedrehter Schiffsrumpf (8 900), Zelt aus geflicktem Segeltuch (4 200).
+- **Hausrat:** Feuerstelle mit Spieß und Sitzstämmen, Palisade in zwei Formen mit Tor, Steg mit Ladebaum, gestrandetes Wrack, Kanone hinter Schanzkörben, Beute (Fässer, Kisten, Säcke, etwas Gold), Waffenlager mit Kanonenrohren und Kugeln, Ruderboot.
+- **Eine Datei:** 1,6 MB mit allem, ein gemeinsamer Satz Bilder (Farbe 1024 × 2048, Relief und Glanz halb so groß), etwa 16 MB Grafikspeicher. Eine einfachere Fassung für die Ferne gibt es wie beim Dorf nicht.
+- **Lageplan** (`src/render/nestplan.ts`): aus der Lage der Gebäude berechnet, für jede Welt immer gleich, nichts davon im Spielstand. Hütten schauen zum Feuer, Türme aufs Meer; Steg, Wrack, Boot und Kanonen suchen sich Plätze am Ufer; die Palisade läuft auf der Landseite um alle Bauten. Was nicht passt (Wald, Hang, kein flaches Ufer), fällt weg: In 60 geprüften Welten hatte jede Feuer und Steg, 58 ein Tor, 39 ein Wrack, 43 Kanonen am Ufer. Alles bleibt im Piratenland, der Ankerplatz bleibt frei, Soldaten kommen zu Fuß bis ans Haus.
+- **Darstellung** (`src/render/nest.ts`): Hausrat zu zwei Körpern verbunden (Lager, Strand), dazu Flagge und Wimpel aus Stoff, also höchstens vier Zeichenaufrufe. Gezeigt wird nur, wo der Spieler schon war; ist das Nest zerstört, verschwindet alles. Pfade und Asche malt das Gelände (`dorfboden.ts`, vierter Platz).
+- **Gemessen** (1100 × 620, gleiche Ansichten; vorher = geborgte Gebäude ohne Hausrat):
+
+| | Zeichenaufrufe vorher → nachher | Dreiecke vorher → nachher |
+|---|---|---|
+| Welt 3 nah | 70 → 72 | 376 000 → 393 000 |
+| Welt 3 Spielabstand | 74 → 76 | 350 000 → 367 000 |
+| Welt 3 fern | 69 → 69 | 371 000 → 389 000 |
+| Welt 5 nah | 45 → 47 | 393 000 → 421 000 |
+| Welt 5 Spielabstand | 55 → 57 | 291 000 → 320 000 |
+| Welt 5 fern | 52 → 54 | 310 000 → 339 000 |
+
+  Lageplan einmalig höchstens etwa 90 ms (am Testrechner, einschließlich der Bodenhöhen). Bildrate auf dem iPhone noch nicht gemessen.
+- **Bilder, Messung, Prüfung:** `PORT=4195 node scripts/nest-bilder.mjs <ordner>` (nah, Spielabstand, fern; `--welt`, `--punkt`, `--pruefen=1` = vor der Entdeckung nichts zu sehen, zerstört wieder weg); Lageplan ohne Browser: `scripts/nestplan-test.ts`.
+
 ## Nächste Grafik-Schritte
 - Figuren und Tiere: Probe (Arbeiter, Soldat, Schaf) liegt in `public/models/figuren/`, vom Nutzer am 24.12.2026 freigegeben, Einbau läuft. Dazu die übrigen Menschen und Tiere, alle mit Skelett und Bewegungen.
 - Die 16 noch fehlenden Gebäude selbst modellieren (Liste in `docs/OFFEN.md`, G5c).

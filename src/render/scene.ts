@@ -14,7 +14,7 @@ import { borderGeometry, borderMaterial } from './border';
 import { LAND_Y, Terrain, TileRect } from './terrain';
 import { Vegetation, windTime } from './vegetation';
 import { calmClock, tickCalm } from './cloth';
-import { ModelLibrary, modellArt } from './glb';
+import { ModelLibrary } from './glb';
 import { ShipLayer } from './ships';
 import { CartLayer } from './carts';
 import { LifeLayer } from './life';
@@ -27,7 +27,9 @@ import { SignLayer, paintBerg, paintCluster, paintIsland, paintUnit, paintWarn }
 import { inselZeichen } from '../erkunden';
 import { BuildAnims } from './buildanim';
 import { GroundRing, PlaceHelp } from './placehelp';
-import { dorfRichtung, modellStufe } from './dorfplan';
+import { modellStufe } from './dorfplan';
+import { fussHoehe, siedlungRichtung } from './nestplan';
+import { nestBau } from '../piraten';
 import type { CameraSpot, RenderLayer } from './layers';
 import { FeldVorschau } from './feldvorschau';
 import { SelectionMarks } from './selmark';
@@ -96,9 +98,9 @@ const MILL_BLADES = (() => {
   return b.geometry();
 })();
 /** Gebäude, die zum Wasser schauen und vor denen Schiffe liegen: Fahne auf der Landseite (siehe landSideMark) */
-const LAND_SIDE_FLAG = new Set<BuildingId>(['kontor', 'werft', 'grosswerft', 'piratennest']);
+const LAND_SIDE_FLAG = new Set<BuildingId>(['kontor', 'werft', 'grosswerft']);
 /** Meshy-Gebäude, die eine große Fahne in Besitzerfarbe tragen (wie die Code-Modelle) */
-const BIG_FLAG = new Set<BuildingId>(['kontor', 'markt', 'werft', 'grosswerft', 'burg', 'grosseburg', 'festung', 'holzturm', 'wachturm', 'triumphbogen', 'piratennest', 'piratenturm']);
+const BIG_FLAG = new Set<BuildingId>(['kontor', 'markt', 'werft', 'grosswerft', 'burg', 'grosseburg', 'festung', 'holzturm', 'wachturm', 'triumphbogen']);
 
 /** (U4) höchstens so viele Vorschau-Felder (Wege, Häuserfeld, Abrissbereich bis 26 × 26) */
 const PREVIEW_MAX = 1200;
@@ -221,7 +223,7 @@ export class View {
       // nur Gebäude neu aufbauen, deren gezeigtes Modell sich wirklich ändert
       // (shownKey stößt beim ersten Mal auch das Laden an: Liste da → gebrauchte Modelle holen)
       for (const b of this.g.buildings) {
-        if (!what.buildings.has(modellArt(b.type))) continue;
+        if (!what.buildings.has(b.type)) continue;
         const v = this.views.get(b.id);
         if (v && this.lib.shownKey(b.type, modellStufe(b)) !== v.glbKey) {
           // wächst das Gebäude gerade noch aus dem Boden, wächst das neue Modell an derselben Stelle weiter
@@ -230,7 +232,7 @@ export class View {
           this.removeBuilding(b, false); this.addBuilding(b, false);
         }
       }
-      if ([...what.others].some((id) => id !== 'dorf')) this.ships?.resetViews();
+      if ([...what.others].some((id) => id !== 'dorf' && id !== 'nest')) this.ships?.resetViews();
       // Vorschau beim Platzieren: Meshy-Modell ist jetzt da → austauschen
       if (this.ghostArgs && what.buildings.has(this.ghostArgs[0])) this.setGhost(...this.ghostArgs);
     };
@@ -304,7 +306,7 @@ export class View {
     this.resumeRise.clear();
     // Meshy-Modelle, die das neue Spiel (noch) nicht braucht, aus dem Grafikspeicher nehmen;
     // sie werden bei Bedarf neu geladen. Gebraucht = Gebäudearten im neuen Spiel (geladener Spielstand).
-    this.lib.release(new Set(g.buildings.map((b) => modellArt(b.type))));
+    this.lib.release(new Set(g.buildings.map((b) => b.type)));
     // getönte Vorschau-Oberflächen gehören zu den alten Modellkopien
     this.setGhost(null);
     for (const [a, b] of this.ghostTint.values()) { a.dispose(); b.dispose(); }
@@ -783,7 +785,7 @@ export class View {
   // ---------- Gebäude ----------
 
   private facing(b: { type: BuildingId; x: number; y: number; id: number; rot?: number }): number {
-    return dorfRichtung(this.g, b) ?? this.facingAt(b.type, b.x, b.y, turnOf(b));
+    return siedlungRichtung(this.g, b) ?? this.facingAt(b.type, b.x, b.y, turnOf(b));
   }
 
   /**
@@ -854,7 +856,7 @@ export class View {
     const mesh: THREE.Object3D = glb ?? new THREE.Mesh(model.geo, this.mat);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
-    mesh.position.set(b.x + d.size / 2, this.groundY(b.x, b.y, d.size), b.y + d.size / 2);
+    mesh.position.set(b.x + d.size / 2, fussHoehe(b.type, this.groundY(b.x, b.y, d.size), this.terrain.heightAt(b.x + d.size / 2, b.y + d.size / 2)), b.y + d.size / 2);
     mesh.rotation.y = isGate && mask ? Math.PI / 2 : this.facing(b);
     mesh.userData.id = b.id;
     mesh.visible = this.g.seen[this.g.idx(b.x, b.y)] === 1;
@@ -863,7 +865,8 @@ export class View {
     // Fahnen in Besitzerfarbe (gemeinsam für alle Gebäude gezeichnet, siehe marks.ts)
     mesh.updateMatrixWorld(true);
     const marks: MarkDef[] = [];
-    if (glb) { if (!this.g.players[b.owner]?.natives) marks.push(this.ownerMark(glb, b)); } // Dörfer tragen keine Spielerfarben
+    if (this.g.players[b.owner]?.natives || nestBau(b.type)) { /* Dörfer und Piraten tragen keine Spielerfarben (Flaggen des Nests: nest.ts) */ }
+    else if (glb) marks.push(this.ownerMark(glb, b));
     else for (const [fx, fy, fz] of model.flags ?? []) {
       const p = mesh.localToWorld(new THREE.Vector3(fx, fy, fz));
       marks.push({ cloth: Cloth.Flag, x: p.x, y: p.y, z: p.z, scale: 1, pole: Pole.None, px: 0, py: 0, pz: 0 });

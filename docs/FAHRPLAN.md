@@ -18,7 +18,7 @@ Akt 2 und 3 werden **erst nach Akt 1** gebaut. Vorher gibt es dafür ein eigenes
 | Alle Waren und Ketten (Nahrung, Stoffe, Alkohol, Tabak, Gewürze, Kakao, Kleidung, Schmuck, Holz, Stein, Erz, Eisen, Gold, Waffen) | ✅ drin |
 | Fünf Stufen mit Bedürfnissen und Freischaltungen, Steuern, Bilanz | ✅ drin |
 | Feuer, Pest, Diebe, Dürre, Schatzfund (Feuerwehr, Arzt, Galgen) | ✅ drin |
-| Mauern, Türme, Burgen, vier Soldatenarten, Schiffe mit Kanonen, Belagerung, Eroberung, Piraten, Diplomatie | ✅ drin, seit M2 mit Piratennest, Bestechen, Handelsvertrag, Geschenken und Tribut (eigene Modelle fürs Nest folgen) |
+| Mauern, Türme, Burgen, vier Soldatenarten, Schiffe mit Kanonen, Belagerung, Eroberung, Piraten, Diplomatie | ✅ drin, seit M2 mit Piratennest, Bestechen, Handelsvertrag, Geschenken und Tribut; das Nest hat ein eigenes Aussehen |
 | Händlerschiff, Aufträge, Handelsrouten | ✅ drin |
 | Sichtbare Felder und Weiden, nachgepflanzter Wald (L4) | ✅ fertig, auch für die Computergegner (gleiche Preise und Regeln); Arbeiter auf den Feldern kommen mit den Figuren (G3b) |
 | Ureinwohner mit Dörfern und Tauschhandel (S4) | 🟡 spielbar, Dörfer mit eigenem Aussehen; Bewohner folgen mit den Figuren |
@@ -36,7 +36,7 @@ Akt 2 und 3 werden **erst nach Akt 1** gebaut. Vorher gibt es dafür ein eigenes
 1. ✅ Große Inseln (Version 11), Gegner (Version 12), Felder und Weiden (Version 13), Ureinwohner (Version 14).
 2. 🔧 Figuren-Probe freigegeben, Welle 1 in Arbeit: alle Figuren, Soldaten und Tiere, dann die 16 fehlenden Gebäude.
 3. ✅ Felder und Weiden (L4); offen: Leben in der Stadt (G3b).
-4. Ureinwohner (S4: Spielregeln und Dörfer fertig, Bewohner folgen), ✅ Piratennest und Diplomatie (M2; eigene Modelle fürs Nest folgen).
+4. Ureinwohner (S4: Spielregeln und Dörfer fertig, Bewohner folgen), ✅ Piratennest (mit eigenem Aussehen) und Diplomatie (M2).
 5. Prestigebauten, Plätze, Flüsse und Brücken (L3/L5).
 6. Punkte, Ziele und Ende (S5), Szenarien (F2), Klänge (A1), Landschaft (G4), Feinschliff.
 
