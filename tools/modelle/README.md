@@ -154,6 +154,8 @@ PAKETE=<ordner mit npm-paketen> node tools/modelle/bauten/einbauen.mjs <ordner> 
 
 - `oberflaechen.py`: die gemeinsamen Streifen (1024 × 4096, 512 Bildpunkte je Feld): Bruchstein, Quader, Putz, Backstein, Balken, Bretter, Ziegel, Schindeln, Pflaster, Fels, Tuch, Eisen, Fell, Fleisch, Erz, Gold, Wasser, Fenster, Türen und mehr. Alles gerechnet (etwa 20 Sekunden). Der Platz ist voll; Neues über Punktfarben auf `glatt`, `tuch`, `bretter`.
 - `baukasten.py` (`Werk`): `wand` mit Öffnungen, `fachwerk`, `giebel`, `ecke`, `satteldach`, `pultdach`, `schornstein` (merkt sich den Rauchpunkt), `fenster`, `tuer`, `bretterwand`, `felswand`, `brocken`, `steinblock`, `plane`, `tuchbahn`, `fass`, `kiste`, `sack`, `korb`, `rad`, `leiter`, `handkarren`, `gras`, `umriss` (ausgesägtes Brett), `wimpelmast` (dort hängt die Fahne in Besitzerfarbe).
+- Ebenfalls in `baukasten.py`: `walmdach` (auch mit gekappten Giebeln), `kegeldach`, `bogenwand` (Bogengang), `blank` (blankes Metall mit gemaltem Glanz) und Dächer aus Stroh (`art='stroh'`). Punktfarbe + 4 (`GLUT`) heißt: glüht, bekommt keinen Schatten und keinen Schmutz.
+- `werkstaetten.py`: Schmieden, Büchsenmacher, Schneiderei, Goldschmied, Rumbrennerei und Badehaus, dazu Zubehör (Amboss, Werkzeug, Schwert, Muskete, Kleiderpuppe, Pokal, liegendes Fass, runde Kamine, Hecke).
 - `modelle.py`: ein Gebäude je Funktion, eingetragen in `MODELLE`; Grundstücke größer als 2 × 2 in `FELDER`. Vorderseite −y, Boden z = 0, ein Feld = 1, ein Mensch ist 0,5 hoch; Mauern reichen bis −0,45 (Hang). Was über das Grundstück ragt, wird beim Bauen gleichmäßig verkleinert.
 - Raucht der Betrieb, muss seine Art in `SMOKE_STYLE` (`src/render/citysigns.ts`) stehen.
 

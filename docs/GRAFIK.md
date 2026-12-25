@@ -105,7 +105,21 @@ Marktplatz, Weberei, Jagdhütte, Fleischerei, Steinbruch, Erzmine, Tiefe Erzmine
 - **Gemessen** (Welt 5, 1100 × 620, gleiche Stadt mit den alten Code-Modellen und mit den neuen; am Testrechner): Zeichenaufrufe unverändert (Stadt 91 → 91, Bergwerke 71 → 71, fern 75 → 75). Dreiecke Stadt 415 000 → 479 000, Bergwerke 489 000 → 575 000, fern 424 000 → 488 000. Drei Bilder mehr im Grafikspeicher, gleich viele für ein oder alle neuen Gebäude. Je Gebäude: Jagdhütte 11 200 Dreiecke, Steinbruch 16 200, Goldmine 16 900, Fleischerei 17 200, Tiefe Erzmine 17 600, Erzmine 17 900, Weberei 19 100, Marktplatz 22 600 (zum Vergleich: Bäckerei 15 800, Kontor 26 500). Bildrate auf dem iPhone noch nicht gemessen.
 - **Bilder und Messung:** `PORT=4195 node scripts/bauten-bilder.mjs <ordner>` (kleine Stadt neben vorhandenen Modellen und Bergwerke am Hang; `--manifest=<alte manifest.json>` für den Vergleich).
 
+## Selbst modellierte Gebäude, zweites Los (G5c, Stand 25.12.2026)
+Werkzeugschmiede, Schwertschmiede, Büchsenmacher, Schneiderei, Goldschmied, Rumbrennerei und Badehaus. Gleiche Bausteine und dieselbe Bilder-Datei `bau-stoff.glb` wie das erste Los (unverändert), wieder kein Rot und kein Blau an Tüchern.
+- **Jedes ist am Umriss und am Dach zu erkennen:**
+  - **Werkzeugschmiede:** niedriges Steinhaus mit grauem Schindeldach, offener Halle mit Esse und dickem Steinkamin; Amboss, Wassertrog, Kohlenkasten, Wagenrad, Schaufeln.
+  - **Schwertschmiede:** hohes Backstein-Fachwerk mit dunklem Ziegeldach und zwei runden Kaminen; gekreuzte Schwerter am Giebel, Schwertständer, Schleifstein, Rüstung.
+  - **Büchsenmacher:** breites ockerfarbenes Haus mit orangem Dach, gekappten Giebeln und Gauben; Musketen im Ständer und über der Tür, Bohrbank für Läufe, Zielscheibe.
+  - **Schneiderei:** schmales hohes Fachwerkhaus; goldene Schere, Kleiderpuppen, Zuschneidetisch, Stoffregal, Leine mit Kleidern.
+  - **Goldschmied:** helles Steinhaus mit Treppengiebel, Rundturm und Schieferdach; Ring als Schild, Auslage mit Pokalen und Tellern, Truhe, Eisenzaun.
+  - **Rumbrennerei:** weißes Pflanzerhaus mit Strohdach und Veranda, hoher runder Schlot; kupferne Brennblase mit Kühlfass, Fässerstapel, Zuckerrohr und Walzenpresse.
+  - **Badehaus (3 × 3):** Halle mit grüner Kupferkuppel, zwei Flügel mit Bogengängen, dazwischen ein Hof mit Becken, Wasserspeiern, Liegen und Zubern unter Stoffdächern.
+- **Rauch:** Die Schornsteine rauchen wie bei den anderen Betrieben nur bei Arbeit; aus dem Badehaus steigt immer leichter Dampf (`SMOKE_STYLE` und `smokeStrength` in `src/render/citysigns.ts`).
+- **Gemessen** (Welt 5, 1100 × 620, gleiche Stadt mit allen sieben, vorher Code-Modelle; am Testrechner): Zeichenaufrufe Stadt 94 → 93, fern 78 → 77. Dreiecke Stadt 403 000 → 573 000, fern 412 000 → 582 000 (also zusammen 170 000 mehr, wenn alle sieben im Bild stehen). Bilder im Grafikspeicher unverändert (30). Je Gebäude: Werkzeugschmiede 18 700 Dreiecke, Schwertschmiede 19 300, Büchsenmacher 19 400, Rumbrennerei 25 300, Schneiderei 26 400, Goldschmied 26 400, Badehaus 36 500. Dateien 0,34 bis 0,66 MB. Bildrate auf dem iPhone noch nicht gemessen.
+- **Bilder:** `scripts/bauten-bilder.mjs` kennt jetzt `--stadt=<Gebäude, mit Komma>` und `--rauch=1` (alle Betriebe arbeiten).
+
 ## Nächste Grafik-Schritte
 - Figuren und Tiere: Probe (Arbeiter, Soldat, Schaf) liegt in `public/models/figuren/`, vom Nutzer am 24.12.2026 freigegeben, Einbau läuft. Dazu die übrigen Menschen und Tiere, alle mit Skelett und Bewegungen.
-- Die zehn noch fehlenden Gebäude selbst modellieren (Liste in `docs/OFFEN.md`, G5c).
+- Die drei noch fehlenden Plantagen (Kakao, Baumwolle, Gewürze) selbst modellieren (`docs/OFFEN.md`, G5c).
 - Test auf dem iPhone des Nutzers (Grafikspeicher, Bildrate, Akku).

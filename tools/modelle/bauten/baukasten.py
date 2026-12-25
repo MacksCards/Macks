@@ -364,10 +364,16 @@ class Werk(Bau):
             self.quader(x - b / 2 - 0.05, y - 0.13, -0.05, b + 0.10, 0.13 + min(tief, 0.02), z + 0.05 - 0.004, fase=0.008, farbe=0.95)
 
     # ---------- Dächer ----------
-    def dachflaeche(self, fl, fr, tl, tr, art='ziegel', breite=0.064, reihe=0.078, durch=0.018, dick=0.016, farbe=1.0, moos=0.35, wirr=1.0, ausschnitt=None, unten=True):
+    def dachflaeche(self, fl, fr, tl, tr, art='ziegel', breite=0.064, reihe=0.078, durch=0.018, dick=0.016, farbe=1.0, moos=0.35, wirr=1.0, ausschnitt=None, unten=True, schraeg=None):
         """Dachseite aus einzeln gelegten Ziegeln/Schindeln: fl, fr = First links/rechts, tl, tr = Traufe links/rechts (von außen gesehen).
-        durch = Durchhang in der Mitte, ausschnitt(x, y, z) → True lässt Ziegel weg (Gaube, Schornstein)."""
+        durch = Durchhang in der Mitte, ausschnitt(x, y, z) → True lässt Ziegel weg (Gaube, Schornstein).
+        schraeg: Trapez oder Dreieck (Walm, Kegel) – die Ziegel behalten ihre Breite und werden an den Graten schräg geschnitten."""
         fl, fr, tl, tr = (V3(p, float) for p in (fl, fr, tl, tr))
+        if schraeg:
+            q_, w_ = einheit(tr - tl), np.linalg.norm(tr - tl)
+            al, ar = (fl - tl) @ q_ / w_, (tr - fr) @ q_ / w_
+            fl, fr = fl - q_ * al * w_, fr + q_ * ar * w_
+            links, rechts = (lambda t: al * (1 - np.clip(t, 0, 1))), (lambda t: 1 - ar * (1 - np.clip(t, 0, 1)))
         quer = einheit((tr - tl) + (fr - fl))
         ab = ((tl - fl) + (tr - fr)) / 2
         nr = einheit(np.cross(ab, quer))
@@ -396,7 +402,7 @@ class Werk(Bau):
         if not ziegel:       # Schindeln ungleich breit
             pass
         t1 = (J + 1) / nz + r.normal(0, 0.05 * wirr, K) / nz * (1 if ziegel else 1.8)
-        rutsch = r.random(K) < 0.012 * wirr
+        rutsch = r.random(K) < (0 if art == 'stroh' else 0.012 * wirr)
         t1 = t1 + rutsch * r.uniform(0.15, 0.4, K) / nz
         t1 = np.where(J == nz - 1, np.maximum(t1, 1.0), t1)
         t0 = np.maximum(t1 - 1.35 / nz, 0.0)
@@ -410,6 +416,15 @@ class Werk(Bau):
         s = S[:, :1] + (S[:, 1:] - S[:, :1]) * (-0.004 + 1.008 * q[None])
         s0, s1 = s, s + ((r.normal(0, 0.06, K) * wirr) / ns)[:, None] * (0 if ziegel else 1)
         tt1 = t1[:, None] + dreh[:, None] * (q[None] - 0.5) * breite / l
+        if art == 'stroh':      # Strohbündel greifen seitlich weit übereinander, Spitzen ungleich lang
+            s0 = S[:, :1] + (S[:, 1:] - S[:, :1]) * (-0.15 + 1.3 * q[None])
+            s1 = S[:, :1] + (S[:, 1:] - S[:, :1]) * (-0.42 + 1.84 * q[None])
+            tt1 = tt1 + r.normal(0.02, 0.10, tt1.shape) / nz
+            if not schraeg:
+                s0, s1 = np.clip(s0, 0, 1), np.clip(s1, -0.008, 1.008)
+        if schraeg:
+            weg |= (S[:, 1] <= links(t1) + 0.1 / ns) | (S[:, 0] >= rechts(t1) - 0.1 / ns)
+            s0, s1 = np.clip(s0, links(t0)[:, None], np.maximum(links(t0), rechts(t0))[:, None]), np.clip(s1, links(t1)[:, None], rechts(t1)[:, None])
         if ziegel:
             bogen = V3([0.0, 0.62, 0.25]) * dick * 0.9
         else:
@@ -431,6 +446,13 @@ class Werk(Bau):
         U = (bx[:, None] + 2 + (px - 4) * q[None]) / 512
         vv = lambda y: 1 - (np.clip(y, self.bild.RAND, None) - self.bild.RAND) / hh  # noqa: E731
         va, vb = vv(by + ph_ * 0.06), vv(by + ph_ - 3)
+        VV = np.stack([va, vb], -1)[:, :, None]
+        UU = np.stack([U, U], 1)
+        if art == 'stroh':      # Halme laufen den Hang hinunter: Bild quer gelegt
+            hs = self.bild.hoehe('stroh')
+            u0, v0, br = r.uniform(0, 2, K), r.uniform(0, 1, K), min(0.95, breite / hs)
+            UU = np.stack([np.stack([u0 + d] * n, -1) for d in (0.0, 1.35 * reihe)], 1)
+            VV = np.broadcast_to((v0 * (1 - br))[:, None, None] + br * q[None, None], (K, 2, n))
         # Farbe: jeder Ziegel anders, dazu große Flecken; unten und am Rand dunkler, Moos auf der Schattenseite
         fl_ = 0.5 + 0.5 * np.sin(mitte[:, 0] * 3.1 + mitte[:, 1] * 2.3 + ph[2]) * np.sin(mitte[:, 2] * 5 + mitte[:, 0] * 1.7 + ph[3])
         c = np.asarray(farbe, float) * np.ones((K, 3)) * (0.86 + 0.16 * fl_ + r.normal(0, 0.055, K))[:, None]
@@ -440,19 +462,21 @@ class Werk(Bau):
         c = np.where(flick[:, None], np.minimum(c * 1.22, 1.0), c)
         c = np.clip(c, 0, 1)[keep]
         C = np.stack([c * 0.80, c], 1)[:, :, None] * np.ones((1, 1, n, 1))
-        self.viele(top[keep], np.stack([U, U], 1)[keep], np.stack([va, vb], -1)[keep][:, :, None], art, C, aussen=nr)
+        self.viele(top[keep], UU[keep], VV[keep], art, C, aussen=nr)
         N = np.broadcast_to(einheit(ab), lip[keep].shape)
-        self.viele(lip[keep], np.stack([U, U], 1)[keep], np.stack([vb + 0.03, vb], -1)[keep][:, :, None], art, c * 0.72, N=N)
+        self.viele(lip[keep], UU[keep] if art == 'stroh' else np.stack([U, U], 1)[keep], VV[keep] if art == 'stroh' else np.stack([vb + 0.03, vb], -1)[keep][:, :, None], art, c * 0.72, N=N)
         # dunkle Lage darunter, damit nirgends Licht durchscheint, und Bretter von unten
         m1, m2 = (13, 7) if ausschnitt is not None else (5, 4)
         gs, gt = np.meshgrid(np.linspace(0, 1, m1), np.linspace(0, 1, m2))
+        if schraeg:
+            gs = links(gt) + (rechts(gt) - links(gt)) * gs
         G = ort(gs, gt)
         zelle = lambda A: np.stack([np.stack([A[:-1, :-1], A[:-1, 1:]], 2), np.stack([A[1:, :-1], A[1:, 1:]], 2)], 2).reshape((-1, 2, 2) + A.shape[2:])  # noqa: E731
         Z = zelle(G)
         da = np.ones(len(Z), bool)
         if ausschnitt is not None:
             da = V3([not any(ausschnitt(*p) for p in list(z.reshape(-1, 3)) + [z.mean((0, 1))]) for z in Z])
-        self.viele((Z - nr * 0.005)[da], zelle(gs * w)[da], 0.5, 'balken', 0.25, N=nr)
+        self.viele((Z - nr * 0.005)[da], zelle(gs * w)[da], 0.5, *(('stroh', 0.45) if art == 'stroh' else ('balken', 0.25)), N=nr)
         if unten:
             self.viele((Z - nr * 0.03)[da], zelle(gt * l)[da], zelle(gs * 0.96 + 0.02)[da], 'bretter', 0.55, N=-nr)
             # Traufbrett
@@ -469,20 +493,32 @@ class Werk(Bau):
         a, b = V3(first, float), V3(traufe, float)
         self.balken(a, b + (b - a) * 0.02, dick, hoch, farbe, hoch=(0, 0, 1))
 
-    def firstziegel(self, a, b, r=0.036, art='ziegel', durch=0.018, farbe=1.0, lang=0.10):
+    def firstziegel(self, a, b, r=0.036, art='ziegel', durch=0.018, farbe=1.0, lang=0.10, brettfarbe=0.95):
         """Firstziegel: halbrunde Hohlziegel, jeder überdeckt den nächsten (Schindeldach: zwei Bretter)."""
         a, b = V3(a, float), V3(b, float)
         l = np.linalg.norm(b - a)
         t = einheit(b - a)
         q = einheit(np.cross(t, [0, 0, 1.0]))
         senk = lambda s: durch * 0.55 * np.sin(np.pi * np.clip(s, 0, 1))  # noqa: E731
+        if art == 'stroh':       # Strohwulst, mit Seilen gebunden
+            k = np.linspace(0, 1, 7)
+            K = a + (b - a) * k[:, None] - V3([0, 0, 1.0]) * (senk(k) + r * 0.25)[:, None]
+            self.rohr(K, r * 1.05, 'stroh', 8, 6, farbe, v=(0.05, 0.95), unruhe=0.05)
+            for i in range(1, max(2, int(l / 0.13))):
+                m = K[0] + (K[-1] - K[0]) * i / max(2, int(l / 0.13)) - V3([0, 0, senk(i / max(2, int(l / 0.13)))])
+                w = np.linspace(-0.3, np.pi + 0.3, 7)
+                self.rohr(m + r * 1.12 * (np.cos(w)[:, None] * q + np.sin(w)[:, None] * V3([0, 0, 1.0])), 0.0055, 'seil', 4, 6, 0.9, v=(.15, .85), deckel=False)
+            return
         if art != 'ziegel':
             for s in (-1, 1):
                 m = (a + b) / 2 - V3([0, 0, senk(0.5)])
                 nn = einheit(q * s * 0.62 + V3([0, 0, 1.0]))
                 e = q * s * 0.030
-                self.brettle(a + e - [0, 0, .008], m + e - [0, 0, .008], 0.085, 0.014, nn, 0.95)
-                self.brettle(m + e - [0, 0, .008], b + e - [0, 0, .008], 0.085, 0.014, nn, 0.95)
+                if np.ndim(brettfarbe):       # Bleiblech statt Brettern (Schiefer, Kupfer)
+                    self.brett(a + e * 0.8 - [0, 0, .008], b + e * 0.8 - [0, 0, .008], 0.058, 0.010, nn, 'glatt', brettfarbe, (0.1, 0.8))
+                    continue
+                self.brettle(a + e - [0, 0, .008], m + e - [0, 0, .008], 0.085, 0.014, nn, brettfarbe)
+                self.brettle(m + e - [0, 0, .008], b + e - [0, 0, .008], 0.085, 0.014, nn, brettfarbe)
             return
         n = max(2, int(round(l / lang)))
         w = np.linspace(-0.12, np.pi + 0.12, 6)
@@ -502,13 +538,13 @@ class Werk(Bau):
             self.gitter(P[:2], u[None], v[:2, None], art, c, normal=np.broadcast_to(nn, (2, 6, 3)))
             self.gitter(P[1:], u[None], v[1:, None], art, c * 0.6, normal=t)
 
-    def satteldach(self, x0, x1, y0, y1, z_traufe, z_first, art='ziegel', achse='x', ueber=0.07, giebel=0.06, farbe=1.0, first=0.5, durch=0.018, ausschnitt=None, sparren=True, moos=0.35, wirr=1.0, seiten=(1, 1), **kw):
+    def satteldach(self, x0, x1, y0, y1, z_traufe, z_first, art='ziegel', achse='x', ueber=0.07, giebel=0.06, farbe=1.0, first=0.5, durch=0.018, ausschnitt=None, sparren=True, moos=0.35, wirr=1.0, seiten=(1, 1), firstfarbe=0.95, ortgang=(1, 1), **kw):
         """Satteldach über dem Rechteck; achse = Richtung des Firsts. z_traufe = Höhe an der Hauswand."""
         if achse == 'y':
             # gedreht bauen: Haus um −90° in ein x-Dach legen
             with self.an(0, 0, 0, 90):
                 k = (lambda x, y, z: ausschnitt(-y, x, z)) if ausschnitt else None
-                self.satteldach(y0, y1, -x1, -x0, z_traufe, z_first, art, 'x', ueber, giebel, farbe, 1 - first, durch, k, sparren, moos, wirr, seiten[::-1], **kw)
+                self.satteldach(y0, y1, -x1, -x0, z_traufe, z_first, art, 'x', ueber, giebel, farbe, 1 - first, durch, k, sparren, moos, wirr, seiten[::-1], firstfarbe, ortgang, **kw)
             return
         xa, xb = x0 - giebel, x1 + giebel
         yf = y0 + (y1 - y0) * first
@@ -523,7 +559,7 @@ class Werk(Bau):
                 self.dachflaeche(fa, fb, tl, tr, art, durch=durch, ausschnitt=ausschnitt, farbe=farbe, moos=moos, wirr=wirr, **kw)
             else:
                 self.dachflaeche(fb, fa, tr, tl, art, durch=durch, ausschnitt=ausschnitt, farbe=farbe, moos=moos * 1.3, wirr=wirr, **kw)
-            for x in (xa + 0.004, xb - 0.004):
+            for x in [x for x, ja in zip((xa + 0.004, xb - 0.004), ortgang) if ja]:
                 self.ortgang((x, yf, z_first - 0.026), (x, yt, zt - 0.022))
             if sparren:
                 for x in np.arange(x0 + 0.06, x1, 0.13):
@@ -531,7 +567,7 @@ class Werk(Bau):
                     if ausschnitt is not None and ausschnitt(x, yt, zt):
                         continue
                     self.balken(e, e + V3([0, -s * 0.13, st * 0.13]), 0.026, 0.034, 0.9)
-        self.firstziegel(fa + [0, 0, 0.004], fb + [0, 0, 0.004], art=art, durch=durch, farbe=farbe)
+        self.firstziegel(fa + [0, 0, 0.004], fb + [0, 0, 0.004], art=art, durch=durch, farbe=farbe, brettfarbe=firstfarbe)
 
     def pultdach(self, x0, x1, y_hoch, y_tief, z_hoch, z_tief, art='ziegel', rand=0.05, **kw):
         """Pultdach, fällt von y_hoch nach y_tief ab."""
@@ -540,6 +576,102 @@ class Werk(Bau):
         self.dachflaeche((a, y_hoch, z_hoch), (b, y_hoch, z_hoch), (a, y_tief, z_tief), (b, y_tief, z_tief), art, **kw)
         for x in (x0 - rand + 0.004, x1 + rand - 0.004):
             self.ortgang((x, y_hoch, z_hoch - 0.022), (x, y_tief, z_tief - 0.022), hoch=0.04)
+
+    def walmdach(self, x0, x1, y0, y1, z_traufe, z_first, walm=0.3, art='ziegel', ueber=0.07, farbe=1.0, krueppel=0.0, durch=0.010, moos=0.35, wirr=1.0, sparren=True, enden=(1, 1), giebel=0.05, brettfarbe=0.95, **kw):
+        """Walmdach, First längs x. walm = wie weit der First hinter der Hauswand endet. krueppel 0 … 1: unterer Teil des Giebels bleibt stehen
+        (Krüppelwalm: 0,5 = Walm nur in der oberen Hälfte). enden = an welcher Seite (links, rechts) gewalmt wird, sonst Giebel."""
+        ym = (y0 + y1) / 2
+        st = (z_first - z_traufe) / ((y1 - y0) / 2)
+        yt0, yt1, zt = y0 - ueber, y1 + ueber, z_traufe - st * ueber
+        zk = zt + (z_first - zt) * krueppel                  # Höhe der Walmtraufe
+        halb = (z_first - zk) / st                            # halbe Breite des Walms dort
+        XA, XB = x0 - (giebel if krueppel or not enden[0] else ueber), x1 + (giebel if krueppel or not enden[1] else ueber)
+        fa, fb = V3([x0 + walm if enden[0] else XA, ym, z_first]), V3([x1 - walm if enden[1] else XB, ym, z_first])
+        n = dict(art=art, farbe=farbe, durch=durch, wirr=wirr, **kw)
+        for s in (-1, 1):
+            yt = yt0 if s < 0 else yt1
+            L, R = (fa, fb) if s < 0 else (fb, fa)
+            TL, TR = V3([XA if s < 0 else XB, yt, zt]), V3([XB if s < 0 else XA, yt, zt])
+            if krueppel:
+                # oberer Teil Trapez, unterer Teil volles Rechteck; Fuge liegt auf einer Ziegelreihe
+                yk = ym + s * halb
+                ML, MR = V3([TL[0], yk, zk]), V3([TR[0], yk, zk])
+                self.dachflaeche(ML, MR, TL, TR, moos=moos * (1 if s < 0 else 1.3), **n)
+                self.dachflaeche(L, R, ML - V3([0, -s * 0.012, 0.012 * st]), MR - V3([0, -s * 0.012, 0.012 * st]), moos=moos, schraeg=True, unten=False, **n)
+            else:
+                self.dachflaeche(L, R, TL, TR, moos=moos * (1 if s < 0 else 1.3), schraeg=True, **n)
+            if sparren:
+                for x in np.arange(x0 + 0.06, x1, 0.13):
+                    e = V3([x, yt - s * 0.02, zt - 0.046 + st * 0.02])
+                    self.balken(e, e + V3([0, -s * 0.13, st * 0.13]), 0.026, 0.034, 0.9)
+        for s, F, an in ((-1, fa, enden[0]), (1, fb, enden[1])):
+            X = XA if s < 0 else XB
+            if not an:
+                for yt in (yt0, yt1):
+                    self.ortgang((X - s * 0.004, ym, z_first - 0.026), (X - s * 0.004, yt, zt - 0.022))
+                continue
+            A, B_ = V3([X, ym - s * -halb, zk]), V3([X, ym - s * halb, zk])       # von außen gesehen links, rechts
+            self.dachflaeche(F, F, A, B_, moos=moos, schraeg=True, unten=not krueppel, **n)
+            for p in (A, B_):
+                self.firstziegel(p + [0, 0, 0.010], F + [0, 0, 0.004], 0.030, art=art, durch=0, farbe=farbe, brettfarbe=brettfarbe)
+            if krueppel:
+                for yt, q in ((yt0, ym - halb), (yt1, ym + halb)):
+                    self.ortgang((X - s * 0.004, q, zk - 0.024), (X - s * 0.004, yt, zt - 0.022))
+        self.firstziegel(fa + [0, 0, 0.006], fb + [0, 0, 0.006], art=art, durch=durch, farbe=farbe, brettfarbe=brettfarbe)
+
+    def kegeldach(self, x, y, r, z0, z1, seiten=10, art='schindel', farbe=1.0, breite=0.055, reihe=0.06, winkel=0.0, **kw):
+        """Spitzes Turmdach aus schmalen Dreiecken."""
+        w = np.radians(winkel) + np.arange(seiten + 1) / seiten * 2 * np.pi
+        for a, c in zip(w[:-1], w[1:]):
+            p, q = V3([x + np.cos(a) * r, y + np.sin(a) * r, z0]), V3([x + np.cos(c) * r, y + np.sin(c) * r, z0])
+            self.dachflaeche((x, y, z1), (x, y, z1), p, q, art, breite, reihe, durch=0, farbe=farbe, schraeg=True, **kw)
+
+    # ---------- Bögen ----------
+    def bogenwand(self, x0, x1, z0, z1, boegen, streifen='bruchstein', farbe=1.0, offen=(), tief=0.05, laibung='quader', steine=0.045, y=0.0, hinten=None, stein='quader', steinfarbe=1.0, **kw):
+        """Wand mit Rundbögen: boegen = (Mitte x, Breite, Boden z, Kämpferhöhe z[, Bogenhöhe]); steine = Höhe der Keilsteine (0 = keine).
+        hinten = Farbe einer Rückwand in der Öffnung (dunkler Raum)."""
+        B_ = [(m, w, a, k, (r[0] if r else w / 2)) for m, w, a, k, *r in boegen]
+        self.wand(x0, x1, z0, z1, streifen, farbe, [(m - w / 2, m + w / 2, a, k + h) for m, w, a, k, h in B_] + list(offen), tief=tief, laibung=laibung, y=y, **kw)
+        hs = self.bild.hoehe(streifen)
+        for m, w, a, k, h in B_:
+            t = np.linspace(0, np.pi, 13)
+            X, Z = m - np.cos(t) * w / 2, k + np.sin(t) * h
+            u0 = self.r.uniform(0, 1)
+            P = np.stack([np.c_[X, np.full(13, y), Z], np.c_[X, np.full(13, y), np.full(13, k + h)]])
+            self.gitter(P, (X + u0)[None], np.clip(1 - (k + h - P[..., 2]) / hs, 0, 1), streifen, farbe, normal=(0, -1, 0))
+            hl = self.bild.hoehe(laibung)
+            P = np.stack([np.c_[X, np.full(13, y), Z], np.c_[X, np.full(13, y + tief), Z]])
+            N = np.stack([np.c_[np.cos(t), t * 0, -np.sin(t)]] * 2)
+            self.gitter(P, (t * w / 2)[None], V3([[0.1], [min(0.9, 0.1 + tief / hl)]]), laibung, np.asarray(farbe) * 0.75, normal=N)
+            if hinten is not None:
+                self.viereck((m - w / 2, y + tief, a), (m + w / 2, y + tief, a), (m + w / 2, y + tief, k + h), (m - w / 2, y + tief, k + h), 'glatt', (0, 1), (0.1, 0.9), hinten)
+            if steine:
+                n = max(5, int(round(np.pi * w / 2 / 0.055)) | 1)
+                g = np.linspace(0, np.pi, n + 1)
+                for i in range(n):
+                    a0, a1 = g[i] + 0.02, g[i + 1] - 0.02
+                    schl = i == n // 2
+                    st_ = steine * (1.25 if schl else self.r.uniform(0.92, 1.08))
+                    v = 0.013 * (1.6 if schl else self.r.uniform(0.7, 1.2))
+                    e = lambda q, d, yy: V3([m - np.cos(q) * (w / 2 + d), yy, k + np.sin(q) * (h + d)])  # noqa: E731,B023
+                    A = [e(a0, 0, y - v), e(a1, 0, y - v), e(a1, st_, y - v), e(a0, st_, y - v)]
+                    D = [e(a0, 0, y), e(a1, 0, y), e(a1, st_, y), e(a0, st_, y)]
+                    c = np.asarray(steinfarbe) * self.r.uniform(0.84, 1.06)
+                    u = self.r.integers(0, 8) * 0.25 + 0.02
+                    self.gitter(V3([[A[0], A[1]], [A[3], A[2]]]), V3([[u, u + 0.12], [u, u + 0.12]]), V3([[0.1, 0.1], [0.8, 0.8]]), stein, c, normal=(0, -1, 0))
+                    mi = np.mean(A, 0)
+                    for p, q in ((0, 1), (1, 2), (2, 3), (3, 0)):
+                        nn = (A[p] + A[q]) / 2 - mi
+                        self.gitter(V3([[A[p], A[q]], [D[p], D[q]]]), V3([[u, u + 0.1]] * 2), V3([[0.9, 0.9], [0.8, 0.8]]), stein, c * 0.9, normal=nn)
+
+    # ---------- Blankes Metall ----------
+    def blank(self, mitte, profil, farbe, seiten=16, oval=1.0, glanz=1.0, von=-120.0):
+        """Drehkörper aus poliertem Metall (Kupfer, Gold, Stahl): Himmel oben, dunkler Streifen am Horizont, heller Strich an einer Seite – in die Farbe gemalt."""
+        p = V3(profil, float)
+        w = np.linspace(0, 2 * np.pi, seiten + 1)
+        d = np.gradient(p, axis=0)
+        n = einheit(np.c_[d[:, 1], -d[:, 0]] + 1e-9)
+        self.dreh(mitte, profil, 'glatt', seiten, metallton(farbe, n[:, 1:] * np.ones_like(w)[None], np.cos(w - np.radians(von))[None] * np.abs(n[:, :1]), glanz), v=(0.1, 0.9), oval=oval)
 
     # ---------- Schornstein ----------
     def schornstein(self, x, y, z0, z1, b=0.17, t=None, art='backstein', kopf=0.03, toepfe=1, farbe=1.0, rauch=True):
@@ -883,6 +1015,15 @@ class Werk(Bau):
         self.rohr([(x, y, z0), (x, y, z1)], (r, r * 0.75), 'balken', 6, 2, 1.3, v=(0.1, 0.6))
         self.kugel((x, y, z1 + r * 0.8), r * 1.5, 'glatt', ton('#b9924a'), 6, 4)
         self.fahne = self.ort(x, y, z1)
+
+
+def metallton(farbe, oben, licht, glanz=1.0):
+    """Gemalter Glanz: oben = Normale nach oben (−1 … 1), licht = wie sehr die Stelle zur hellen Seite zeigt."""
+    c = np.asarray(farbe, float)
+    k = 0.50 + 0.36 * np.clip(oben, 0, 1) - 0.24 * np.clip(-oben, 0, 1) - 0.24 * np.exp(-((oben + 0.05) / 0.25) ** 2) * (1 - np.clip(licht, 0, 1)) - 0.12 * np.clip(-licht, 0, 1)
+    hell = np.clip((licht - 0.66) / 0.34, 0, 1) ** 2.6 * 0.70 * glanz
+    k, hell = np.broadcast_arrays(k, hell)
+    return np.clip(c * (k[..., None] * 1.35) * (1 - hell[..., None]) + (c * 0.75 + 0.42) * hell[..., None], 0, 1)
 
 
 def bruch(P, saat, zelle=0.17):

@@ -26,7 +26,7 @@ Akt 2 und 3 werden **erst nach Akt 1** gebaut. Vorher gibt es dafür ein eigenes
 | Szenarien (F2) | ❌ fehlt |
 | Prestigebauten Palast, Kathedrale, Denkmal; Plätze; Anlegesteg; Flüsse und Brücken (L3, L5-Rest) | ❌ fehlt |
 | Figuren, Soldaten, Tiere als richtige Modelle mit Bewegung (G5d) | 🔧 Probe freigegeben (24.12.2026). Welle 1: Arbeiter, Karrenzieher, Jäger, Fischer, vier Soldatenarten, Schaf, Schwein, Hirsch, Pferd. Welle 2: Bewohner je Stufe, Handwerker, Feuerwehr, Arzt, Möwe, Hund, Hühner (mit G3b) |
-| Gebäude ohne richtiges Modell (G5c) | 🔧 Marktplatz, Weberei, Jagdhütte, Fleischerei, Steinbruch und alle Minen fertig; zehn fehlen noch (z. B. Badehaus, Schneiderei, Schmieden) |
+| Gebäude ohne richtiges Modell (G5c) | 🔧 Marktplatz, Weberei, Jagdhütte, Fleischerei, Steinbruch, alle Minen, die drei Waffen- und Werkzeugwerkstätten, Schneiderei, Goldschmied, Rumbrennerei und Badehaus fertig; es fehlen noch die Plantagen für Kakao, Baumwolle und Gewürze |
 | Bewohner und Arbeiter in der Stadt (G3b) | ❌ fehlt |
 | Landschaft: Berge, Nord- und Südinseln, Bäume, Schiffe mit bewegten Segeln (G4) | teilweise |
 | Klänge und Musik (A1) | teilweise |

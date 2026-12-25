@@ -12,7 +12,7 @@ import numpy as np
 
 HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HIER, '..'))
-from bauten import oberflaechen, modelle  # noqa: E402
+from bauten import oberflaechen, modelle, werkstaetten  # noqa: E402,F401  (werkstaetten trägt seine Gebäude in modelle.MODELLE ein)
 from dorf import netzbau  # noqa: E402
 
 
@@ -43,7 +43,8 @@ def main():
         k = min(1.0, (modelle.FELDER.get(name, 2) / 2 - 0.015) / np.abs(P[:, :2]).max())
         P = P * k
         s = netzbau.verschatten(P, N, F, strahlen=20 if 'grob' in a else 72, weit=0.45, staerke=0.85)
-        C = schmutz(P, np.clip(C, 0, 1.0), N) * (0.32 + 0.68 * s[:, None])
+        glut = C.max(1) > 3          # Glut (Farbe + 4 angegeben) leuchtet selbst: kein Schatten, kein Schmutz
+        C = np.where(glut[:, None], C - 4, schmutz(P, np.clip(C, 0, 1.0), N) * (0.32 + 0.68 * s[:, None]))
         netzbau.glb(f'{o}/roh/{name}.glb', {name: (P, N, U, C, F)}, None, 'bau', deckend=True)
         um = lambda p: [round(float(v * k), 3) for v in (p[0], p[2], -p[1])]  # noqa: E731,B023
         info[name] = dict(dreiecke=len(F), felder=modelle.FELDER.get(name, 2), **({'rauch': [um(p) for p in w.rauch]} if w.rauch else {}), **({'fahne': um(w.fahne)} if w.fahne is not None else {}))
