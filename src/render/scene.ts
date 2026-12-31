@@ -930,7 +930,7 @@ export class View {
     const mask = isWall ? this.wallMask(b) : isGate ? this.gateTurn(b) : 0;
     const level = b.level ?? 0;
     const model = buildingModel(b.type, isWall ? mask : b.tier, { level, variant: b.id % 4 });
-    const glbKey = this.lib.shownKey(b.type, modellStufe(b));
+    const glbKey = this.nochFern(b) ? null : this.lib.shownKey(b.type, modellStufe(b));
     const glb = glbKey ? this.lib.building(b.type, modellStufe(b)) : null;
     // lädt das echte Modell noch: Baustelle (nie die einfache Form aus Code)
     const site = !glb && this.lib.waiting(b.type, modellStufe(b));
@@ -985,8 +985,12 @@ export class View {
     if (neighbors && WALL_LINKS.has(b.type)) this.refreshWallNeighbors(b);
   }
 
+  /** Piratennest, das noch niemand sieht und dessen Modelle fehlen: nicht gleich beim Start laden (nest.ts holt sie, sobald ein Schiff näher kommt) */
+  private nochFern(b: Building): boolean { return nestBau(b.type) && !this.g.seen[this.g.idx(b.x, b.y)] && this.lib.waiting(b.type); }
+
   /** Zeigt das Gebäude schon, was es zeigen soll? (Modell, Baustelle oder Form aus Code) */
   private sameModel(b: Building, v: BView): boolean {
+    if (this.nochFern(b)) return v.site;
     const st = modellStufe(b), key = this.lib.shownKey(b.type, st);
     if (key || v.glbKey) return key === v.glbKey;
     if (this.lib.waiting(b.type, st)) return v.site;

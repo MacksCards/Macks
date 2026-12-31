@@ -243,3 +243,8 @@ Was noch fehlt, damit „Neue Ufer“ den ganzen Umfang von 1602 hat (Regel 4/11
 - Der Wasserring beim Netzwurf leuchtet aus der Nähe zu grell.
 - Hirsche stehen nach einer Flucht manchmal im flachen Wasser.
 - Möwen und Fische sind noch einfache Formen.
+
+## Reste aus der Prüfung von Version 18 (31.12.2026)
+- Eine geschobene Kanone stand beim Angriff aufs Piratennest etwa 5 Sekunden im Grundriss eines Turms auf Stelzen (nur gemessen, im Bild nicht zu sehen).
+- Im Piratennest laufen noch keine Figuren herum (kommt mit den Figuren, G3b).
+- Nach dem Fall des Nests raubt ein Piratenschiff, das noch auf See ist, weiter, bis es versenkt wird. Meldung und Diplomatie-Fenster sagen das jetzt.

@@ -187,6 +187,9 @@ export class UI {
 
   setGame(g: Game) {
     this.g = g;
+    // Meldungen des vorigen Spiels wegräumen (wichtige blieben sonst stehen, bis man sie antippt)
+    document.getElementById('logToasts')?.replaceChildren();
+    document.getElementById('toasts')?.replaceChildren();
     this.selUnits = [];
     this.selShips = [];
     this.bindGame();

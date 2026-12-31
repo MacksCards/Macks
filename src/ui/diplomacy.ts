@@ -10,7 +10,7 @@ import {
 } from '../diplomatie';
 import { HUMAN } from '../game';
 import type { Player } from '../game';
-import { bekanntesNest, heuer, minuten as min, nest, nestOrt, nestWeg, schutzRest } from '../piraten';
+import { bekanntesNest, heuer, minuten as min, nest, nestOrt, nestWeg, piratenAufSee, schutzRest } from '../piraten';
 import { sound } from '../audio';
 import type { UI } from '../ui';
 import { fmt } from './util';
@@ -128,8 +128,8 @@ export class Diplomacy {
   private piraten(): string {
     const g = this.ui.g, rest = schutzRest(g), h = heuer(g), n = bekanntesNest(g);
     let t = '<div class="dkopf"><b>🏴‍☠️ Piraten</b></div>';
-    if (nestWeg(g)) return `${t}<p>Ihr Nest ist zerstört. Neue Piratenschiffe kommen nicht mehr.</p>`;
-    if (h) t += `<div class="dbox"><p>⚔️ Sie jagen für dich die Schiffe von ${g.players[h.ziel].name} – noch ${min(h.bis - g.time)}. So lange lassen sie dich in Ruhe.</p></div>`;
+    if (nestWeg(g)) return `${t}<p>Ihr Nest ist zerstört. Neue Piratenschiffe kommen nicht mehr.${piratenAufSee(g) ? ' Ein Schiff von ihnen ist aber noch unterwegs und überfällt weiter – versenke es.' : ''}</p>`;
+    if (h) t += `<div class="dbox"><p>⚔️ Sie jagen für dich die Schiffe von ${g.players[h.ziel].name} – noch ${min(h.bis - g.time)}. ${rest > h.bis - g.time ? `Dich lassen sie noch ${min(rest)} in Ruhe.` : 'So lange lassen sie dich in Ruhe.'}</p></div>`;
     else if (rest) t += `<div class="dbox"><p>🕊️ Die Piraten lassen dich in Ruhe – noch ${min(rest)}.</p></div>`;
     else t += `<p>Sie überfallen Schiffe und beschießen schlecht bewachte Küsten. ${pirateAdvice(g).replace(' (Menü ☰)', '')}</p>`;
     if (n) {

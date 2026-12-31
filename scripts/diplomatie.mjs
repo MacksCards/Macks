@@ -329,6 +329,9 @@ for (const [w, h] of [[852, 393], [667, 375]].filter(([b]) => !process.env.NUR |
   await page.waitForTimeout(400);
   await foto('nest-info');
   check(`${w}: Tipp aufs Nest erklärt Verhandeln und Zerstören`, /Verhandeln/.test(await text('#infoBody')) && /Zerstören/.test(await text('#infoBody')));
+  // Nest bekannt, aber noch nie ein Pirat auf See gesehen: Ein Schiff mit Kanonen hat trotzdem den Schalter „Weiße Flagge“
+  const fl = await page.evaluate(() => { const g = window.__game(), s = window.__schiff, p = g.pirateSeen, k = s.guns; g.pirateSeen = false; s.guns = 4; window.__ui.selectShip(s); window.__ui.renderInfo(); const da = !!document.querySelector('#shipFlag'); g.pirateSeen = p; s.guns = k; return da; });
+  check(`${w}: Schalter „Weiße Flagge“ da, sobald das Nest bekannt ist`, fl);
   // hinsegeln
   await page.evaluate(() => { window.__ui.select(null); window.__ui.selectShip(window.__schiff); window.__schau(window.__n, 26, 3); });
   await page.waitForTimeout(700);
@@ -352,6 +355,7 @@ for (const [w, h] of [[852, 393], [667, 375]].filter(([b]) => !process.env.NUR |
   check(`${w}: Verlängern fragt vorher`, /Schutz verlängern\?/.test(await text('.box.ask')) && /noch 10 Minuten in Ruhe/.test(await text('.box.ask')) && (await passt('.box.ask')) === '', await text('.box.ask'));
   await tipp('#askYes');
   await page.waitForTimeout(200);
+  check(`${w}: Meldung nennt die ganze Restzeit`, await page.evaluate(() => /lassen dich 30 Minuten in Ruhe/.test(document.getElementById('hud').textContent)));
   check(`${w}: Schutz verlängert`, /noch 30 Minuten/.test(await text('.box.piraten .phinw')), await text('.box.piraten .phinw'));
   // noch kein Gegner bekannt: zwei Karten füllen die Breite
   await page.evaluate(() => { const u = window.__ui, m = u.met; u.met = () => false; u.piraten.open(window.__schiff); u.met = m; });
@@ -415,14 +419,21 @@ for (const [w, h] of [[852, 393], [667, 375]].filter(([b]) => !process.env.NUR |
   await foto('angriff-frage');
   check(`${w}: Angriff: Rückfrage, weil bezahlte Ruhe endet`, /Piraten angreifen/.test(await text('.box.ask')), await text('.box.ask'));
   await tipp('#askYes');
+  await page.evaluate(() => { window.__ui.inselkarte.show(window.__n.island); window.__ui.inselkarte.rest = 1e9; });
   const sieg = await page.evaluate(() => { const g = window.__game(); let i = 0; for (; i < 120 && g.byId.has(window.__n.id); i++) window.__lauf(1); return { i, weg: !g.byId.has(window.__n.id), t: document.body.textContent.includes('ist zerstört! Beute') }; });
   await page.waitForTimeout(900);
+  check(`${w}: offene Inselkarte nennt das zerstörte Nest nicht mehr`, await page.evaluate(() => { const k = window.__ui.inselkarte; k.update(); return k.shown === window.__n.island && !/Pirat/.test(document.getElementById('inselkarte').textContent); }));
+  await page.evaluate(() => window.__ui.inselkarte.hide());
+  await page.waitForTimeout(400);
   await foto('zerstoert');
   const meld = await page.evaluate(() => [...document.querySelectorAll('#logToasts .ltoast')].map((e) => { const s = e.querySelector('.tx'), r = e.getBoundingClientRect(); return { t: e.textContent, rot: e.classList.contains('imp'), ganz: s.scrollHeight <= s.clientHeight + 1 && s.scrollWidth <= s.clientWidth + 1 && r.top >= 0 }; }));
   check(`${w}: keine alte Nest-Meldung mehr, die Beute steht ganz da`, !meld.some((x) => x.rot && /Pirat/.test(x.t)) && meld.some((x) => /ist zerstört! Beute: .* Taler.*Neue Piraten kommen nicht mehr\./.test(x.t) && x.ganz), JSON.stringify(meld));
   check(`${w}: Nest zerstört, Beute gemeldet`, sieg.weg && sieg.t, JSON.stringify(sieg));
   await page.evaluate(() => window.__ui.diplomacy.open(window.__game().players.find((q) => q.pirate).id));
   check(`${w}: Diplomatie: keine neuen Piraten mehr`, /Nest ist zerstört/.test(await text('.dinfo')));
+  // Neues oder geladenes Spiel: keine Meldungen des alten mehr
+  const rest = await page.evaluate(() => { const u = window.__ui; u.toast('🏴‍☠️ Piraten haben die Probe überfallen!', 'bad'); const vor = document.querySelectorAll('#logToasts .ltoast').length; u.setGame(window.__game()); return [vor, document.querySelectorAll('#logToasts .ltoast').length]; });
+  check(`${w}: neues Spiel räumt alte Meldungen weg`, rest[0] > 0 && rest[1] === 0, JSON.stringify(rest));
   await ctx.close();
 }
 console.log(`FEHLER: ${errs.length ? errs.join(' | ') : 'keine'}`);

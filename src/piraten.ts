@@ -101,6 +101,8 @@ export function nest(g: Game): Nest | null { const n = st(g).nest; return n && !
 
 /** Ist das Nest dieser Welt zerstört? (dann kommen keine neuen Piraten) */
 export function nestWeg(g: Game): boolean { return !!st(g).nest?.weg; }
+/** Ist noch ein Piratenschiff unterwegs? (es überfällt auch nach dem Fall des Nests weiter, bis es versenkt ist) */
+export function piratenAufSee(g: Game): boolean { return g.ships.some((s) => !!g.players[s.owner]?.pirate); }
 
 /** Kennt der Spieler das Nest? */
 export function bekanntesNest(g: Game, island?: number): Nest | null {
@@ -317,7 +319,7 @@ export function nestZerstoert(g: Game, b: Building) {
   if (neu) { g.victories++; g.unlocked.add('triumphbogen'); }
   if (neu) g.ev.message('🏛️ Sieg über die Piraten! Du darfst einen Triumphbogen bauen', 'good', { x: cx, y: cy });
   // die Beute zuletzt: Diese Meldung steht am längsten (ueberblick.lange)
-  g.ev.message(`🏴‍☠️ Das Piratennest auf ${inselName(g, n.island)} ist zerstört! Beute: ${taler.toLocaleString('de-DE')} Taler${bord.length ? ` und ${bord.join(', ')} an Bord` : ''}. Neue Piraten kommen nicht mehr.`, 'good', { x: cx, y: cy });
+  g.ev.message(`🏴‍☠️ Das Piratennest auf ${inselName(g, n.island)} ist zerstört! Beute: ${taler.toLocaleString('de-DE')} Taler${bord.length ? ` und ${bord.join(', ')} an Bord` : ''}. Neue Piraten kommen nicht mehr${piratenAufSee(g) ? ' – nur ein Schiff ist noch unterwegs' : ''}.`, 'good', { x: cx, y: cy });
 }
 
 // ---------- Fahrten der Piratenschiffe (combat.tickPirates) ----------

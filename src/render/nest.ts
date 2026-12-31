@@ -5,8 +5,8 @@
 // zu zwei Körpern zusammengefasst (Lager und Strand), dazu Flagge und Wimpel: höchstens vier Zeichenaufrufe. Gezeigt wird
 // nur, wo der Spieler schon war – vorher verrät nichts das Nest. Lageplan: nestplan.ts.
 import * as THREE from 'three';
-import type { Game } from '../game';
-import { nest } from '../piraten';
+import { HUMAN, type Game } from '../game';
+import { NEST_BAUTEN, nest, nestOrt } from '../piraten';
 import { SMOKE_DIST } from './citysigns';
 import { calmClock, clothGeometry, clothMaterial } from './cloth';
 import { nestBoden } from './dorfboden';
@@ -21,6 +21,8 @@ import { verbinden } from './verbinden';
 /** Was die Ebene von der Darstellung braucht */
 interface Bild { lib: ModelLibrary; fx: Fx; smoke: Smoke; groundY(x: number, y: number, s: number): number }
 const RAUCH = -910;
+/** ab dieser Entfernung (Felder) eines eigenen Schiffs werden die Modelle geladen – weiter, als ein Schiff sieht */
+const NAH = 45;
 /** Flagge und Wimpel im Oberflächenbild von nest.glb (u von, u bis; v oben, v unten), siehe tools/modelle/nest/streifen.py */
 const TUCH = { flagge: [0.01, 0.33], wimpel: [0.36, 0.65], oben: 0.8936, unten: 0.9971 };
 
@@ -33,6 +35,7 @@ export class NestEbene implements RenderLayer {
   private fahnen: THREE.InstancedMesh[] = [];
   private fertig = false;
   private da = false;
+  private geholt = false;
   private uhr = 0;
 
   constructor(private bild: Bild) {}
@@ -53,7 +56,7 @@ export class NestEbene implements RenderLayer {
       m.geometry.dispose();
       if (this.fahnen.includes(m as THREE.InstancedMesh)) (m.material as THREE.Material).dispose(); // das Bild selbst gehört der Modelldatei
     }
-    this.stuecke = []; this.fahnen = []; this.fertig = false;
+    this.stuecke = []; this.fahnen = []; this.fertig = false; this.geholt = false;
     this.bild.smoke.forget(RAUCH);
   }
   private neu() {
@@ -67,7 +70,7 @@ export class NestEbene implements RenderLayer {
     if (!!nest(g) !== this.da) { this.leeren(); this.neu(); }
     const a = this.anlage;
     if (!a) return;
-    if (!this.fertig) this.bauen(a);
+    if (!this.fertig) { this.vorrat(); this.bauen(a); }
     for (const s of this.stuecke) s.mesh.visible = g.seen[s.kachel] === 1;
     const dt = Math.max(0, calmClock.value - this.uhr);
     this.uhr = calmClock.value;
@@ -77,6 +80,16 @@ export class NestEbene implements RenderLayer {
     const y = this.h(x, z);
     this.bild.fx.herd('nest', x, y + 0.05, z, Math.min(0.1, dt));
     if (gameDt > 0) this.bild.smoke.emit(RAUCH, x, y + 0.5, z, Math.min(0.1, dt), 'mittel', 0.9);
+  }
+
+  /** Modelle erst holen, wenn ein eigenes Schiff näher kommt (sonst lüde jeder Spielstart ein Nest, das man lange nicht sieht) */
+  private vorrat() {
+    const g = this.g, n = this.geholt ? null : nest(g);
+    if (!n) return;
+    const o = nestOrt(g, n);
+    if (!n.known && !g.ships.some((s) => s.owner === HUMAN && Math.hypot(s.x - o.x, s.y - o.y) < NAH)) return;
+    this.geholt = true;
+    for (const t of NEST_BAUTEN) this.bild.lib.preload(t);
   }
 
   /** aufbauen, sobald die Modelldatei da ist (erst wenn der Spieler etwas vom Nest sieht) */

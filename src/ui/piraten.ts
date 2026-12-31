@@ -31,7 +31,7 @@ export class PiratenFenster {
     if (!n) return;
     const c = verhandeln(g, s), h = heuer(g), rest = schutzRest(g);
     let t = `<p class="sub">Dein Schiff „${s.name}“ liegt vor ihrem Nest.</p>`;
-    if (h) t += `<p class="phinw gut">⚔️ Sie jagen für dich die Schiffe von ${g.players[h.ziel].name} – noch ${min(h.bis - g.time)}. So lange lassen sie dich in Ruhe.</p>`;
+    if (h) t += `<p class="phinw gut">⚔️ Sie jagen für dich die Schiffe von ${g.players[h.ziel].name} – noch ${min(h.bis - g.time)}. ${rest > h.bis - g.time ? `Dich lassen sie noch ${min(rest)} in Ruhe.` : 'So lange lassen sie dich in Ruhe.'}</p>`;
     else if (rest) t += `<p class="phinw gut">🕊️ Sie lassen dich in Ruhe – noch ${min(rest)}.</p>`;
     if (!c.ok) t += `<p class="phinw">${c.reason}</p>`;
     else {
@@ -49,22 +49,22 @@ export class PiratenFenster {
     }
     const box = ui.dialog({ title: '🏴‍☠️ Piratennest', cls: 'partner piraten', body: t });
     /** frage: Haben sie schon Ruhe versprochen, wird vor dem Verlängern gefragt */
-    const auf = (sel: string, fn: () => Check, gut: string, frage?: [string, string, string]) => box.querySelector(sel)?.addEventListener('click', () => {
+    const auf = (sel: string, fn: () => Check, gut: () => string, frage?: [string, string, string]) => box.querySelector(sel)?.addEventListener('click', () => {
       if (performance.now() - this.eben < DOPPELTIPP) return;
       const los = () => {
         const r = fn();
         if (r.ok) { sound.play('muenzen'); this.eben = performance.now(); }
-        ui.toast(r.ok ? gut : r.reason ?? '', r.ok ? 'good' : 'bad');
+        ui.toast(r.ok ? gut() : r.reason ?? '', r.ok ? 'good' : 'bad');
         this.open(s); ui.renderInfo();
       };
       if (frage && schutzRest(g) > 0) ui.ask(frage[0], `${bezahltText(g)} ${frage[1]}`, frage[2], los, () => this.open(s));
       else los();
     });
-    auf('#pSchutz', () => schutzKaufen(g, s), `🕊️ Die Piraten lassen dich ${SCHUTZ / 60} Minuten in Ruhe`,
+    auf('#pSchutz', () => schutzKaufen(g, s), () => `🕊️ Die Piraten lassen dich ${min(schutzRest(g))} in Ruhe`,
       ['🕊️ Schutz verlängern?', `Für ${fmt(protectionPrice(g))} Taler kommen ${SCHUTZ / 60} Minuten dazu.`, `💰 ${fmt(protectionPrice(g))} Taler zahlen`]);
-    auf('#pFutter', () => nahrungBringen(g, s), `🍖 Die Piraten sind satt – ${FUTTER / 60} Minuten Ruhe`,
+    auf('#pFutter', () => nahrungBringen(g, s), () => `🍖 Die Piraten sind satt – sie lassen dich ${min(schutzRest(g))} in Ruhe`,
       ['🍖 Noch mehr Nahrung geben?', `Für ${FUTTER_T} t Nahrung kommen ${FUTTER / 60} Minuten dazu.`, `🍖 ${FUTTER_T} t geben`]);
-    auf('#pHeuer', () => anheuern(g, s, this.ziel), `⚔️ Die Piraten segeln gegen ${g.players[this.ziel]?.name ?? ''}`);
+    auf('#pHeuer', () => anheuern(g, s, this.ziel), () => `⚔️ Die Piraten segeln gegen ${g.players[this.ziel]?.name ?? ''}`);
     box.querySelectorAll<HTMLElement>('[data-pz]').forEach((bt) => bt.addEventListener('click', () => { this.ziel = Number(bt.dataset.pz); sound.play('klick'); this.open(s); }));
   }
 }

@@ -191,7 +191,7 @@ export class Inselkarte {
     const g = this.ui.g, box = this.box;
     if (!box || !g.islands[id]) return;
     if (!anfahrt) markErkundet(g, id);
-    box.innerHTML = inselHtml(g, id, 'karte');
+    this.inhalt(id);
     box.classList.remove('hidden', 'out');
     box.classList.toggle('neu', anfahrt);
     this.shown = id;
@@ -216,6 +216,12 @@ export class Inselkarte {
     if (!box || box.classList.contains('hidden')) { this.next(); return; }
     box.classList.add('out');
     this.timer = window.setTimeout(() => { box.classList.add('hidden'); box.classList.remove('out'); this.next(); }, 250);
+  }
+
+  private nestStand = false;
+  private inhalt(id: number) {
+    this.nestStand = !!bekanntesNest(this.ui.g, id);
+    this.box!.innerHTML = inselHtml(this.ui.g, id, 'karte');
   }
 
   /** nächste Insel aus der Warteschlange */
@@ -255,6 +261,8 @@ export class Inselkarte {
     const now = performance.now(), dt = Math.min(1000, now - this.uhr), baut = this.baut();
     this.uhr = now;
     if (this.shown >= 0) {
+      // Nest gefunden oder zerstört, während die Karte steht: Inhalt auffrischen
+      if (this.box && this.nestStand !== !!bekanntesNest(this.ui.g, this.shown)) this.inhalt(this.shown);
       // beim Bauen klein machen (das Schild unten links bleibt), danach einmal wieder groß
       if (baut && !this.gewollt) this.klein(!this.wieder);
       else if (!document.hidden && !document.querySelector('#modal:not(.hidden), #worldMap:not(.hidden)')) {
