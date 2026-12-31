@@ -1,23 +1,26 @@
-// Ausgetretener Boden der Ureinwohner-Dörfer (Paket S4): Dorfplatz, Pfade und Türschwellen als kleines Bild je Dorf.
+// Ausgetretener Boden der Ureinwohner-Dörfer (Paket S4) und des Piratennests (M2): Dorfplatz, Pfade und Türschwellen als kleines Bild je Dorf.
 // Das Gelände malt daraus festgetretene Erde mit weichem, unregelmäßigem Rand und Asche um das Feuer (terrain.ts) –
 // ohne zusätzlichen Zeichenaufruf. rot = wie kahl (dorfplan.kahl), grün = Asche und Ruß.
 import * as THREE from 'three';
-import { kahl, type DorfAnlage } from './dorfplan';
+import { kahl, type Anlage } from './dorfplan';
 
-/** höchstens so viele Dörfer je Welt (natives.dorfZahl) und Bildpunkte je Dorf (Seitenlänge) */
-const MAX = 3, B = 128;
+/** höchstens so viele Dörfer je Welt (natives.dorfZahl), dazu ein Platz für das Piratennest; Bildpunkte je Siedlung (Seitenlänge) */
+const DOERFER = 3, MAX = DOERFER + 1, B = 128;
 const data = new Uint8Array(B * MAX * B * 2);
 const tex = new THREE.DataTexture(data, B * MAX, B, THREE.RGFormat);
 tex.magFilter = tex.minFilter = THREE.LinearFilter;
 tex.needsUpdate = true;
 /** x, z = linke obere Ecke, z = 1 / Seitenlänge (0 = kein Dorf) */
-export const dorfUni = { uDorf: { value: tex }, uDorfLage: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] } };
+export const dorfUni = { uDorf: { value: tex }, uDorfLage: { value: Array.from({ length: MAX }, () => new THREE.Vector3()) } };
 
-export function dorfBoden(anlagen: DorfAnlage[]) {
-  data.fill(0);
-  for (let n = 0; n < MAX; n++) {
-    const a = anlagen[n], u = dorfUni.uDorfLage.value[n];
-    if (!a) { u.set(0, 0, 0); continue; }
+export function dorfBoden(anlagen: Anlage[]) { for (let n = 0; n < DOERFER; n++) male(n, anlagen[n]); }
+/** Boden im Piratennest (null = keins, oder es ist zerstört) */
+export function nestBoden(a: Anlage | null) { male(DOERFER, a); }
+
+function male(n: number, a: Anlage | null | undefined) {
+  const u = dorfUni.uDorfLage.value[n];
+  if (!a) u.set(0, 0, 0);
+  else {
     const s = (a.r * 2) / (B - 2), x0 = a.x - a.r, z0 = a.z - a.r; // ein Bildpunkt Rand bleibt leer
     u.set(x0 - s * 1, z0 - s * 1, 1 / (B * s));
     for (let j = 1; j < B - 1; j++) for (let i = 1; i < B - 1; i++) {
@@ -33,14 +36,14 @@ export function dorfBoden(anlagen: DorfAnlage[]) {
 /** Farbprogramm: nach der Wiese und dem Sand, vor Feldern und Wegen aufrufen */
 export const DORF_GLSL = /* glsl */ `
 uniform sampler2D uDorf;
-uniform vec3 uDorfLage[3];
+uniform vec3 uDorfLage[4];
 void dorfErde(vec2 q, float hoch, float sand, float lo, float mid, float hi, float hi2, float fein, inout vec3 c, inout float tH) {
-  for (int i = 0; i < 3; i++) {
+  for (int i = 0; i < 4; i++) {
     vec3 L = uDorfLage[i];
     if (L.z <= 0.0) continue;
     vec2 u = (q - L.xy) * L.z;
     if (u.x <= 0.004 || u.y <= 0.004 || u.x >= 0.996 || u.y >= 0.996) continue;
-    vec2 v = textureLod(uDorf, vec2((u.x + float(i)) / 3.0, u.y), 0.0).rg;
+    vec2 v = textureLod(uDorf, vec2((u.x + float(i)) / 4.0, u.y), 0.0).rg;
     if (v.r < 0.02) continue;
     float e = v.r + (mid - 0.5) * 0.34 + (hi - 0.5) * 0.14 - (1.0 - smoothstep(0.02, 0.12, hoch)) * 0.8;
     float nackt = smoothstep(0.44, 0.74, e);

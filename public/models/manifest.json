@@ -1932,5 +1932,86 @@
    0.89,
    -0.194
   ]
+ },
+ "nest-haupt": {
+  "file": "nest.glb",
+  "art": "gebaeude",
+  "building": "piratennest",
+  "tier": 0,
+  "size": 2.99,
+  "knoten": "haupt",
+  "hoehe": 3.3,
+  "fahne": [
+   -0.185,
+   3.06,
+   -0.12
+  ],
+  "rauch": [
+   [
+    -1.285,
+    2.08,
+    -0.8
+   ]
+  ]
+ },
+ "nest-turm": {
+  "file": "nest.glb",
+  "art": "gebaeude",
+  "building": "piratenturm",
+  "tier": 0,
+  "size": 1.39,
+  "knoten": "turm",
+  "hoehe": 2.8,
+  "fahne": [
+   -0.385,
+   2.59,
+   0.34
+  ]
+ },
+ "nest-huette-a": {
+  "file": "nest.glb",
+  "art": "gebaeude",
+  "building": "piratenhuette",
+  "tier": 0,
+  "size": 2.0,
+  "knoten": "huette-a",
+  "hoehe": 1.6,
+  "rauch": [
+   [
+    -0.3,
+    1.42,
+    -0.4
+   ]
+  ]
+ },
+ "nest-huette-b": {
+  "file": "nest.glb",
+  "art": "gebaeude",
+  "building": "piratenhuette",
+  "tier": 1,
+  "size": 2.03,
+  "knoten": "huette-b",
+  "hoehe": 1.6,
+  "rauch": [
+   [
+    -0.08,
+    1.18,
+    -0.32
+   ]
+  ]
+ },
+ "nest-huette-c": {
+  "file": "nest.glb",
+  "art": "gebaeude",
+  "building": "piratenhuette",
+  "tier": 2,
+  "size": 2.11,
+  "knoten": "huette-c",
+  "hoehe": 1.6
+ },
+ "nest": {
+  "file": "nest.glb",
+  "art": "gebaeude",
+  "building": "piratennest"
  }
 }

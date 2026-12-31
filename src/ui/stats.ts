@@ -315,7 +315,7 @@ export class StatsWindow implements Part {
     const warn = g.players.filter((p) => !p.pirate && !p.trader && !p.natives && p.id !== HUMAN && p.warnAt !== undefined && rv.some((r) => r.id === p.id));
     for (const p of warn) h += `<p class="sthint neg">⚠️ ${esc(p.name)} rüstet zum Krieg – noch etwa ${Math.max(1, Math.ceil(((p.warnAt ?? 0) - g.time) / 60))} Min.</p>`;
     h += `<p class="stnote">Stärke = Kampfkraft der Soldaten und Schiffe. Fett = Bester. Vermögen = Kasse und Wert von Gebäuden, Schiffen und Waren.</p>`;
-    h += `<button class="btn wide" id="stDipl">⚔️ Krieg & Frieden</button>`;
+    h += `<button class="btn wide" id="stDipl">🤝 Diplomatie</button>`;
     return h;
   }
 }

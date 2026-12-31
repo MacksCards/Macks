@@ -10,6 +10,8 @@ import { GOOD, GOODS, GoodId, SHIPS, SLOT_CAP, UNITS } from '../data';
 import { armShip, atWar, disarmShip, setWhiteFlag, stopPatrol, unloadTroops, whiteFlag } from '../combat';
 import { HUMAN, Ship } from '../game';
 import { dorfAm } from '../natives'; // (S4)
+import { amNest, bekanntesNest, heuer, schutzRest } from '../piraten'; // (M2)
+import { partnerAm } from '../diplomatie'; // (M2)
 import { sound } from '../audio';
 import type { UI } from '../ui';
 import { $, hpHtml } from './util';
@@ -123,6 +125,10 @@ export class ShipPanel {
     if (dorf && !dorf.hostile) {
       foot = `<button class="btn ok" id="shipTausch">🪶 Tauschen<small>Dorf ${dorf.name}</small></button>` + foot;
     }
+    // (M2) vor dem Piratennest: Verhandeln; vor dem Kontor eines Vertragspartners: Handeln
+    if (bekanntesNest(g) && amNest(g, s)) foot = `<button class="btn ok" id="shipNest">🏴‍☠️ Verhandeln<small>${schutzRest(g) || heuer(g) ? 'Sie lassen dich in Ruhe' : 'Piratennest'}</small></button>` + foot;
+    const pk = partnerAm(g, s);
+    if (pk) foot = `<button class="btn ok" id="shipPartner">⚖️ Handeln<small>${g.players[pk.owner].name}</small></button>` + foot;
     if (dock || canFound) h += `<p class="sub">${SAIL_HINT}</p>`;
     if (ui.setInfo(h, foot)) this.bind(s);
     this.paint(s);
@@ -219,6 +225,11 @@ export class ShipPanel {
     document.getElementById('shipTausch')?.addEventListener('click', () => {
       const v = dorfAm(g, s), c = v && g.byId.get(v.chief);
       if (c) ui.natives.open(c, s); else ui.toast('Das Schiff liegt nicht mehr am Dorf', 'info');
+    });
+    document.getElementById('shipNest')?.addEventListener('click', () => { if (amNest(g, s)) ui.piraten.open(s); else ui.toast('Das Schiff liegt nicht mehr am Piratennest', 'info'); });
+    document.getElementById('shipPartner')?.addEventListener('click', () => {
+      const k = partnerAm(g, s);
+      if (k) ui.partner.open(s, k); else ui.toast('Das Schiff liegt nicht mehr am Kontor', 'info');
     });
     document.getElementById('shipKontor')?.addEventListener('click', () => {
       ui.selectShip(null);

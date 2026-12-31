@@ -103,6 +103,8 @@ import { trockeneFlaeche } from './landhoehe';
 import { sick } from './events';
 import { FELD_PREIS, WEIDE_NACH, feldBedarf, hatFelder } from './felder';
 import { village, villages } from './natives'; // (S4)
+import { handelsBesuch, handelsfahrt } from './diplomatie'; // (M2)
+import { nest } from './piraten'; // (M2)
 
 /** Sekunden Spielzeit zwischen zwei Entscheidungen eines Gegners (Grundwert, der Charakter ändert ihn) */
 export const THINK = 3;
@@ -485,13 +487,13 @@ export function hasKontorCargo(g: Game, s: Ship): boolean {
 
 /** Schiff für die Gründung: eines mit Baumaterial an Bord (ohne geht keine Gründung) */
 function foundingShip(g: Game, p: Player): Ship | undefined {
-  return g.ships.find((s) => s.owner === p.id && hasKontorCargo(g, s));
+  return g.ships.find((s) => s.owner === p.id && !handelsfahrt(g, s) && hasKontorCargo(g, s));
 }
 
 /** Freies Handelsschiff: keine Handelsroute, keine Soldaten an Bord, nicht für die Erweiterung oder einen Überfall unterwegs.
  *  (KI2f) mitZweit = sonst auch das zweite Routenschiff (es fährt nur, solange keine Gründung ansteht) */
 export function freeShip(g: Game, p: Player, b: Brain, mitZweit = false): Ship | undefined {
-  const ok = (s: Ship) => s.owner === p.id && !(s.guns ?? 0) && (s.type ?? 'handel_klein').startsWith('handel') && !s.troops?.length && s.id !== b.erw?.ship && !imUeberfall(g, s);
+  const ok = (s: Ship) => s.owner === p.id && !(s.guns ?? 0) && (s.type ?? 'handel_klein').startsWith('handel') && !s.troops?.length && s.id !== b.erw?.ship && !imUeberfall(g, s) && !handelsfahrt(g, s);
   return g.ships.find((s) => ok(s) && !route(g, s) && s.id !== b.route2 && s.id !== b.route3) ?? (mitZweit ? g.ships.find((s) => (s.id === b.route3 || s.id === b.route2) && ok(s)) : undefined);
 }
 
@@ -542,7 +544,7 @@ function lostKontor(g: Game, p: Player, b: Brain): boolean {
   const markt = g.buildings.find((o) => o.owner === p.id && o.type === 'markt' && o.island === b.island)
     ?? g.buildings.find((o) => o.owner === p.id && o.type === 'markt');
   if (markt) { refound(g, p, b, markt.island); return true; }
-  const ship = g.ships.find((s) => s.owner === p.id && hasKontorCargo(g, s));
+  const ship = g.ships.find((s) => s.owner === p.id && !handelsfahrt(g, s) && hasKontorCargo(g, s));
   if (ship) {
     // mit Schiff und Material neu gründen
     (b.bad ??= []).push(b.island);
@@ -577,7 +579,7 @@ function refound(g: Game, p: Player, b: Brain, island: number) {
   b.island = island;
   const l = g.lagerOf(p.id, island);
   // nur ein Handelsschiff fährt das Material (Kriegsschiffe kämpfen weiter für ihn)
-  const ship = g.ships.find((s) => s.owner === p.id && !s.troops?.length && (s.type ?? 'handel_klein').startsWith('handel'));
+  const ship = g.ships.find((s) => s.owner === p.id && !s.troops?.length && !handelsfahrt(g, s) && (s.type ?? 'handel_klein').startsWith('handel'));
   if (!ship) {
     // ohne Schiff: in der eigenen Werft ein kleines Handelsschiff bestellen (Holz und Stoffe aus dem Insellager)
     const w = g.buildings.find((o) => o.owner === p.id && o.island === island && (o.type === 'werft' || o.type === 'grosswerft') && !o.job);
@@ -844,6 +846,8 @@ function chooseIsland(g: Game, p: Player, sx: number, sy: number): number {
   const taken = takenIslands(g, p);
   // (S4) Dörfer der Ureinwohner in Ruhe lassen: ihre Insel nur, wenn es keine andere mehr gibt
   const dorf = new Set(villages(g).filter((v) => !v.weg && !taken.has(v.island)).map((v) => v.island));
+  const pir = nest(g)?.island ?? -1; // (M2) auch die Insel der Piraten
+  if (pir >= 0 && !taken.has(pir)) dorf.add(pir);
   for (const id of dorf) taken.add(id);
   const best = besteInsel(g, p, sx, sy, taken);
   if (best >= 0 || !dorf.size) return best;
@@ -2741,7 +2745,7 @@ function shipyard(g: Game, p: Player, c: City): boolean {
   // (KI2b) im Krieg und nach einer Vorwarnung schon ab 1 100 Talern (Kriegsschiffe, Truppen übers Meer)
   const gefahr = atWar(g, p.id, HUMAN) || p.warnAt !== undefined;
   if (!w) return p.money > (gefahr ? 1100 : persoenlichkeit(p).ruestetFrueh ? 1200 : 1300) && place(g, p, c, 'werft');
-  const traders = g.ships.filter((s) => s.owner === p.id && (s.type ?? 'handel_klein').startsWith('handel')).length;
+  const traders = g.ships.filter((s) => s.owner === p.id && !handelsfahrt(g, s) && (s.type ?? 'handel_klein').startsWith('handel')).length;
   // (KI4) ein drittes ab zwei Kolonien (ensureRoute), aber nur mit gut gefüllter Kasse
   const flotte = colonies(g, p, p.brain as Brain).length >= 2 ? 3 : 2;
   if (w.job || traders >= flotte || p.money < (traders >= 2 ? 1500 : 700) || w.island !== c.island) return false;
@@ -2773,7 +2777,7 @@ function werftSparen(g: Game, p: Player, c: City): boolean {
   if (b.sparen || c.hungry >= 2 || !g.reached({ tier: 1, n: WERFT_SETTLERS }, p.id) || !schiffNoetig(g, p)) return false;
   const w = g.buildings.find((o) => o.owner === p.id && (o.type === 'werft' || o.type === 'grosswerft'));
   if (!w) return p.money < 1500;
-  const traders = g.ships.filter((s) => s.owner === p.id && (s.type ?? 'handel_klein').startsWith('handel')).length;
+  const traders = g.ships.filter((s) => s.owner === p.id && !handelsfahrt(g, s) && (s.type ?? 'handel_klein').startsWith('handel')).length;
   return traders < 2 && !w.job && p.money < 1100;
 }
 
@@ -3190,6 +3194,7 @@ function chooseColony(g: Game, p: Player, c: City, goods: GoodId[]): number {
     if (!v) continue;
     // (S4) auf der Insel lebt schon ein Dorf der Ureinwohner: lieber eine andere, die genauso gut ist
     if (village(g, isl.id)) v -= 30;
+    if (nest(g)?.island === isl.id) v -= 30; // (M2) neben den Piraten siedelt niemand gern
     v += Math.min(isl.land, 1500) * 0.02 - Math.hypot(isl.cx - c.kx, isl.cy - c.ky) * 0.8;
     if (v > bs) { bs = v; best = isl.id; }
   }
@@ -3474,7 +3479,7 @@ export function reizung(g: Game, p: Player, dt: number, white: (s: Ship) => bool
     if (g.time - b.fremdT > 60) why ??= 'weil deine Soldaten auf seinem Land stehen';
   } else b.fremdT = undefined;
   if (!why) for (const s of g.ships) {
-    if (s.owner !== HUMAN || !(s.guns ?? 0) || white(s)) continue;
+    if (s.owner !== HUMAN || !(s.guns ?? 0) || white(s) || handelsBesuch(g, s, p.id)) continue;
     if (mine.some((k) => gap(k, s.x, s.y) <= 3)) { why = 'weil dein Kriegsschiff vor seinem Kontor kreuzt'; break; }
   }
   if (why) { b.aerger = Math.min(100, (b.aerger ?? 0) + 12 * dt / 5); b.anlass = why; }
@@ -3813,7 +3818,7 @@ function unloadRest(g: Game, p: Player, kontor: Building) {
   const b = p.brain as Brain;
   for (const s of g.ships) {
     // nicht das Schiff, das gerade für eine neue Insel beladen wird, und keine Schiffe auf Handelsroute
-    if (s.owner !== p.id || s.path.length || s.id === b.erw?.ship || route(g, s) || !s.slots.some((sl) => sl.g && sl.n > 0)) continue;
+    if (s.owner !== p.id || s.path.length || s.id === b.erw?.ship || route(g, s) || handelsfahrt(g, s) || !s.slots.some((sl) => sl.g && sl.n > 0)) continue;
     if (g.shipDock(s) === kontor) g.unloadAll(s);
   }
 }

@@ -8,6 +8,7 @@ import './build.css';
 import { BUILDINGS, BuildingId, CATEGORIES, Category, Cost, TIERS } from '../data';
 import { Building, HUMAN, UNDO_SECONDS, turnOf, drehGrund, turnable } from '../game';
 import { T } from '../world';
+import { bekanntesNest, bezahlt, bezahltText } from '../piraten'; // (M2)
 import { FELD_PREIS, abrissFelder, feldBedarf, feldErtrag, hatFelder, weideVerlust } from '../felder';
 import { clampSpan, everBuilt, fieldPlan, markBuilt } from '../bedienung';
 import { sound } from '../audio';
@@ -760,9 +761,14 @@ export class BuildTool {
     else if (m.kind === 'frame') this.confirmFrame();
   }
 
-  private confirmBuild() {
+  private confirmBuild(gefragt = false) {
     const ui = this.ui, g = ui.g, m = ui.mode;
     if (m.kind !== 'build' || !m.has) return;
+    // (M2) Kontor auf der Insel der Piraten: Damit endet, wofür man sie bezahlt hat – vorher fragen
+    if (m.type === 'kontor' && !gefragt && bezahlt(g) && bekanntesNest(g, g.islandOf[g.idx(m.gx, m.gy)]) && g.canPlace('kontor', m.gx, m.gy).ok) {
+      ui.ask('🏴‍☠️ Auf der Insel der Piraten siedeln?', `${bezahltText(g)} Damit ist es sofort vorbei, und freikaufen kannst du dich dann nicht mehr.`, '⚓ Trotzdem bauen', () => this.confirmBuild(true));
+      return;
+    }
     // gebaut wird in der Richtung, die die Vorschau zeigt
     const r = g.place(m.type, m.gx, m.gy, HUMAN, turnable(m.type) ? this.shownTurn : undefined);
     if (r.ok) sound.play(m.type === 'kontor' ? 'kontor' : 'bauen');

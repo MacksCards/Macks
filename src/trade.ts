@@ -27,6 +27,7 @@ import { DOCK_RANGE, HUMAN } from './game';
 import type { Building, Check, Game, Player, Ship } from './game';
 import { book } from './stats';
 import { bekannt, dorfVon, tauschen, type NativeVillage } from './natives'; // (S4)
+import { partnerHandel, partnerKontor } from './diplomatie'; // (M2)
 import type { GameSystem } from './systems';
 
 /** Auftrag am Kontor: kaufen bis zur Schwelle oder verkaufen über der Schwelle, zum Preis in Taler je Tonne */
@@ -645,10 +646,14 @@ export function routeCheck(g: Game, ship: Ship): Check {
   // (S4) Dörfer: nur bekannte, die noch mit dem Spieler handeln
   const dorf = r.stops.map((st) => dorfHalt(g, st.kontor));
   if (dorf.some((v) => v?.hostile && ship.owner === HUMAN)) return { ok: false, reason: 'Die Ureinwohner handeln nicht mehr mit dir' };
-  const ok = r.stops.filter((st, i) => { const k = g.byId.get(st.kontor), v = dorf[i]; return (!!k && k.type === 'kontor' && k.owner === ship.owner) || (!!v && !v.weg && (ship.owner !== HUMAN || bekannt(g, v))); });
+  const ok = r.stops.filter((st, i) => { const k = g.byId.get(st.kontor), v = dorf[i]; return (!!k && k.type === 'kontor' && k.owner === ship.owner) || (!!v && !v.weg && (ship.owner !== HUMAN || bekannt(g, v))) || (ship.owner === HUMAN && !!partnerKontor(g, k)); });
+  // (M2) Kontore von Computergegnern, mit denen ein Handelsvertrag gilt
+  const fremd = r.stops.map((st) => { const k = g.byId.get(st.kontor); return ship.owner === HUMAN && k?.type === 'kontor' && k.owner !== HUMAN ? k : null; });
+  const ohne = fremd.find((k) => k && !partnerKontor(g, k));
+  if (ohne) return { ok: false, reason: `Mit ${g.players[ohne.owner]?.name ?? 'dem Besitzer'} gibt es keinen Handelsvertrag mehr` };
   if (ok.length < r.stops.length) return { ok: false, reason: 'Ein Halt hat kein eigenes Kontor mehr' };
   if (new Set(ok.map((st) => st.kontor)).size < 2) return { ok: false, reason: 'Die Route braucht zwei verschiedene Kontore' };
-  if (dorf.every((v) => v)) return { ok: false, reason: 'Ein Halt muss ein eigenes Kontor sein' };
+  if (dorf.every((v, i) => v || fremd[i])) return { ok: false, reason: 'Ein Halt muss ein eigenes Kontor sein' };
   if (!r.stops.some((st) => Object.keys(st.laden).length || Object.keys(st.entladen).length)) return { ok: false, reason: 'Stelle an einem Halt ein, was geladen werden soll' };
   return { ok: true };
 }
@@ -682,6 +687,24 @@ function exchange(g: Game, s: Ship, k: Building, st: RouteStop): { moved: number
       const t = tauschen(g, v, { art: 'schiff', ship: s }, gd, n);
       moved += t.gegeben;
       if (!t.ok) problem ??= `Dorf ${v.name}: ${(t.reason ?? 'kein Tausch').replace(/\.$/, '')}`;
+    }
+    return { moved, problem };
+  }
+  // (M2) Halt am Kontor eines Vertragspartners: ausladen = verkaufen, laden = kaufen (nach seiner Preisliste)
+  if (s.owner === HUMAN && k.owner !== HUMAN) {
+    let moved = 0, problem: string | undefined;
+    for (const [gd, n] of Object.entries(st.entladen) as [GoodId, number][]) {
+      if (!n || g.shipCargo(s, gd) < 1) continue;
+      const r = partnerHandel(g, s, k, gd, -n);
+      moved += r.tons;
+      if (!r.tons) problem ??= r.grund;
+    }
+    for (const [gd, n] of Object.entries(st.laden) as [GoodId, number][]) {
+      const want = Math.floor(n - g.shipCargo(s, gd));
+      if (want < 1) continue;
+      const r = partnerHandel(g, s, k, gd, want);
+      moved += r.tons;
+      if (!r.tons) problem ??= r.grund;
     }
     return { moved, problem };
   }

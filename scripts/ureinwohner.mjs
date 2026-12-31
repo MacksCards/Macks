@@ -230,9 +230,14 @@ for (const [w, h] of [[852, 393], [667, 375]]) {
     return window.__frei();
   });
   await page.waitForTimeout(900);
-  p = p && await page.evaluate(() => window.__frei());
-  await page.touchscreen.tap(p?.[0] ?? 5, p?.[1] ?? 5);
-  await page.waitForTimeout(500);
+  // Auf langsamem Rechner schiebt sich manchmal eine Meldung unter den Tipp, dann schaut die Kamera an deren Ort: zurück, noch einmal
+  for (let i = 0; i < 6 && !(await page.locator('.box.ask').count()); i++) {
+    p = await page.evaluate(() => window.__frei());
+    if (p) await page.touchscreen.tap(p[0], p[1]);
+    await page.waitForTimeout(800);
+    if (!(await page.locator('.box.ask').count())) await page.evaluate(() => { window.__ui.selectUnits(window.__soldaten); window.__schau({ x: window.__m[0] + 3, y: window.__m[1] }, 24); });
+    await page.waitForTimeout(200);
+  }
   await foto('zweites-dorf');
   const frage2 = await page.evaluate(() => document.querySelector('.box.ask')?.textContent ?? '');
   check(`${w}: zweites Dorf mit Gold: Rückfrage nennt das Gold, niemand greift vorher an`, /versiegt das Gold/.test(frage2) && !/Fluch/.test(frage2) && await page.evaluate(() => window.__soldaten.every((u) => u.target === undefined)), frage2.replace(/\s+/g, ' ').trim());

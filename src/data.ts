@@ -51,7 +51,9 @@ export type BuildingId =
   | 'werft' | 'grosswerft'
   | 'palisade' | 'holztor' | 'steinmauer' | 'steintor_klein' | 'steintor' | 'holzturm' | 'wachturm' | 'burg' | 'grosseburg' | 'festung' | 'triumphbogen'
   // vorbereitet (geplant): erscheinen erst, wenn ihr Spielteil fertig ist
-  | 'feuerwehr' | 'arzt' | 'galgen' | 'denkmal' | 'zierbaum' | 'palast' | 'kathedrale' | 'huette' | 'haeuptling';
+  | 'feuerwehr' | 'arzt' | 'galgen' | 'denkmal' | 'zierbaum' | 'palast' | 'kathedrale' | 'huette' | 'haeuptling'
+  // Piratennest (src/piraten.ts)
+  | 'piratennest' | 'piratenturm' | 'piratenhuette';
 
 export type Category = 'wege' | 'wohnen' | 'nahrung' | 'rohstoffe' | 'plantagen' | 'werkstatt' | 'oeffentlich' | 'hafen' | 'militaer';
 
@@ -265,6 +267,13 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     desc: 'Hier leben Ureinwohner.' },
   haeuptling: { id: 'haeuptling', name: 'Häuptlingshütte', icon: '🪶', category: null, size: 2, cost: {}, upkeep: 0, geplant: true,
     desc: 'Sitz des Häuptlings. Hier kannst du Waren mit den Ureinwohnern tauschen.' },
+  // Piratennest (src/piraten.ts): vom Spiel gesetzt; fällt das Piratenkontor, kommen keine neuen Piraten mehr
+  piratennest: { id: 'piratennest', name: 'Piratennest', icon: '🏴‍☠️', category: null, size: 3, cost: {}, upkeep: 0, geplant: true, hp: 170,
+    tower: { str: 4, interval: 3, range: 8 }, desc: 'Von hier kommen die Piratenschiffe. Wird es zerstört, ist Schluss damit.' },
+  piratenturm: { id: 'piratenturm', name: 'Piratenturm', icon: '🛖', category: null, size: 1, cost: {}, upkeep: 0, geplant: true, hp: 40,
+    tower: { str: 4, interval: 3, range: 8 }, desc: 'Bewacht das Piratennest mit Kanonen (Reichweite 8).' },
+  piratenhuette: { id: 'piratenhuette', name: 'Piratenhütte', icon: '🏚️', category: null, size: 2, cost: {}, upkeep: 0, geplant: true,
+    desc: 'Hier hausen die Piraten.' },
 };
 
 export const CATEGORIES: { id: Category; name: string; icon: string }[] = [

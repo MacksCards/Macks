@@ -1,4 +1,37 @@
-/* Krieg & Frieden: Zeile je Gegner mit Farbpunkt */
-.box.dipl .row { display: flex; justify-content: space-between; gap: 8px; font-size: 15px; padding: 3px 0; border-bottom: 1px solid rgba(110, 84, 52, .35); }
-.box.dipl .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
-.box.dipl h4 { font: 16px var(--display); color: var(--gold); margin: 6px 0 0; }
+/* Diplomatie: links die Gegner, rechts der gewählte (Paket M2) */
+.modal .box.dipl { width: min(700px, 100%); }
+.box.dipl .dhead { padding: 7px 16px 4px; }
+.box.dipl .dbody { display: grid; grid-template-columns: 178px minmax(0, 1fr); gap: 10px; padding: 2px 12px 10px; align-items: start; overflow: hidden; }
+.box.dipl .dliste, .box.dipl .dinfo { max-height: calc(100vh - 78px - var(--in-t) - var(--in-b)); max-height: calc(100dvh - 78px - var(--in-t) - var(--in-b)); overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; }
+.box.dipl .dliste { display: flex; flex-direction: column; gap: 6px; }
+.box.dipl .dwer { min-height: 50px; padding: 4px 9px; text-align: left; line-height: 1.2; font-size: 15px; }
+.box.dipl .dwer span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.box.dipl .dwer small { display: block; font-size: 13px; color: var(--pergament-2); }
+.box.dipl .dwer.on { background: #3d5a26; border-color: var(--gold); }
+.box.dipl .dwer.on small { color: var(--pergament); }
+.box.dipl .dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 6px; border: 1px solid rgba(255, 255, 255, .6); }
+.box.dipl .dinfo { display: flex; flex-direction: column; gap: 6px; text-align: left; }
+.box.dipl .dinfo p { margin: 0; font-size: 14px; line-height: 1.3; }
+.box.dipl .dinfo .sub { text-align: left; font-size: 13px; }
+.box.dipl .dkopf { display: flex; align-items: baseline; gap: 8px; }
+.box.dipl .dkopf b { font: 21px/1.1 var(--display); color: var(--gold); }
+.box.dipl .dkopf span { font-size: 14px; color: var(--pergament-2); }
+.box.dipl .dinfo .dchar { font-size: 13px; color: var(--pergament-2); }
+.box.dipl .dlage { display: flex; flex-wrap: wrap; gap: 2px 16px; padding: 5px 9px; border: 1px solid var(--rand); border-radius: 8px; background: rgba(0, 0, 0, .22); font-size: 14px; }
+.box.dipl .dinfo ul.dgrund { list-style: none; padding: 0; margin: 0; gap: 1px; }
+.box.dipl .dgrund li { font-size: 14px; line-height: 1.3; }
+.box.dipl .dgrund i { display: inline-block; width: 18px; font-style: normal; font-weight: 700; }
+.box.dipl .dgrund .pos i, .box.dipl .dwirk.pos { color: #9fdc7c; }
+.box.dipl .dgrund .neg i, .box.dipl .dwirk.neg, .box.dipl .dlage .neg { color: #ffa48c; }
+.box.dipl .dbox { padding: 7px 9px; border: 1px solid var(--gold); border-radius: 8px; background: rgba(0, 0, 0, .25); display: flex; flex-direction: column; gap: 6px; }
+.box.dipl .dbox.bad { border-color: #d0573f; background: rgba(120, 30, 16, .25); }
+.dkn { display: flex; flex-wrap: wrap; gap: 6px; }
+.dkn .btn { flex: 1 1 140px; min-height: var(--tap); font-size: 15px; line-height: 1.15; padding: 4px 8px; }
+.dkn .btn small { display: block; font-size: 12px; }
+.dmenge { display: grid; grid-template-columns: var(--tap) minmax(0, 1fr) var(--tap); gap: 8px; align-items: center; text-align: center; font-size: 18px; }
+.dmenge .btn { min-height: var(--tap); padding: 0; font-size: 22px; line-height: 1; }
+.btn[data-gd][aria-disabled="true"] { opacity: .45; }
+@media (max-width: 720px) {
+  .box.dipl .dbody { grid-template-columns: 156px minmax(0, 1fr); gap: 8px; padding: 2px 8px 8px; }
+  .box.dipl .dwer { font-size: 14px; padding: 4px 7px; }
+}

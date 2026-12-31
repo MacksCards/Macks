@@ -119,7 +119,7 @@ const avg = (a: number[]) => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length
     const g = Game.fromSave(d);
     for (let i = 0; i < 8; i++) g.tick(0.25);
     ok = g.size === 240 && g.islands.length === w.islands.length && g.islands.every((i, n) => i.name === w.islands[n].name && i.groesse === w.islands[n].groesse)
-      && g.tiles.every((t, i) => t === w.tiles[i] || dorfLand(g, i)); // nur ein neues Dorf (unentdeckte Insel) lichtet ein paar Bäume
+      && g.tiles.every((t, i) => t === w.tiles[i] || dorfLand(g, i) || g.players[g.own[i]]?.pirate); // nur ein neues Dorf und (M2) das Piratennest lichten ein paar Bäume (unentdeckte Inseln)
     // ohne Feld „erkunden“: schon entdeckte Inseln gelten als erkundet (keine Flut von Inselkarten nach dem Laden)
     ok &&= erkundet(g, 0) && !erkundet(g, g.islands.length - 1);
     const again = Game.fromSave(JSON.parse(JSON.stringify(g.serialize())));

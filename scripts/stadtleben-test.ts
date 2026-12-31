@@ -119,16 +119,21 @@ const mk = (type: BuildingId, over: Partial<Building> = {}): Building => ({
 
 // 7) Rauchpunkte der Meshy-Modelle (manifest.json „rauch“)
 {
-  const man = JSON.parse(readFileSync('public/models/manifest.json', 'utf8')) as Record<string, { building?: BuildingId; rauch?: number[][]; mass?: boolean; size?: number }>;
+  const man = JSON.parse(readFileSync('public/models/manifest.json', 'utf8')) as Record<string, { building?: BuildingId; rauch?: number[][]; mass?: boolean; size?: number; knoten?: string; hoehe?: number }>;
   const withSmoke = Object.entries(man).filter(([, e]) => e.rauch);
   check('Rauchpunkte für mehrere Meshy-Modelle', withSmoke.length >= 10, String(withSmoke.length));
   for (const [id, e] of withSmoke) {
     const okType = !!e.building && !!SMOKE_STYLE[e.building];
-    const okPts = e.rauch!.every((p) => p.length === 3 && p.every((v) => Math.abs(v) <= (e.mass ? e.size ?? 1 : 1.2)) && p[1] > 0.2); // mass: in Feldern gemessen
+    // Meshy-Modelle sind auf etwa 1 Einheit gebracht, selbst gebaute (mass, knoten) in Feldern gemessen
+    const okPts = e.rauch!.every((p) => p.length === 3 && (e.knoten && e.hoehe
+      ? Math.max(Math.abs(p[0]), Math.abs(p[2])) <= e.size! / 2 && p[1] > e.hoehe / 2 && p[1] <= e.hoehe
+      : p.every((v) => Math.abs(v) <= (e.mass ? e.size ?? 1 : 1.2)) && p[1] > 0.2));
     check(`${id}: raucht (Art bekannt) und Punkte liegen oben im Modell`, okType && okPts, JSON.stringify(e.rauch));
   }
-  // jedes Meshy-Modell einer rauchenden Gebäudeart hat Rauchpunkte (sonst raucht das Meshy-Gebäude nie)
-  const missing = Object.entries(man).filter(([, e]) => e.building && SMOKE_STYLE[e.building] && !e.rauch).map(([id]) => id);
+  // jedes Meshy-Modell einer rauchenden Gebäudeart hat Rauchpunkte (sonst raucht das Meshy-Gebäude nie).
+  // Ausgenommen: das Zelt der Piraten hat keinen Herd; „nest“ ist kein Gebäude, sondern der Hausrat der Datei
+  const ohneHerd = new Set(['nest-huette-c', 'nest']);
+  const missing = Object.entries(man).filter(([id, e]) => e.building && SMOKE_STYLE[e.building] && !e.rauch && !ohneHerd.has(id)).map(([id]) => id);
   check('kein Meshy-Modell einer rauchenden Art ohne Rauchpunkte', missing.length === 0, missing.join(', '));
   check('Gebäudearten mit Rauch gibt es alle', Object.keys(SMOKE_STYLE).every((t) => !!BUILDINGS[t as BuildingId]));
 }

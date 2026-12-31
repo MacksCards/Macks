@@ -28,7 +28,9 @@ import { SignLayer, paintBerg, paintCluster, paintIsland, paintUnit, paintWarn }
 import { inselZeichen } from '../erkunden';
 import { BuildAnims, planGeo, siteGeo, siteHeight } from './buildanim';
 import { GroundRing, PlaceHelp } from './placehelp';
-import { dorfRichtung, modellStufe } from './dorfplan';
+import { modellStufe } from './dorfplan';
+import { fussHoehe, siedlungRichtung } from './nestplan';
+import { nestBau } from '../piraten';
 import type { CameraSpot, RenderLayer } from './layers';
 import { FeldVorschau } from './feldvorschau';
 import { SelectionMarks } from './selmark';
@@ -105,6 +107,8 @@ const BIG_FLAG = new Set<BuildingId>(['kontor', 'markt', 'werft', 'grosswerft', 
 
 /** (U4) höchstens so viele Vorschau-Felder (Wege, Häuserfeld, Abrissbereich bis 26 × 26) */
 const PREVIEW_MAX = 1200;
+/** (M2) Gebiet der Piraten: dunkles Rot – ihr Schwarz lief mit dem dunklen Rand der Striche zu dicken Balken zusammen */
+const PIRATEN_GRENZE = 0xa8342a;
 
 export class View {
   renderer: THREE.WebGLRenderer;
@@ -243,7 +247,7 @@ export class View {
           }
         }
       }
-      if ([...what.others].some((id) => id !== 'dorf')) this.ships?.resetViews();
+      if ([...what.others].some((id) => id !== 'dorf' && id !== 'nest')) this.ships?.resetViews();
       // Vorschau beim Platzieren: Meshy-Modell ist jetzt da → austauschen
       if (this.ghostArgs && what.buildings.has(this.ghostArgs[0])) this.setGhost(...this.ghostArgs);
     };
@@ -571,7 +575,7 @@ export class View {
     const g = this.g;
     if (this.border) { this.scene.remove(this.border); this.border.geometry.dispose(); }
     this.dirty = true;
-    const geo = borderGeometry(g, (x, z) => this.terrain.heightAt(x, z), (o) => this.ownerColor(o));
+    const geo = borderGeometry(g, (x, z) => this.terrain.heightAt(x, z), (o) => (this.g.players[o]?.pirate ? PIRATEN_GRENZE : this.ownerColor(o)));
     // ein Material für alle Neuberechnungen (vorher bei jedem Aufruf ein neues, nie freigegeben)
     this.border = new THREE.Mesh(geo, this.borderMat);
     this.border.renderOrder = 3;
@@ -834,7 +838,7 @@ export class View {
   // ---------- Gebäude ----------
 
   private facing(b: { type: BuildingId; x: number; y: number; id: number; rot?: number }): number {
-    return dorfRichtung(this.g, b) ?? this.facingAt(b.type, b.x, b.y, turnOf(b));
+    return siedlungRichtung(this.g, b) ?? this.facingAt(b.type, b.x, b.y, turnOf(b));
   }
 
   /**
@@ -845,7 +849,7 @@ export class View {
   private facingAt(type: BuildingId, x: number, y: number, turn: number): number {
     const g = this.g;
     const s = BUILDINGS[type].size;
-    if (type === 'kontor' || type === 'fischer' || type === 'werft' || type === 'grosswerft') {
+    if (type === 'kontor' || type === 'piratennest' || type === 'fischer' || type === 'werft' || type === 'grosswerft') {
       const sides = [0, 0, 0, 0]; // +z, +x, -z, -x
       for (let k = 0; k < s; k++) {
         if (g.tile(x + k, y + s) === T.Wasser) sides[0]++;
@@ -933,7 +937,7 @@ export class View {
     const mesh: THREE.Object3D = glb ?? new THREE.Mesh(site ? siteGeo(d.size) : model.geo, this.mat);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
-    mesh.position.set(b.x + d.size / 2, this.groundY(b.x, b.y, d.size), b.y + d.size / 2);
+    mesh.position.set(b.x + d.size / 2, fussHoehe(b.type, this.groundY(b.x, b.y, d.size), this.terrain.heightAt(b.x + d.size / 2, b.y + d.size / 2)), b.y + d.size / 2);
     mesh.rotation.y = isGate && mask ? Math.PI / 2 : this.facing(b);
     mesh.userData.id = b.id;
     mesh.visible = this.g.seen[this.g.idx(b.x, b.y)] === 1;
@@ -942,7 +946,8 @@ export class View {
     // Fahnen in Besitzerfarbe (gemeinsam für alle Gebäude gezeichnet, siehe marks.ts)
     mesh.updateMatrixWorld(true);
     const marks: MarkDef[] = [];
-    if (glb) { if (!this.g.players[b.owner]?.natives) marks.push(this.ownerMark(glb, b)); } // Dörfer tragen keine Spielerfarben
+    if (this.g.players[b.owner]?.natives || nestBau(b.type)) { /* Dörfer und Piraten tragen keine Spielerfarben (Flaggen des Nests: nest.ts) */ }
+    else if (glb) marks.push(this.ownerMark(glb, b));
     else if (!site) for (const [fx, fy, fz] of model.flags ?? []) {
       const p = mesh.localToWorld(new THREE.Vector3(fx, fy, fz));
       marks.push({ cloth: Cloth.Flag, x: p.x, y: p.y, z: p.z, scale: 1, pole: Pole.None, px: 0, py: 0, pz: 0 });

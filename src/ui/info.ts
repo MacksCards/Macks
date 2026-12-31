@@ -12,6 +12,8 @@ import { inselHtml } from './inselkarte';
 import { infoLines as eventLines } from '../events';
 import { VORRAT_ICON, flows, houseVorrat, ledger, stimmung, verb, vorrat } from '../stats';
 import { VOLK, dorfVon, warenText } from '../natives'; // (S4)
+import { nestBau } from '../piraten'; // (M2)
+import { vertrag } from '../diplomatie'; // (M2)
 import { sound } from '../audio';
 import type { UI } from '../ui';
 import { $, costText, fmt, soft, kleinAnfang } from './util';
@@ -171,11 +173,20 @@ export class InfoPanel {
       this.show(L, t);
       return;
     }
+    // (M2) Piratennest: verhandeln oder zerstören
+    if (nestBau(b.type)) {
+      const f = (b.hp ?? g.maxHp(b)) / g.maxHp(b);
+      let t = `<h3>${BUILDINGS[b.type].icon} ${BUILDINGS[b.type].name}</h3><p class="sub">${BUILDINGS[b.type].desc}</p>`;
+      t += `<div class="row"><span>❤️ Zustand</span><b>${L.v(`${Math.round(f * 10) * 10} %`)}</b></div>${L.bar(f, f > 0.6 ? '#7cc95a' : f > 0.3 ? '#e8b93a' : '#e2553f')}`;
+      t += '<p class="sub">🏳️ Verhandeln: Lege mit einem Schiff ohne Kanonen – oder mit weißer Flagge – vor dem Nest an.</p><p class="sub">⚔️ Zerstören: Schicke Kriegsschiffe und Soldaten gegen das Piratennest an der Küste. Seine Kanonen schießen zurück (Reichweite 8).</p>';
+      this.show(L, t);
+      return;
+    }
     let h = `<h3>${BUILDINGS[b.type].icon} ${BUILDINGS[b.type].name}</h3><p class="sub">Gehört ${esc(pl?.name ?? 'jemand anderem')}.</p>`;
     if (b.type === 'haus') h += `<div class="row"><span>Bewohner</span><b>${L.v(b.residents)}</b></div>`;
     const f = (b.hp ?? g.maxHp(b)) / g.maxHp(b);
     h += `<div class="row"><span>❤️ Zustand</span><b>${L.v(`${Math.round(f * 10) * 10} %`)}</b></div>${L.bar(f, f > 0.6 ? '#7cc95a' : f > 0.3 ? '#e8b93a' : '#e2553f')}`;
-    h += `<p class="sub">${atWar(g, HUMAN, b.owner) ? '⚔️ Ihr seid im Krieg.' : '🕊️ Ihr habt Frieden.'} Wähle Soldaten oder ein Schiff mit Kanonen und tippe hierher, um anzugreifen.${b.type === 'kontor' || b.type === 'markt' ? ' Fällt es, während deine Soldaten daneben stehen, gehört es dir – mit dem Land ringsum.' : ''}</p>`;
+    h += `<p class="sub">${atWar(g, HUMAN, b.owner) ? '⚔️ Ihr seid im Krieg.' : vertrag(g, b.owner) ? `📜 Ihr habt einen Handelsvertrag.${b.type === 'kontor' ? ' Lege hier mit einem Schiff an, um zu handeln.' : ''}` : '🕊️ Ihr habt Frieden.'} Wähle Soldaten oder ein Schiff mit Kanonen und tippe hierher, um anzugreifen.${b.type === 'kontor' || b.type === 'markt' ? ' Fällt es, während deine Soldaten daneben stehen, gehört es dir – mit dem Land ringsum.' : ''}</p>`;
     h = withExtra(h, L, g, b);
     this.show(L, h);
   }

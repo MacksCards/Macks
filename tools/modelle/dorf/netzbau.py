@@ -314,9 +314,10 @@ def verschatten(P, N, F, boden=0.0, strahlen=56, weit=0.55, staerke=0.8, saat=3,
     return 1 - staerke * aus[zur]
 
 
-def glb(pfad, teile, bilder, name='dorf', zusatz=None, deckend=False):
+def glb(pfad, teile, bilder, name='dorf', zusatz=None, deckend=False, sparsam=False):
     """Alle Teile als eigene Knoten in EINE Datei, ein gemeinsames Material. teile: {Name: (P, N, U, C, F)} (z oben).
-    bilder=None: nur die Form (die Bilder kommen aus einer gemeinsamen zweiten Datei); deckend: einseitig, ohne ausgeschnittene Ränder."""
+    bilder=None: nur die Form (die Bilder kommen aus einer gemeinsamen zweiten Datei); deckend: einseitig, ohne ausgeschnittene Ränder.
+    sparsam = Bildlage auf ganze Bildpunkte und Schatten auf 32 Stufen gerundet: lässt sich viel kleiner packen (Nest)."""
     j = dict(asset=dict(version='2.0', generator='Neue Ufer – Werkbank'), scene=0, scenes=[dict(nodes=[])], nodes=[], meshes=[], accessors=[], bufferViews=[], images=[], textures=[],
              samplers=[dict(magFilter=9729, minFilter=9987, wrapS=10497, wrapT=33071)], buffers=[])
     st = []
@@ -356,6 +357,8 @@ def glb(pfad, teile, bilder, name='dorf', zusatz=None, deckend=False):
     um = lambda a: np.stack([a[:, 0], a[:, 2], -a[:, 1]], 1)  # noqa: E731
     for nm, (P, N, U, C, F) in teile.items():
         U = np.stack([U[:, 0], 1 - U[:, 1]], 1)
+        if sparsam:
+            U, C = np.round(U * (1024, 2048)) / (1024, 2048), np.round(np.clip(C, 0, 1) * 255 / 8) * 8 / 255
         n8 = np.c_[np.round(np.clip(um(N), -1, 1) * 127), np.zeros(len(N))].astype('|i1')
         c8 = np.c_[np.round(np.clip(C, 0, 1) * 255), np.full(len(C), 255)].astype('|u1')
         idx = F.astype('<u2' if len(P) < 65536 else '<u4').ravel()

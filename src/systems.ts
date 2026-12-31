@@ -14,6 +14,9 @@ import { system as stats } from './stats';
 import { system as trade } from './trade';
 import { system as score } from './score';
 import { system as natives } from './natives';
+// (M2) Piratennest; Verträge, Geschenke und Forderungen der Computergegner
+import { system as piraten } from './piraten';
+import { system as diplomatie } from './diplomatie';
 // (U3) Meldungsverlauf (letzte 30 im Spielstand) und Nebenaufgaben
 import { system as ueberblick } from './ueberblick';
 // (U4) Merkzettel der Bedienung: schon gebaute Arten („NEU“), Soldatengruppen, Aufstellung
@@ -35,4 +38,4 @@ export interface GameSystem {
 }
 
 /** alle Spielteile in fester Reihenfolge */
-export const SYSTEMS: readonly GameSystem[] = [events, stats, trade, score, natives, ueberblick /* (U3) */, bedienung /* (U4) */, erkunden /* (L5) */];
+export const SYSTEMS: readonly GameSystem[] = [events, stats, trade, score, natives, piraten /* (M2) nach den Dörfern */, diplomatie /* (M2) */, ueberblick /* (U3) */, bedienung /* (U4) */, erkunden /* (L5) */];

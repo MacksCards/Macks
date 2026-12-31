@@ -42,7 +42,7 @@ interface Entry {
   fahne?: [number, number, number];
   /** Schornstein-Öffnungen im Modell (Modell-Koordinaten): dort steigt Rauch auf (geprüft an Bildern, siehe docs/GRAFIK.md) */
   rauch?: [number, number, number][];
-  /** nur dieser benannte Teil der Datei (mehrere Modelle in einer Datei mit gemeinsamen Bildern, z. B. dorf.glb) */
+  /** nur dieser benannte Teil der Datei (mehrere Modelle in einer Datei mit gemeinsamen Bildern, z. B. dorf.glb, nest.glb) */
   knoten?: string;
   /** Oberflächenbilder aus einer eigenen, von mehreren Gebäuden geteilten Datei (die Gebäude-Datei enthält nur die Form) */
   stoff?: string;

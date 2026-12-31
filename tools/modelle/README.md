@@ -207,6 +207,22 @@ PAKETE=<ordner mit npm-paketen> node tools/modelle/bauten/einbauen.mjs <ordner> 
 - `modelle.py`: ein Gebäude je Funktion, eingetragen in `MODELLE`; Grundstücke größer als 2 × 2 in `FELDER`. Höchstens etwa 30 000 Dreiecke. Vorderseite −y, Boden z = 0, ein Feld = 1, ein Mensch ist 0,5 hoch; Mauern reichen bis −0,45 (das Spiel ebnet den Bauplatz ein, `setKerben` in `src/render/terrain.ts`). Was über das Grundstück ragt, wird beim Bauen gleichmäßig verkleinert.
 - Raucht der Betrieb, muss seine Art in `SMOKE_STYLE` (`src/render/citysigns.ts`) stehen.
 
+## Piratennest (`nest/`)
+
+Gleicher Weg wie beim Dorf: ein Oberflächenbild, darauf leichte Körper. Benutzt `netzbau.py`, `packen.mjs` und `schau.mjs` aus `dorf/`.
+
+```bash
+$BLENDER_PY tools/modelle/nest/bauen.py <ordner> [bilder] [nur=haupt,turm] [grob] [ziel=<datei.glb>]
+PAKETE=<ordner mit npm-paketen> node tools/modelle/dorf/packen.mjs <ordner>/nest-roh.glb public/models/nest.glb 12
+node tools/modelle/dorf/schau.mjs public/models/nest.glb <bild.png> [haupt,wrack] [--winkel=35,215] [--steil=30]
+```
+
+- `streifen.py`: das Oberflächenbild (1024 × 2048), ganz gerechnet, ohne Backen (`bilder`, Sekunden): Planken, Bohlen, Schindeln, Rundholz, Segeltuch mit Flicken, Netz, Eisen, Stein, dazu Flagge und Wimpel mit dem Zeichen. Ändert sich ihre Lage im Bild, auch `TUCH` in `src/render/nest.ts` anpassen.
+- `teile.py`: Bausteine (`NestBau`): Fass, Kiste, Sack, Kanone, Laterne, Taurolle, Flasche, Plankenwand, Schindeldach, Tuch.
+- `modelle.py`: fünf Gebäude und zehn Teile. Vorderseite −y (beim Boot zeigt der Bug nach −x, beim Wrack nach +x), Boden z = 0. Pfähle und Wände reichen 0,3 bis 0,6 tiefer, damit am Hang und am Ufer nichts schwebt.
+- Die `12` beim Packen ist die Genauigkeit der Punkte (sonst 14): spart Platz, kein Unterschied zu sehen.
+- Ändert sich der Umriss eines Teils, `GRUNDRISS` in `src/render/dorfplan.ts` nachziehen (`bauen.py` gibt die Maße aus), sonst stehen Dinge ineinander. Bei Gebäuden zusätzlich `size`, `fahne`, `rauch` in `public/models/manifest.json`.
+
 ## Schaf (`schaf/`)
 
 `$BLENDER_PY tools/modelle/schaf/bauen.py <arbeitsordner>` baut alles; einzelne Stufen anhängen, um Zeit zu sparen

@@ -11,14 +11,17 @@ import { T } from '../world';
 
 type Hoehe = (x: number, z: number) => number;
 export type DorfTeil = 'feuer' | 'sitzplatz' | 'vorrat' | 'fischgestell' | 'boot' | 'netzgestell';
-export interface Teil { was: DorfTeil; x: number; z: number; rot: number; gruppe: 'platz' | 'strand' }
+/** Hausrat des Piratennests (Paket M2, siehe nestplan.ts); ohne „nest-“ heißen die Teile so in public/models/nest.glb */
+export type NestTeil = 'nest-feuer' | 'nest-palisade-a' | 'nest-palisade-b' | 'nest-tor' | 'nest-steg' | 'nest-wrack' | 'nest-vorrat-a' | 'nest-vorrat-b' | 'nest-schanze' | 'nest-boot';
+type Haus = 'huette' | 'haeuptling' | 'piratennest' | 'piratenturm' | 'piratenhuette';
+export interface Teil { was: DorfTeil | NestTeil; x: number; z: number; rot: number; gruppe: 'platz' | 'strand'; /** Palisade: Länge in Feldern (sonst 1) */ lang?: number }
 /** vorgemerkte Plätze für die Bewohner (kommen mit dem Figurenpaket): was sie dort tun und wohin sie schauen */
 export interface Platz { tun: 'sitzen' | 'kochen' | 'weben' | 'netze' | 'boot' | 'gehen' | 'wache'; x: number; z: number; rot: number }
 /** ein Pfad: Punkte und halbe Breite */
-interface Pfad { p: [number, number][]; r: number }
+export interface Pfad { p: [number, number][]; r: number }
 
-export interface DorfAnlage {
-  dorf: NativeVillage;
+/** Lageplan einer Siedlung im Bild: ein Dorf der Ureinwohner oder das Piratennest */
+export interface Anlage {
   /** Mitte und Halbmesser von allem zusammen (schneller Ausschluss) */
   x: number; z: number; r: number;
   feuer: [number, number];
@@ -29,20 +32,28 @@ export interface DorfAnlage {
   /** dieselben Häuser mit echtem Umriss und Drehung */
   bauten: Bau[];
   teile: Teil[];
+}
+export interface DorfAnlage extends Anlage {
+  dorf: NativeVillage;
   plaetze: Platz[];
   strand: [number, number] | null;
 }
 
 /** Grundriss der Modelle (public/models/dorf.glb), vor dem Drehen: x von, x bis, z von, z bis (z = Vorderseite);
  *  „dach“ = samt überstehendem Dach (die größte der drei Hütten) */
-export const GRUNDRISS: Record<DorfTeil | 'huette' | 'haeuptling' | 'huette-dach' | 'haeuptling-dach', [number, number, number, number]> = {
+export const GRUNDRISS: Record<DorfTeil | NestTeil | Haus | 'huette-dach' | 'haeuptling-dach', [number, number, number, number]> = {
   feuer: [-0.3, 0.3, -0.3, 0.3], sitzplatz: [-0.84, 0.84, -0.83, 0.74], vorrat: [-0.38, 0.38, -0.38, 0.4], fischgestell: [-0.55, 0.55, -0.15, 0.35],
   netzgestell: [-0.6, 0.6, -0.12, 0.48], boot: [-1.06, 1.04, -0.48, 0.26], huette: [-0.75, 0.8, -0.75, 1.0], haeuptling: [-0.95, 0.95, -1.1, 1.31],
   'huette-dach': [-0.91, 0.91, -0.79, 1.0], 'haeuptling-dach': [-1.09, 1.06, -1.38, 1.33],
+  // Piratennest (public/models/nest.glb); der Steg beginnt am Ufer (z = 0) und reicht aufs Wasser hinaus
+  piratennest: [-1.44, 1.44, -1.44, 1.44], piratenturm: [-0.58, 0.58, -0.67, 0.67], piratenhuette: [-0.92, 0.92, -1.02, 1.02],
+  'nest-feuer': [-0.89, 0.87, -0.88, 0.9], 'nest-palisade-a': [-0.5, 0.5, -0.36, 0.08], 'nest-palisade-b': [-0.5, 0.5, -0.36, 0.08], 'nest-tor': [-0.62, 0.62, -0.55, 0.14],
+  'nest-steg': [-0.37, 0.51, -0.06, 2.37], 'nest-wrack': [-1.58, 2.11, -1.24, 0.82], 'nest-vorrat-a': [-0.53, 0.53, -0.48, 0.4], 'nest-vorrat-b': [-0.63, 0.61, -0.62, 0.43],
+  'nest-schanze': [-0.51, 0.51, -0.43, 0.42], 'nest-boot': [-1.26, 0.77, -0.33, 0.29],
 };
 export interface Lage { was: keyof typeof GRUNDRISS; x: number; z: number; rot: number }
-/** ein Haus des Dorfs mit Umriss und Drehung (id = Gebäude) */
-export interface Bau extends Lage { was: 'huette' | 'haeuptling'; id: number }
+/** ein Haus der Siedlung mit Umriss und Drehung (id = Gebäude) */
+export interface Bau extends Lage { was: Haus; id: number }
 /** Ecken eines gedrehten Grundrisses, ringsum um rand vergrößert */
 function ecken(t: Lage, rand: number): [number, number][] {
   const [x0, x1, z0, z1] = GRUNDRISS[t.was], c = Math.cos(t.rot), s = Math.sin(t.rot);
@@ -58,11 +69,11 @@ export function beruehrt(a: Lage, b: Lage, luft = 0): boolean {
   return true;
 }
 
-const hash = (n: number) => { const v = Math.sin(n * 12.9898 + 4.1414) * 43758.5453; return v - Math.floor(v); };
+export const hash = (n: number) => { const v = Math.sin(n * 12.9898 + 4.1414) * 43758.5453; return v - Math.floor(v); };
 const glatt = (x: number, a: number, b: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-/** Welche der drei Hütten-Formen (Ausbaustufe im Modellverzeichnis) ein Dorfgebäude hat; andere Gebäude: ihre Stufe */
-export function modellStufe(b: Building): number { return b.type === 'huette' ? b.id % 3 : b.tier; }
+/** Welche der drei Hütten-Formen (Ausbaustufe im Modellverzeichnis) ein Dorf- oder Piratengebäude hat; andere Gebäude: ihre Stufe */
+export function modellStufe(b: Building): number { return b.type === 'huette' || b.type === 'piratenhuette' ? b.id % 3 : b.tier; }
 
 /** Blickrichtung eines Dorfgebäudes: Tür zum Dorfplatz (die Hütten leicht unterschiedlich); null = kein Dorfgebäude */
 export function dorfRichtung(g: Game, b: { type: string; x: number; y: number; id: number }): number | null {
@@ -102,19 +113,22 @@ export function dorfSperre(g: Game): ReadonlyMap<number, number> | null {
   const alt = sperren.get(g);
   if (alt && alt.n === n) return alt.felder;
   const felder = new Map<number, number>();
-  for (const a of dorfAnlagen(g, (x, z) => bodenAn(g, x, z))) {
-    for (const t of [...a.teile, ...a.bauten.filter((b) => g.byId.has(b.id))]) {
-      const teuer = t.was === 'huette' || t.was === 'haeuptling' ? 3 : 12;
-      const [x0, x1, z0, z1] = GRUNDRISS[t.was], c = Math.cos(t.rot), s = Math.sin(t.rot), R = Math.ceil(Math.hypot(Math.max(-x0, x1), Math.max(-z0, z1)));
-      // Soldaten laufen und stehen auf der Feldmitte: zu nah, wenn sie dort mit der Schulter anstoßen
-      for (let y = Math.floor(t.z) - R; y <= t.z + R; y++) for (let x = Math.floor(t.x) - R; x <= t.x + R; x++) {
-        const dx = x + 0.5 - t.x, dz = y + 0.5 - t.z, p = dx * c - dz * s, q = dx * s + dz * c;
-        if (g.inMap(x, y) && p > x0 - SCHULTER && p < x1 + SCHULTER && q > z0 - SCHULTER && q < z1 + SCHULTER) { const k = y * g.size + x; felder.set(k, Math.max(felder.get(k) ?? 0, teuer)); }
-      }
-    }
-  }
+  for (const a of dorfAnlagen(g, (x, z) => bodenAn(g, x, z))) sperrfelder(g, a, felder);
   sperren.set(g, { n, felder });
   return felder;
+}
+/** Felder einer Siedlung eintragen, auf denen Hausrat steht (siehe dorfSperre) */
+export function sperrfelder(g: Game, a: Anlage, felder: Map<number, number>) {
+  for (const t of [...a.teile, ...a.bauten.filter((b) => g.byId.has(b.id))]) {
+    if (t.was === 'nest-tor') continue; // hier geht es hindurch
+    const teuer = 'id' in t ? 3 : 12;
+    const [x0, x1, z0, z1] = GRUNDRISS[t.was], c = Math.cos(t.rot), s = Math.sin(t.rot), R = Math.ceil(Math.hypot(Math.max(-x0, x1), Math.max(-z0, z1)));
+    // Soldaten laufen und stehen auf der Feldmitte: zu nah, wenn sie dort mit der Schulter anstoßen
+    for (let y = Math.floor(t.z) - R; y <= t.z + R; y++) for (let x = Math.floor(t.x) - R; x <= t.x + R; x++) {
+      const dx = x + 0.5 - t.x, dz = y + 0.5 - t.z, p = dx * c - dz * s, q = dx * s + dz * c;
+      if (g.inMap(x, y) && p > x0 - SCHULTER && p < x1 + SCHULTER && q > z0 - SCHULTER && q < z1 + SCHULTER) { const k = y * g.size + x; felder.set(k, Math.max(felder.get(k) ?? 0, teuer)); }
+    }
+  }
 }
 /** Plätze für Netze am Strand: am Ufer entlang und landeinwärts, die liebsten (gleich hinter den Booten) zuerst */
 const NETZPLAETZE = (() => {
@@ -129,7 +143,7 @@ const BOOTLAGEN: [number, number][] = [[0, 0], [0.12, 0], [0.12, 0.3], [0.12, -0
 const SCHULTER = 0.18;
 
 /** geschwungener Pfad von a nach b */
-function pfad(a: [number, number], b: [number, number], r: number, nr: number): Pfad {
+export function pfad(a: [number, number], b: [number, number], r: number, nr: number): Pfad {
   const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1, s = (hash(nr) - 0.5) * l * 0.34, w = (hash(nr + 0.5) - 0.5) * 0.3;
   const p: [number, number][] = [];
   const n = Math.max(3, Math.round(l / 0.4));
@@ -183,7 +197,7 @@ function plane(g: Game, v: NativeVillage, h: Hoehe): DorfAnlage {
     plaetze.push({ tun: 'sitzen', x: px + Math.sin(q) * 0.74, z: pz + Math.cos(q) * 0.74, rot: q + Math.PI });
   }
   plaetze.push({ tun: 'kochen', x: px + 0.42, z: pz + 0.1, rot: -Math.PI / 2 });
-  const daecher: Lage[] = bauten.map((b) => ({ ...b, was: `${b.was}-dach` as const }));
+  const daecher: Lage[] = bauten.map((b) => ({ ...b, was: `${b.was as 'huette' | 'haeuptling'}-dach` as const }));
   /** steht das Teil in einem Haus oder unter seinem Dach? (echter Umriss) */
   const anHaus = (t: Teil) => daecher.some((d) => beruehrt(t, d, 0.08));
   // Speicher und Fischgestell am Rand des Platzes: dort, wo zwischen den Hütten am meisten Luft ist
@@ -258,16 +272,20 @@ function plane(g: Game, v: NativeVillage, h: Hoehe): DorfAnlage {
     const ecken = [vor(cx, cz, cr, 1.7), vor(cx, cz, cr, 1.2, seite * 1.45), vor(cx, cz, cr, -0.3, seite * 1.75), [x - nx * 0.75, z - nz * 0.75] as [number, number]];
     pfade.push({ p: kurve(ecken), r: 0.22 });
   }
+  return { dorf: v, ...umfang(px, pz, kreise, pfade), feuer: [px, pz], pfade, kreise, haeuser, bauten, teile, plaetze, strand: strand ? [strand.x, strand.z] : null };
+}
+/** Mitte und Halbmesser von allem zusammen */
+export function umfang(px: number, pz: number, kreise: Anlage['kreise'], pfade: Pfad[]): { x: number; z: number; r: number } {
   let x0 = px, x1 = px, z0 = pz, z1 = pz;
   const mit = (x: number, z: number, r: number) => { x0 = Math.min(x0, x - r); x1 = Math.max(x1, x + r); z0 = Math.min(z0, z - r); z1 = Math.max(z1, z + r); };
   for (const [x, z, r] of kreise) mit(x, z, r * 1.6);
   for (const p of pfade) for (const [x, z] of p.p) mit(x, z, p.r * 2);
-  return { dorf: v, x: (x0 + x1) / 2, z: (z0 + z1) / 2, r: Math.max(x1 - x0, z1 - z0) / 2 + 0.3, feuer: [px, pz], pfade, kreise, haeuser, bauten, teile, plaetze, strand: strand ? [strand.x, strand.z] : null };
+  return { x: (x0 + x1) / 2, z: (z0 + z1) / 2, r: Math.max(x1 - x0, z1 - z0) / 2 + 0.3 };
 }
 const xz = (p: [number, number]) => ({ x: p[0], z: p[1] });
 
 /** weiche Kurve durch die Punkte */
-function kurve(e: [number, number][]): [number, number][] {
+export function kurve(e: [number, number][]): [number, number][] {
   const out: [number, number][] = [];
   for (let i = 0; i + 1 < e.length; i++) {
     const a = e[Math.max(0, i - 1)], b = e[i], c = e[i + 1], d = e[Math.min(e.length - 1, i + 2)];
@@ -321,7 +339,7 @@ function pfadWert(p: Pfad, x: number, z: number): number {
 }
 
 /** Wie kahl getreten ist der Boden hier (0 = Wiese … 1 = nackte, feste Erde)? */
-export function kahl(a: DorfAnlage, x: number, z: number): number {
+export function kahl(a: Anlage, x: number, z: number): number {
   if (Math.abs(x - a.x) > a.r || Math.abs(z - a.z) > a.r) return 0;
   let v = 0;
   for (const k of a.kreise) { const dx = x - k[0], dz = z - k[1], r = k[2], s = k[3], d = Math.sqrt(dx * dx + dz * dz); if (d < r * 1.55) v = Math.max(v, s * (1 - glatt(d, r * 0.55, r * 1.5))); }
@@ -335,16 +353,17 @@ const drin = (t: Lage, x: number, z: number, rand: number): boolean => {
   return l > r[0] - rand && l < r[1] + rand && q > r[2] - rand && q < r[3] + rand;
 };
 /** Wächst hier kein Gras? (festgetretener Boden, Podeste der Hütten, Boote, Gestelle – sonst sticht es durch) */
-export function grasfrei(a: DorfAnlage, x: number, z: number): boolean {
+export function grasfrei(a: Anlage, x: number, z: number): boolean {
   if (Math.abs(x - a.x) > a.r || Math.abs(z - a.z) > a.r) return false;
   return kahl(a, x, z) > 0.42 || a.bauten.some((b) => drin(b, x, z, 0.08)) || a.teile.some((t) => {
+    if (t.was.startsWith('nest-')) return drin(t, x, z, 0.03);
     const dx = x - t.x, dz = z - t.z, c = Math.cos(t.rot), s = Math.sin(t.rot), l = dx * c - dz * s, q = dx * s + dz * c;
     return t.was === 'boot' ? Math.abs(l) < 1.05 && q > -0.6 && q < 0.25 : Math.abs(l) < 0.6 && Math.abs(q) < 0.4;
   });
 }
 
 /** Steht hier etwas so nah, dass kein einzelner Baum wachsen soll? */
-export function baumfrei(a: DorfAnlage, x: number, z: number): boolean {
+export function baumfrei(a: Anlage, x: number, z: number): boolean {
   if (Math.abs(x - a.x) > a.r + 1 || Math.abs(z - a.z) > a.r + 1) return false;
-  return a.haeuser.some(([hx, hz, r]) => Math.hypot(x - hx, z - hz) < r + 0.95) || a.teile.some((t) => Math.hypot(x - t.x, z - t.z) < (t.was === 'sitzplatz' ? 1.9 : 1.35)) || kahl(a, x, z) > 0.15;
+  return a.haeuser.some(([hx, hz, r]) => Math.hypot(x - hx, z - hz) < r + 0.95) || a.teile.some((t) => t.was.startsWith('nest-') ? drin(t, x, z, 0.75) : Math.hypot(x - t.x, z - t.z) < (t.was === 'sitzplatz' ? 1.9 : 1.35)) || kahl(a, x, z) > 0.15;
 }

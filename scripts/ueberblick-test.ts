@@ -46,6 +46,8 @@ const listen = (g: Game) => { g.ev = { ...g.ev, message: (t: string) => { msgs.p
   check('wichtige Meldungen erkannt', ub.important('🏴‍☠️ Piraten gesichtet!', 'bad')
     && ub.important('⚔️ Baron erklärt dir den Krieg!', 'bad') && ub.important('🏳️ Bankrott – zu lange zu hohe Schulden.', 'bad')
     && !ub.important('Holzfäller fertig', 'info') && !ub.important('⚠️ Test', 'good'));
+  check('„Piratennest entdeckt“ geht von selbst (Inselkarte und Nest bleiben sichtbar), die Beute steht lange', !ub.important('🏴‍☠️ Piratennest auf Möwenfels entdeckt!', 'bad')
+    && ub.lange('🏴‍☠️ Piratennest auf Möwenfels entdeckt!') === 7000 && ub.lange('🏴‍☠️ Das Piratennest auf Möwenfels ist zerstört! Beute: 1 Taler.') >= 20000 && !ub.lange('Holzfäller fertig'));
   // kaputter Eintrag im Spielstand wird übergangen
   const d = JSON.parse(JSON.stringify(g.serialize())) as SaveData;
   (d.ext!.ueberblick as { log: unknown[] }).log.push(null, { text: 5 }, { text: 'ok', kind: 'seltsam', time: 'x' });

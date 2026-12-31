@@ -22,6 +22,7 @@ import {
   startRoute, traderStatus,
 } from '../trade';
 import { bekanntesDorf, villages } from '../natives'; // (S4)
+import { partnerKontor, partnerPreis, preisliste } from '../diplomatie'; // (M2)
 import { sound } from '../audio';
 import type { UI } from '../ui';
 import { Part } from './util';
@@ -460,13 +461,20 @@ export class TradePanel implements Part {
     return villages(g).filter((v) => !v.hostile && bekanntesDorf(g, v.island) === v).map((v) => g.byId.get(v.chief)).filter((b): b is Building => !!b);
   }
 
-  /** alle möglichen Halte: eigene Kontore, dann Dörfer */
-  private halte(): Building[] { return [...this.mine(), ...this.doerfer()]; }
+  /** alle möglichen Halte: eigene Kontore, dann Dörfer und (M2) Vertragspartner */
+  private halte(): Building[] { return [...this.mine(), ...this.doerfer(), ...this.partner()]; }
 
-  /** Name eines Halts mit Zeichen: ⚓ Insel oder 🪶 Dorf */
+  /** (M2) entdeckte Kontore der Gegner mit Handelsvertrag */
+  private partner(): Building[] {
+    const g = this.ui.g;
+    return g.buildings.filter((b) => b.type === 'kontor' && b.owner !== HUMAN && !!partnerKontor(g, b) && g.seen[g.idx(b.x, b.y)]);
+  }
+
+  /** Name eines Halts mit Zeichen: ⚓ Insel, 🪶 Dorf oder 🤝 Insel · Partner */
   private hName(id: number): string {
     const v = dorfHalt(this.ui.g, id);
-    return v ? `🪶 Dorf ${v.name}` : `⚓ ${this.kName(id)}`;
+    const p = partnerKontor(this.ui.g, this.ui.g.byId.get(id)); // (M2) mit Insel: Ein Partner hat oft mehrere Kontore
+    return v ? `🪶 Dorf ${v.name}` : p ? `🤝 ${this.kName(id)} · ${p.name}` : `⚓ ${this.kName(id)}`;
   }
 
   private kName(id: number): string {
@@ -482,7 +490,8 @@ export class TradePanel implements Part {
     if (r.on && r.blocked) return { text: `⚠️ blockiert: ${r.blocked}`, cls: 'neg' };
     if (r.on) return { text: `▶️ fährt · nächster Halt: ${r.next + 1}. ${this.kName(r.stops[r.next]?.kontor ?? -1)}`, cls: 'pos' };
     if (!chk.ok) return { text: `⏸️ angehalten – ${chk.reason}`, cls: 'warn' };
-    return { text: r.blocked ? `⏸️ angehalten (${r.blocked})` : '⏸️ angehalten – bereit zum Start', cls: '' };
+    // (M2) Sie könnte fahren: Der alte Grund (kein Vertrag, Lager voll …) gilt nicht mehr – nur ein fehlender Seeweg bleibt
+    return { text: r.blocked?.startsWith('Kein Seeweg') ? `⏸️ angehalten (${r.blocked})` : '⏸️ angehalten – bereit zum Start', cls: '' };
   }
 
   /** Block „Handelsroute“ (ab zwei möglichen Halten, einer davon ein eigenes Kontor) im Schiffsfenster */
@@ -497,7 +506,10 @@ export class TradePanel implements Part {
     if (!open) return h;
     h += '<div class="fold-b">';
     if (!r) {
-      h += `<p class="sub">Das Schiff fährt allein zwischen ${kontore > 1 ? 'deinen Kontoren' : 'deinem Kontor und dem Dorf der Ureinwohner'} hin und her und lädt Waren um.</p>`
+      // alles nennen, was als Halt geht
+      const orte = [kontore > 1 ? 'deinen Kontoren' : 'deinem Kontor', ...(this.doerfer().length ? ['dem Dorf der Ureinwohner'] : []), ...(this.partner().length ? ['dem Kontor eines Handelspartners'] : [])];
+      const wo = orte.join(', ').replace(/, ([^,]*)$/, ' und $1');
+      h += `<p class="sub">Das Schiff fährt allein zwischen ${wo} hin und her und lädt Waren um.</p>`
         + '<button class="btn wide tw ok" id="rNew">🧭 Route anlegen</button></div>';
       return h;
     }
@@ -587,6 +599,19 @@ export class TradePanel implements Part {
       || mine.some((k) => (g.lagerOf(HUMAN, k.island)?.[id] ?? 0) >= 1));
   }
 
+  /** (M2) Was der Vertragspartner gerade verkauft und braucht, mit Preisen */
+  private partnerText(k: Building): string {
+    const l = preisliste(this.ui.g, k);
+    const f = (x: { g: GoodId; preis: number }[]) => (x.length ? x.slice(0, 5).map((o) => `${GOOD[o.g].icon} ${o.preis}`).join(' · ') : 'gerade nichts');
+    return `Preise je t – verkauft: ${f(l.verkauf)}. Braucht: ${f(l.kauf)}.`;
+  }
+
+  /** (M2) Waren für einen Halt beim Partner: was er gerade handelt, zuerst; Waffen handelt er nie */
+  private partnerWaren(k: Building, kaufen: boolean, goods: GoodId[]): GoodId[] {
+    const l = preisliste(this.ui.g, k), jetzt = (kaufen ? l.verkauf : l.kauf).map((x) => x.g);
+    return [...jetzt, ...goods.filter((x) => !jetzt.includes(x) && !!partnerPreis(x))];
+  }
+
   private renderRoute(first: boolean) {
     const ui = this.ui, g = ui.g, s = this.edShip;
     const r = s ? route(g, s) : null;
@@ -601,8 +626,10 @@ export class TradePanel implements Part {
     let left = '<canvas id="trMap" width="300" height="300" aria-label="Karte mit deinen Kontoren – antippen fügt einen Halt hinzu"></canvas>';
     left += `<p class="tr-tip">Kontor${mitDorf ? ' oder Dorf' : ''} antippen = nächster Halt</p><div class="tr-chips">`;
     left += mine.map((k) => {
-      const u = used(k.id);
-      return `<button class="btn tr-chip${u.length ? ' in' : ''}" data-rk-add="${k.id}">${this.hName(k.id)}${u.length ? `<small>Halt ${u.join(', ')}</small>` : ''}</button>`;
+      const u = used(k.id), p = partnerKontor(g, k);
+      // (M2) Partner: Insel groß, sein Name klein darunter – so sind mehrere Kontore desselben Partners zu unterscheiden
+      const klein = [p?.name, u.length ? `Halt ${u.join(', ')}` : ''].filter(Boolean).join(' · ');
+      return `<button class="btn tr-chip${u.length ? ' in' : ''}" data-rk-add="${k.id}">${p ? `🤝 ${this.kName(k.id)}` : this.hName(k.id)}${klein ? `<small>${klein}</small>` : ''}</button>`;
     }).join('');
     left += '</div>';
     // rechte Spalte: Halte
@@ -613,12 +640,14 @@ export class TradePanel implements Part {
         + `<button class="btn tx" data-r-del="${i}" aria-label="Halt ${i + 1} entfernen">✕</button></div>`;
       const rows = [...(Object.entries(st.laden) as [GoodId, number][]).map(([gd, n]) => ['laden', gd, n] as const),
         ...(Object.entries(st.entladen) as [GoodId, number][]).map(([gd, n]) => ['entladen', gd, n] as const)];
+      const pk = g.byId.get(st.kontor), pp = partnerKontor(g, pk); // (M2) Vertragspartner: laden = kaufen, ausladen = verkaufen
+      if (pp && pk) right += `<p class="sub tr-empty">${this.partnerText(pk)}</p>`;
       if (dorf) right += `<p class="sub tr-empty">Für 1 t gibt es 1,5 t ${GOOD[dorf.gives[0]].icon} ${GOOD[dorf.gives[0]].name} an Bord – so viel, wie das Dorf gerade braucht und hat.</p>`;
-      else if (!rows.length) right += '<p class="sub tr-empty">Hier noch nichts laden oder ausladen.</p>';
+      else if (!rows.length && !pp) right += '<p class="sub tr-empty">Hier noch nichts laden oder ausladen.</p>';
       for (const [kind, gd, n] of rows) {
         const key = `${i}:${kind}:${gd}`;
         right += `<div class="tr-row"><span title="${GOOD[gd].name}">${GOOD[gd].icon} ${GOOD[gd].name}</span>`
-          + (dorf ? '<b class="tr-dir">🤝 tauschen bis</b>' : `<button class="btn tr-dir ${kind}" data-r-flip="${key}" aria-label="${GOOD[gd].name}: zwischen Laden und Ausladen wechseln">${kind === 'laden' ? '⬆️ laden bis' : '⬇️ ausladen'}</button>`)
+          + (dorf ? '<b class="tr-dir">🤝 tauschen bis</b>' : `<button class="btn tr-dir ${kind}" data-r-flip="${key}" aria-label="${GOOD[gd].name}: zwischen Laden und Ausladen wechseln">${pp ? (kind === 'laden' ? '⬆️ kaufen bis' : '⬇️ verkaufen') : kind === 'laden' ? '⬆️ laden bis' : '⬇️ ausladen'}</button>`)
           + `<button class="btn" data-r-n="${key}" data-d="-1" aria-label="${GOOD[gd].name}: ${ROUTE_STEP} t weniger">−</button>`
           + `<b>${n} t</b>`
           + `<button class="btn" data-r-n="${key}" data-d="1" aria-label="${GOOD[gd].name}: ${ROUTE_STEP} t mehr"${n >= ROUTE_MAX ? ' aria-disabled="true"' : ''}>+</button></div>`;
@@ -629,11 +658,11 @@ export class TradePanel implements Part {
         if (neu.length) right += `<div class="tr-goods">${neu.map((gd) => `<button class="btn" data-r-tausch="${i}:${gd}"><span>${GOOD[gd].icon}</span>${GOOD[gd].name} tauschen</button>`).join('')}</div>`;
       } else if (this.edPick === i) {
         right += '<div class="tr-pick"><div class="tr-kind">'
-          + `<button class="btn${this.edKind === 'laden' ? ' active' : ''}" data-r-kind="laden" aria-pressed="${this.edKind === 'laden'}">⬆️ Laden</button>`
-          + `<button class="btn${this.edKind === 'entladen' ? ' active' : ''}" data-r-kind="entladen" aria-pressed="${this.edKind === 'entladen'}">⬇️ Ausladen</button></div>`
-          + `<div class="tr-goods">${goods.map((gd) => `<button class="btn" data-r-good="${gd}"><span>${GOOD[gd].icon}</span>${GOOD[gd].name}</button>`).join('')}</div>`
+          + `<button class="btn${this.edKind === 'laden' ? ' active' : ''}" data-r-kind="laden" aria-pressed="${this.edKind === 'laden'}">⬆️ ${pp ? 'Kaufen' : 'Laden'}</button>`
+          + `<button class="btn${this.edKind === 'entladen' ? ' active' : ''}" data-r-kind="entladen" aria-pressed="${this.edKind === 'entladen'}">⬇️ ${pp ? 'Verkaufen' : 'Ausladen'}</button></div>`
+          + `<div class="tr-goods">${(pp && pk ? this.partnerWaren(pk, this.edKind === 'laden', goods) : goods).map((gd) => `<button class="btn" data-r-good="${gd}"><span>${GOOD[gd].icon}</span>${GOOD[gd].name}</button>`).join('')}</div>`
           + '<button class="btn tr-cancel" data-r-pickx>Fertig</button></div>';
-      } else right += `<button class="btn tr-add" data-r-pick="${i}">＋ Ware laden oder ausladen</button>`;
+      } else right += `<button class="btn tr-add" data-r-pick="${i}">＋ Ware ${pp ? 'kaufen oder verkaufen' : 'laden oder ausladen'}</button>`;
       right += '</div>';
     });
     if (r.stops.length < ROUTE_STOPS) right += `<p class="sub tr-more">${r.stops.length < 2 ? 'Tippe links einen zweiten Halt an.' : `Bis zu ${ROUTE_STOPS} Halte: links antippen.`}</p>`;
@@ -805,7 +834,7 @@ export class TradePanel implements Part {
       ctx.beginPath(); ctx.arc(x, y, nums.length ? 17 : 12, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       ctx.fillStyle = '#2b2118';
       ctx.font = `bold ${nums.length > 1 ? 16 : 20}px sans-serif`;
-      ctx.fillText(nums.length ? nums.join('·') : k.type === 'kontor' ? '⚓' : '🪶', x, y + 1);
+      ctx.fillText(nums.length ? nums.join('·') : k.type !== 'kontor' ? '🪶' : k.owner === HUMAN ? '⚓' : '🤝', x, y + 1);
     }
     // Schiff (liegt es an einem Kontor, etwas daneben – sonst verdeckt es die Nummer des Halts)
     let [sx, sy] = P(s.x, s.y);

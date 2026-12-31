@@ -97,6 +97,7 @@ export const SMOKE_STYLE: Partial<Record<BuildingId, SmokeStyle>> = {
   brauerei: 'mittel', rumbrennerei: 'mittel', tabakwaren: 'mittel', fleischerei: 'mittel', goldschmied: 'mittel', wirtshaus: 'mittel',
   baeckerei: 'hell', badehaus: 'hell', // Badehaus: Dampf über dem Becken und der Kuppel
   haus: 'duenn', arzt: 'duenn', // Arzt: Kräuterküche, der Ofen brennt immer
+  piratennest: 'mittel', piratenhuette: 'duenn',
 };
 
 /** Arbeitet der Betrieb gerade sichtbar? (Mühle dreht sich, Schornstein raucht) */
@@ -115,6 +116,7 @@ export function smokeStrength(b: Building): number {
   if (b.type === 'wirtshaus') return 0.7;
   if (b.type === 'badehaus') return 0.45;
   if (b.type === 'arzt') return 0.5;
+  if (b.type === 'piratennest' || b.type === 'piratenhuette') return 0.6; // (M2) bei den Piraten brennt immer ein Feuer
   return working(b) ? Math.min(1, Math.max(0.4, b.active * 1.3)) : 0;
 }
 

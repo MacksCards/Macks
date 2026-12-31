@@ -123,13 +123,17 @@ function placeholder(id: BuildingId): ModelDef {
   return b.build();
 }
 
+/** (M2) Piratennest: einfache Formen, bis public/models/nest.glb geladen ist */
+const VORLAEUFIG: Partial<Record<BuildingId, BuildingId>> = { piratennest: 'haeuptling', piratenturm: 'holzturm', piratenhuette: 'huette' };
+
 /**
  * Modell eines Gebäudes. tier = Hausstufe 0–4 (bei Mauern die Nachbarmaske).
  * opts.level (Kontorstufe) und opts.variant (Aussehens-Variante) kommen von der Darstellung; sie gehören
  * schon zum Merk-Schlüssel, damit eigene Formen je Stufe (G2) ohne weitere Änderung greifen.
  * Heute haben sie noch keine sichtbare Wirkung (alle Kontorstufen teilen sich dieselbe Form).
  */
-export function buildingModel(type: BuildingId, tier = 0, opts: ModelOpts = {}): ModelDef {
+export function buildingModel(art: BuildingId, tier = 0, opts: ModelOpts = {}): ModelDef {
+  const type = VORLAEUFIG[art] ?? art;
   const key = type === 'kontor' ? `${type}:${tier}:${opts.level ?? 0}` : `${type}:${tier}`;
   if (type === 'kontor' && (opts.level ?? 0) > 0) {
     // bis G2: dieselbe Form wie Kontor I (gemeinsam genutzt, nicht doppelt im Speicher)
