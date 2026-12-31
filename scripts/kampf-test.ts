@@ -77,6 +77,8 @@ function world(seed = 4242): Game {
   // (sonst hinge der Mittelwert davon ab, wie oft der Zufall gerade Feuer würfelt). Je Turmart 30 gültige Versuche.
   for (let trial = 0; trial < 400 && (res.holzturm.length < 30 || res.wachturm.length < 30); trial++) {
     const type = trial % 2 ? 'wachturm' : 'holzturm';
+    // Piraten dürfen den Gegner hier nicht nebenbei besiegen (sein einziges Schiff versenkt = Krieg vorbei, keine Schüsse mehr)
+    for (const s of g.ships) if (s.owner === ai) s.hp = 1e6;
     if (res[type].length >= 30) continue;
     const [tx, ty] = landSpot(g, isl.cx, isl.cy, 0, isl.id);
     const tw = g.placeNeutral(type, tx, ty, ai)!;
@@ -92,6 +94,7 @@ function world(seed = 4242): Game {
     g.units = g.units.filter((o) => o !== u);
     if (g.byId.has(tw.id)) g.forceRemove(tw);
   }
+  check('Alle Turm-Versuche gültig (Krieg läuft, Turm wird beschossen)', atWar(g, HUMAN, ai) && [...res.holzturm, ...res.wachturm].every((n) => n > 0));
   const mean = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
   const mh = mean(res.holzturm), ms = mean(res.wachturm);
   check('Holzturm fällt im Mittel nach ≈ 6 Kanonierschüssen', mh > 5.2 && mh < 6.8, mh.toFixed(2));
