@@ -261,7 +261,7 @@ export function bezahlt(g: Game): boolean { return schutzRest(g) > 0 || !!heuer(
 /** Wofür der Spieler bei den Piraten bezahlt hat und wie lange es noch gilt ('' = nichts) */
 export function bezahltText(g: Game): string {
   const h = heuer(g), r = schutzRest(g);
-  return h ? `Sie jagen gerade für dich die Schiffe von ${g.players[h.ziel].name} – noch ${minuten(h.bis - g.time)}.` : r > 0 ? `Sie lassen dich noch ${minuten(r)} in Ruhe.` : '';
+  return h ? `Sie jagen gerade für dich die Schiffe von ${g.players[h.ziel].name} – noch ${minuten(h.bis - g.time)}.${r > h.bis - g.time ? ` Dich lassen sie noch ${minuten(r)} in Ruhe.` : ''}` : r > 0 ? `Sie lassen dich noch ${minuten(r)} in Ruhe.` : '';
 }
 
 /** Stimmt eine stehende Meldung über die Piraten noch? (ui/log.ts räumt veraltete weg, im Verlauf bleiben sie) */

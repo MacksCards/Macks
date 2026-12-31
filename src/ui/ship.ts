@@ -76,7 +76,7 @@ export class ShipPanel {
       h += `<p class="sub">🔧 ${atWerft ? 'Wird an deiner Werft ausgebessert (braucht Holz im Lager).' : 'Fahre zu deiner Werft, um das Schiff auszubessern.'}</p>`;
     }
     // Weiße Flagge (erst, wenn Piraten gesichtet wurden, ihr Nest bekannt ist oder Krieg herrscht): friedliche Fahrt
-    if (g.pirateSeen || bekanntesNest(g) || war) {
+    if (g.pirateSeen || bekanntesNest(g) || war || whiteFlag(g, s)) {
       // Schalter: an = friedliche Fahrt
       const wf = whiteFlag(g, s);
       h += `<div class="switchrow sflag"><span>🏳️ Weiße Flagge<small>${wf ? (s.troops?.length ? 'Schützt nicht, solange Soldaten an Bord sind.' : 'Piraten und Gegner lassen das Schiff in Ruhe; deine Kanonen schweigen.') : 'Gehisst lassen Piraten und Gegner das Schiff in Ruhe.'}</small></span>`
